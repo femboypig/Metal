@@ -73,7 +73,11 @@ final class IntelligenceIndexer {
         setForegroundPermission(enabled)
         queue.async {
             self.enabled = enabled
-            if !enabled { self.releaseModels() }
+            if !enabled {
+                self.releaseModels()
+                self.richCache.removeAll()
+                self.richOrder.removeAll()
+            }
             self.schedule()
         }
     }
@@ -143,14 +147,16 @@ final class IntelligenceIndexer {
         }
     }
 
-    func inspect(id: String, embedding: [Float], completion: @escaping ([IntelligenceFragmentMatch]) -> Void) {
+    func inspect(ids: [String], embedding: [Float], completion: @escaping ([IntelligenceFragmentMatch]) -> Void) {
         queue.async {
             // Read only a shortlist, one record at a time. Nothing is sent off-device.
-            let result = self.byID[id].flatMap { self.read($0) }?.segments.map { segment in
-                IntelligenceFragmentMatch(trackID: id, start: segment.start, end: segment.end,
-                    similarity: MetalIntelligence.dot(embedding, segment.embedding))
-            } ?? []
-            DispatchQueue.main.async { completion(Array(result.sorted { $0.similarity > $1.similarity }.prefix(3))) }
+            let result = ids.prefix(16).flatMap { id -> [IntelligenceFragmentMatch] in
+                self.byID[id].flatMap { self.read($0) }?.segments.map { segment in
+                    IntelligenceFragmentMatch(trackID: id, start: segment.start, end: segment.end,
+                        similarity: MetalIntelligence.dot(embedding, segment.embedding))
+                } ?? []
+            }
+            DispatchQueue.main.async { completion(Array(result.sorted { $0.similarity > $1.similarity }.prefix(8))) }
         }
     }
 
@@ -308,7 +314,7 @@ final class IntelligenceIndexer {
                 starts += Array(IntelligenceAudio.windows(duration: duration).enumerated().filter { $0.offset % 3 == 0 }.map(\.element))
             } else if segments.first?.tags == nil && survey.coveredUntil >= duration - 0.02 {
                 for index in segments.indices.prefix(8) {
-                    segments[index].tags = try tag(segments[index].embedding)
+                    segments[index].tags = tag(segments[index].embedding)
                 }
             }
             for time in starts where canAnalyze {
@@ -361,15 +367,20 @@ final class IntelligenceIndexer {
             return IntelligenceSegment(start: time, end: min(duration, time + Double(samples.count) / 24_000),
                 embedding: embedding, rmsDBFS: 20 * log10(rms), peakDBFS: 20 * log10(peak),
                 zeroCrossingRate: Float(crossing) / Float(samples.count - 1), crestFactorDB: 20 * log10(peak / rms),
-                stereoSideEnergy: window.stereoSideEnergy, tags: try tag(embedding))
+                stereoSideEnergy: window.stereoSideEnergy, tags: tag(embedding))
         }
     }
 
-    private func tag(_ embedding: [Float]) throws -> [MusicDescriptor]? {
+    private func tag(_ embedding: [Float]) -> [MusicDescriptor]? {
         let started = ProcessInfo.processInfo.systemUptime
-        let result = try models.predict(embedding)
-        if result != nil { diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: true) }
-        return result
+        do {
+            let result = try models.predict(embedding)
+            if result != nil { diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: true) }
+            return result
+        } catch {
+            diagnostics.tagError = String(describing: error)
+            return nil
+        }
     }
 
     static func decode(_ file: AVAudioFile, start: Double) throws -> AudioWindow {
@@ -472,6 +483,10 @@ final class MusicTagModel {
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(MusicTagManifest.self, from: data)
     }()
+    private static let validationReliability: [String: Float] = Dictionary(
+        uniqueKeysWithValues: (manifest?.metrics ?? []).compactMap { entry in
+            entry.validation["AUROC"].map { (entry.label, Float(max(0, 2 * $0 - 1))) }
+        })
     private var model: MLModel?
     var isLoaded: Bool { model != nil }
 
@@ -491,7 +506,8 @@ final class MusicTagModel {
         guard scores.count == manifest.labels.count else { throw CocoaError(.fileReadCorruptFile) }
         return zip(manifest.labels, scores).compactMap { label, score in
             guard score.isFinite else { return nil }
-            return MusicDescriptor(id: label, value: score, source: "MTG-Jamendo / MERT")
+            return MusicDescriptor(id: label, value: score, source: "MTG-Jamendo / MERT",
+                confidence: Self.validationReliability[label])
         }
     }
 
@@ -517,7 +533,8 @@ final class MusicTagModel {
             }
         }
         return sums.sorted { $0.key < $1.key }.map {
-            MusicDescriptor(id: $0.key, value: $0.value.sum / Float($0.value.count), source: "MTG-Jamendo / MERT")
+            MusicDescriptor(id: $0.key, value: $0.value.sum / Float($0.value.count), source: "MTG-Jamendo / MERT",
+                confidence: Self.validationReliability[$0.key])
         }
     }
 }

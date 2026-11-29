@@ -185,9 +185,9 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pendingManualSelection: String?
     var telemetrySessionSource: ListeningSource = .library
     let intelligenceIndexer = IntelligenceIndexer()
-    #if DEBUG
-    var intelligenceDebug: IntelligenceDebug?
-    #endif
+    var intelligenceRanking: IntelligenceRankingContext?
+    var intelligenceDetails: [String: IntelligenceAnalysis] = [:]
+    var intelligenceDetailOrder: [String] = []
     var intelligenceAnalyses: [String: IntelligenceAnalysis] = [:]
     var intelligenceIndexGeneration = 0
     var intelligenceCoverage = ListeningCoverage()
@@ -280,7 +280,9 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         super.didReceiveMemoryWarning()
         intelligenceIndexer.setEnabled(false)
         // Drop the largest transient buffers. Global vectors still rank tracks.
-        intelligenceAnalyses = intelligenceAnalyses.mapValues(\.globalOnly)
+        intelligenceDetails.removeAll()
+        intelligenceDetailOrder.removeAll()
+        intelligenceRanking = nil
     }
 
     override func viewDidAppear(_ animated: Bool) {

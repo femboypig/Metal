@@ -163,6 +163,9 @@ extension ViewController {
         event.uniqueListenedSeconds = intelligenceCoverage.uniqueSeconds
         event.seeks = intelligenceSeeks.isEmpty ? nil : intelligenceSeeks
         event.replayedRanges = intelligenceReplayedRanges.isEmpty ? nil : intelligenceReplayedRanges
+        for range in intelligenceReplayedRanges.suffix(6) where range.end - range.start >= 1.5 {
+            intelligenceIndexer.prioritizeReplay(id: filename, range: range)
+        }
         event.vibe = intelligenceSessionVibe
         var sessions = listeningTelemetry.sessions ?? []
         sessions.append(event)

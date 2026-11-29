@@ -65,6 +65,8 @@ jobs:
           set -euo pipefail
           xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Tests/IntelligenceChecks.swift -o "$RUNNER_TEMP/intelligence-checks"
           "$RUNNER_TEMP/intelligence-checks"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Tests/MusicAnalysisChecks.swift -o "$RUNNER_TEMP/music-analysis-checks"
+          "$RUNNER_TEMP/music-analysis-checks"
           xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/MERTCoreMLChecks.swift -o "$RUNNER_TEMP/mert-checks"
           /usr/bin/time -l "$RUNNER_TEMP/mert-checks" Metal/MERT95M.mlpackage Tests/MERTReference.json
 

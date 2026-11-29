@@ -1,0 +1,98 @@
+import Foundation
+
+@main
+enum MusicAnalysisChecks {
+    static func main() throws {
+        let ids = MusicDSP.descriptorIDs
+        guard ids.count == 83, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
+
+        let click: [Float] = (0..<500).map { $0 % 25 == 3 ? 1 : 0 }
+        guard let pulse = MusicDSP.pulse(click), abs(pulse.bpm - 120) <= 0.01 else {
+            fatalError("Expected a stable 120 BPM pulse")
+        }
+        guard MusicDSP.pulse(Array(repeating: 0, count: 500)) == nil else { fatalError("Silence has no tempo") }
+
+        func chord(frequencies: [Double], start: Double) -> MusicSlice {
+            let samples: [Float] = (0..<72_000).map { i in
+                let t = Double(i) / 24_000
+                let envelope = 0.5 + 0.3 * exp(-15 * t.truncatingRemainder(dividingBy: 0.5))
+                return Float(envelope * frequencies.reduce(0.0) { $0 + sin(2 * .pi * $1 * t) } / Double(frequencies.count))
+            }
+            return MusicDSP.slice(samples: samples, start: start, stereo: nil)!
+        }
+        let first = chord(frequencies: [261.626, 329.628, 391.995], start: 0)
+        let second = chord(frequencies: [369.994, 466.164, 554.365], start: 0)
+        var survey = MusicSurvey()
+        survey.slices = (0..<10).map { i in
+            let source = i < 5 ? first : second
+            return MusicSlice(start: Double(i * 3), end: Double((i + 1) * 3),
+                values: source.values, onset: source.onset)
+        }
+        MusicDSP.complete(&survey)
+        guard survey.coveredUntil == 30,
+              survey.sections.contains(where: { abs($0.start - 15) <= 3 && $0.boundaryStrength != nil }),
+              survey.sections.first?.start == 0, survey.sections.last?.end == 30 else {
+            fatalError("DSP did not recover the known transition: \(survey.sections.map(\.start))")
+        }
+        guard survey.chords.first! == "C", survey.chords.last! == "F#" else {
+            fatalError("Expected C and F# triads: \(survey.chords)")
+        }
+        guard survey.descriptors.contains(where: { $0.id == "mfcc_13_temporal_sd" }),
+              !survey.descriptors.contains(where: { $0.id == "stereo_side_energy" }) else {
+            fatalError("Availability and temporal descriptors are incorrect")
+        }
+
+        let warm = [MusicDescriptor(id: "centroid_hz", value: 400, source: "DSP")]
+        let bright = [MusicDescriptor(id: "centroid_hz", value: 4000, source: "DSP")]
+        var profile = MetalIntelligence.Profile()
+        for _ in 0..<6 {
+            profile.musicTaste.observe(warm, reward: 1, currentSession: true)
+            profile.musicTaste.observe(bright, reward: -0.7, currentSession: false)
+        }
+        let fit = profile.musicTaste.contributions(warm)
+        let reject = profile.musicTaste.contributions(bright)
+        guard fit["acoustic"]! > 0.8, reject["acoustic"]! < -0.5 else { fatalError("DSP taste cannot distinguish the examples") }
+        var a = MusicSurvey(), b = MusicSurvey()
+        a.descriptors = warm
+        b.descriptors = bright
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let common = [Float(1), 0, 0]
+        let catalog = [
+            "warm": IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: 1, modified: date,
+                embedding: common, segments: [], survey: a),
+            "bright": IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: 1, modified: date,
+                embedding: common, segments: [], survey: b)
+        ]
+        let vibe = AudioVibeProfile(bpm: 100, energy: 0.5, brightness: 0.5, dynamics: 0.5)
+        let candidates = ["bright", "warm"].map { id in
+            DailyMixCandidate(id: id, artist: id, duration: 30, taste: 0.7, isUnheard: true,
+                lastPlayedAt: nil, vibe: vibe)
+        }
+        var changed = false
+        for seed in 0..<16 {
+            let context = IntelligenceRankingContext(candidates: candidates, profile: profile,
+                analyses: catalog, vibe: .forYou, now: date.timeIntervalSince1970,
+                previous: nil, recent: [], reserved: [], upcoming: [], seed: UInt64(seed))
+            let comparison = context.comparison()
+            guard comparison.expanded.first?.trackID == "warm" else { fatalError("DSP fit did not affect the actual queue") }
+            changed = changed || comparison.mert.first?.trackID == "bright"
+            for item in comparison.expanded {
+                guard abs(item.score - item.contributions.values.reduce(0, +)) < 1e-8 else {
+                    fatalError("Trace does not add up to the actual score")
+                }
+            }
+        }
+        guard changed else { fatalError("Test did not distinguish pre/post ranking") }
+
+        let data = try PropertyListEncoder().encode(catalog["warm"]!)
+        let restored = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: data)
+        guard restored.acousticDescriptors.first?.value == 400 else { fatalError("New index data did not round-trip") }
+        let legacy: [String: Any] = ["revision": IntelligenceAnalysis.revision, "size": 4,
+            "modified": Date(), "embedding": [1, 0, 0], "segments": []]
+        let old = try PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0)
+        let migrated = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: old)
+        guard migrated.survey == nil, migrated.embedding == common else { fatalError("Legacy embeddings lost on migration") }
+
+        print("Music DSP: \(ids.count) descriptor definitions, tempo, chords, boundary, storage migration and A/B ranking passed")
+    }
+}

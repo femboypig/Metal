@@ -382,6 +382,7 @@ struct IntelligenceIndexStats: Codable {
     var tagInferenceSeconds: [Double] = []
     var mertLoaded = false
     var tagsLoaded = false
+    var tagError: String?
     var indexBytes = 0
     var cacheEntries = 0
     var pauseReason: String?

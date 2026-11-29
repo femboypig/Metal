@@ -100,7 +100,10 @@ extension ViewController {
         let reset = UIAction(title: "Reset Music Personalization", attributes: .destructive) { [weak self] _ in
             self?.confirmIntelligenceReset()
         }
-        let management = UIMenu(title: "", options: .displayInline, children: [reset])
+        let diagnostics = UIAction(title: "Metal Intelligence Diagnostics") { [weak self] _ in
+            self?.showIntelligenceDiagnostics()
+        }
+        let management = UIMenu(title: "", options: .displayInline, children: [diagnostics, reset])
         let choiceItems: [UIMenuElement] = choices
         pulseCustomizeButton.menu = UIMenu(title: "Your vibe", children: choiceItems + [management])
         pulseCustomizeButton.accessibilityValue = "\(pulseVibe.title), \(pulseVibe.subtitle)"

@@ -6,16 +6,17 @@ extension ViewController {
         intelligenceIndexGeneration += 1
         let generation = intelligenceIndexGeneration
         intelligenceAnalyses.removeAll()
+        intelligenceDetails.removeAll()
+        intelligenceDetailOrder.removeAll()
         var root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         root.appendPathComponent("MetalIntelligence", isDirectory: true)
         let priority = Set((listeningTelemetry.sessions ?? []).suffix(80).map(\.filename)).union(favoriteTracks)
         let urls = tracks.filter { priority.contains($0.url.lastPathComponent) }.map(\.url)
             + tracks.filter { !priority.contains($0.url.lastPathComponent) }.map(\.url)
         intelligenceIndexer.update(urls: urls, root: root) { [weak self] id, analysis in
-            guard let self, self.intelligenceIndexGeneration == generation, !analysis.embedding.isEmpty else { return }
-            // Keep segment vectors for recent/favorite tracks first. Full analysis
-            // remains on disk even for catalogs too large to hold it all in RAM.
-            self.intelligenceAnalyses[id] = self.intelligenceAnalyses.count < 768 ? analysis : analysis.globalOnly
+            guard let self, self.intelligenceIndexGeneration == generation else { return }
+            self.intelligenceAnalyses[id] = analysis
+            if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
         updateIntelligenceActivity()
     }
@@ -37,46 +38,47 @@ extension ViewController {
         intelligenceIndexer.setEnabled(UIApplication.shared.applicationState == .active)
     }
 
+    var intelligenceReplayIDs: Set<String> {
+        Set((listeningTelemetry.sessions ?? []).reversed()
+            .lazy.filter { !($0.replayedRanges ?? []).isEmpty }.prefix(12).map(\.filename))
+    }
+
+    func loadIntelligenceDetails(_ id: String) {
+        let generation = intelligenceIndexGeneration
+        intelligenceIndexer.loadDetails(id: id) { [weak self] result in
+            guard let self, self.intelligenceIndexGeneration == generation, let result else { return }
+            self.intelligenceDetails[id] = result
+            self.intelligenceDetailOrder.removeAll { $0 == id }
+            self.intelligenceDetailOrder.append(id)
+            if self.intelligenceDetailOrder.count > 20 {
+                let replay = self.intelligenceReplayIDs
+                let index = self.intelligenceDetailOrder.firstIndex { !replay.contains($0) } ?? 0
+                self.intelligenceDetails.removeValue(forKey: self.intelligenceDetailOrder.remove(at: index))
+            }
+        }
+    }
+
     func intelligentPulseTracks(from candidates: [DailyMixCandidate], previousTrackID: String?,
         recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
         seed: UInt64) -> [String] {
         let date = Date()
         let calendar = Calendar.current
         let history = listeningTelemetry.sessions ?? []
-        let profile = MetalIntelligence.fit(events: history, analyses: intelligenceAnalyses,
+        let analyses = intelligenceAnalyses.merging(intelligenceDetails) { _, details in details }
+        let profile = MetalIntelligence.fit(events: history, analyses: analyses,
             favorites: favoriteTracks, previous: previousTrackID, now: date.timeIntervalSince1970,
             hour: calendar.component(.hour, from: date), weekday: calendar.component(.weekday, from: date),
             favoriteChanges: listeningTelemetry.favoriteChanges ?? [])
-        let adjustments = Dictionary(candidates.map { candidate in
-            let evidence = MetalIntelligence.evidence(for: intelligenceAnalyses[candidate.id], id: candidate.id, profile: profile)
-            let adjustment = MetalIntelligence.rankingAdjustment(evidence, candidate: candidate, vibe: pulseVibe,
-                profile: profile, now: date.timeIntervalSince1970)
-            return (candidate.id, adjustment)
-        }, uniquingKeysWith: { first, _ in first })
-        let ids = PulseFlowEngine.nextTracks(from: candidates, vibe: pulseVibe,
-            previousTrackID: previousTrackID, recentTrackIDs: recentTrackIDs, reservedTrackIDs: reservedTrackIDs,
-            previousUpcoming: previousUpcoming, seed: seed, personalization: adjustments,
-            embeddings: intelligenceAnalyses.mapValues(\.embedding))
-        #if DEBUG
-        intelligenceDebug = IntelligenceDebug(profile: profile, adjustments: adjustments, selected: ids)
-        #endif
-        return ids
+        let context = IntelligenceRankingContext(candidates: candidates, profile: profile,
+            analyses: analyses, vibe: pulseVibe, now: date.timeIntervalSince1970, previous: previousTrackID,
+            recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed)
+        intelligenceRanking = context
+        let selected = context.rank(.expanded).map(\.trackID)
+        if !profile.fragments.isEmpty {
+            for id in selected.prefix(6) where intelligenceDetails[id] == nil { loadIntelligenceDetails(id) }
+        }
+        return selected
     }
-
-    #if DEBUG
-    func similarIntelligenceFragments(trackID: String, at time: Double, limit: Int = 10)
-        -> [(trackID: String, start: Double, end: Double, similarity: Float)] {
-        guard let source = intelligenceAnalyses[trackID]?.segments.first(where: {
-            $0.start <= time && time < $0.end
-        }), limit > 0 else { return [] }
-        return Array(intelligenceAnalyses.flatMap { id, analysis in
-            id == trackID ? [] : analysis.segments.map { segment in
-                (trackID: id, start: segment.start, end: segment.end,
-                    similarity: MetalIntelligence.dot(source.embedding, segment.embedding))
-            }
-        }.sorted { $0.similarity > $1.similarity }.prefix(limit))
-    }
-    #endif
 
     func confirmIntelligenceReset() {
         let alert = UIAlertController(title: "Reset Music Personalization?",
@@ -96,9 +98,9 @@ extension ViewController {
             self.pendingManualSelection = nil
             self.mixSessionRecentIDs.removeAll()
             self.lastMixExtensionAttempt = nil
-            #if DEBUG
-            self.intelligenceDebug = nil
-            #endif
+            self.intelligenceRanking = nil
+            self.intelligenceDetails.removeAll()
+            self.intelligenceDetailOrder.removeAll()
             self.saveListeningTelemetry()
             // A later library scan or explicit Vibe launch can rebuild analysis.
             if let track = self.currentPlaybackTrack(), self.audioPlayer?.isPlaying == true {
@@ -108,12 +110,3 @@ extension ViewController {
         present(alert, animated: true)
     }
 }
-
-#if DEBUG
-/// Inspect this alongside intelligenceAnalyses in LLDB. Nothing is uploaded.
-struct IntelligenceDebug {
-    let profile: MetalIntelligence.Profile
-    let adjustments: [String: Double]
-    let selected: [String]
-}
-#endif

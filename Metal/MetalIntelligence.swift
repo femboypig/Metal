@@ -269,8 +269,10 @@ enum MetalIntelligence {
         guard !vector.isEmpty, weight > 0.025 else { return }
         let weight = Float(weight)
         let affinities = clusters.map { dot($0.center, vector) }
+        let evidence = clusters.reduce(Float(0)) { $0 + $1.weight }
+        let capacity = min(12, max(3, 2 + Int(sqrt(evidence))))
         if let index = affinities.indices.max(by: { affinities[$0] < affinities[$1] }),
-           affinities[index] >= 0.76 || clusters.count == 6 {
+           affinities[index] >= 0.76 || clusters.count >= capacity {
             let cluster = clusters[index]
             let share = weight / (cluster.weight + weight)
             clusters[index] = Cluster(center: unit(zip(cluster.center, vector).map {
@@ -415,7 +417,8 @@ enum MetalIntelligence {
             evidence.context = affinity(analysis.embedding, profile.context)
             evidence.avoidance = affinity(analysis.embedding, profile.negative)
             if !profile.fragments.isEmpty {
-                evidence.fragment = analysis.segments.map { affinity($0.embedding, profile.fragments) }.max() ?? 0
+                evidence.fragment = analysis.segments.map { affinity($0.embedding, profile.fragments) }.max()
+                    ?? (affinity(analysis.embedding, profile.fragments) * 0.6)
             }
         }
         return evidence
