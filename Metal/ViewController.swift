@@ -176,6 +176,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         }
     }
     var isUpdatingMixQueue = false
+    var pulseContinuationRequest: UUID?
     var lastMixExtensionAttempt: String?
     weak var queueSheetTable: UITableView?
     weak var queueSheetCountLabel: UILabel?

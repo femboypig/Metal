@@ -94,6 +94,20 @@ enum IntelligenceChecks {
         let result = MetalIntelligence.evaluate(candidates: candidates, analyses: heldOutCatalog,
             events: heldOut, splitAt: now - 10, vibe: .discover, k: 1)
         expect(result?.recall == 1 && result?.ndcg == 1)
+        var lyricA = analysis([1, 0, 0])
+        var lyricB = analysis([1, 0, 0])
+        lyricA.lyricEmbedding = [1, 0, 0]
+        lyricB.lyricEmbedding = [0, 1, 0]
+        var transcription = TranscribedMusic()
+        transcription.append([.init(start: 0, end: 27_000, midi: 60, activation: 0.8, continues: false)], through: 32_000)
+        lyricA.survey = MusicSurvey(descriptors: transcription.descriptors())
+        let semanticProfile = MetalIntelligence.fit(events: [first], analyses: ["a": lyricA], favorites: [],
+            previous: nil, now: now, hour: 10, weekday: 1)
+        let expanded = MetalIntelligence.evidence(for: lyricA, id: "a", profile: semanticProfile)
+        let different = MetalIntelligence.evidence(for: lyricB, id: "neighbor", profile: semanticProfile)
+        let mertOnly = MetalIntelligence.evidence(for: lyricA, id: "a", profile: semanticProfile, includeDescriptors: false)
+        expect(expanded.semantic > 0 && different.semantic == 0 && expanded.features["harmony"] != nil)
+        expect(expanded.preference == mertOnly.preference && mertOnly.semantic == 0 && mertOnly.features.isEmpty)
         print("Metal Intelligence: audio input, clusters, contextual taste, rejection, replay segments, persistence and metrics passed")
     }
 }

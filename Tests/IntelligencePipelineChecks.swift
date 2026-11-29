@@ -37,6 +37,9 @@ enum IntelligencePipelineChecks {
         wait("No real embeddings or classifier values were published") {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
+        wait("Note analysis did not complete on the same track") {
+            (records[id]?.survey?.transcription?.checkpoint ?? 0) >= 100_000
+        }
         var details: IntelligenceAnalysis?
         indexer.loadDetails(id: id) { details = $0 }
         wait("No persisted segment details") { !(details?.segments ?? []).isEmpty }
@@ -73,6 +76,7 @@ enum IntelligencePipelineChecks {
         reopened.snapshot { reopenedStatus = $0 }
         wait("No reopened index status") { reopenedStatus != nil }
         precondition(reopenedStatus?.mertInferenceSeconds.isEmpty == true)
+        precondition(restored?.survey?.transcription?.checkpoint == records[id]?.survey?.transcription?.checkpoint)
         precondition(reopenedStatus?.indexBytes ?? 0 > 0)
 
         reopened.reset()

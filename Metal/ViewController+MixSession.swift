@@ -87,10 +87,58 @@ extension ViewController {
         let lastEvent = listeningTelemetry.sessions?.last?.timestamp ?? 0
         let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(tracks.count)|\(dailyMixVibeCache.count)|\(lastEvent)|\(playbackSource == .pulseVibe ? intelligenceAnalyses.count : 0)|\(dailyMixMode.rawValue)|\(pulseVibe.rawValue)"
         guard lastMixExtensionAttempt != attempt else { return }
+        if playbackSource == .pulseVibe, !remaining.isEmpty {
+            guard pulseContinuationRequest == nil else { return }
+            lastMixExtensionAttempt = attempt
+            enqueuePulseContinuation(current: current, reserved: reserved, order: order, position: position)
+            return
+        }
         lastMixExtensionAttempt = attempt
+        pulseContinuationRequest = nil
         isUpdatingMixQueue = true
         defer { isUpdatingMixQueue = false }
-        let added = nextMixTracks(reserving: reserved)
+        appendMixTracks(nextMixTracks(reserving: reserved), order: order, position: position)
+    }
+
+    private func enqueuePulseContinuation(current: Track, reserved: Set<String>, order: [Int], position: Int) {
+        let request = UUID()
+        pulseContinuationRequest = request
+        let queue = playbackQueue.map(\.url)
+        let source = current.url.lastPathComponent
+        let historyEnd = listeningTelemetry.sessions?.last?.timestamp
+        let favoriteVersion = listeningTelemetry.favoriteChanges?.last?.timestamp
+        let libraryCount = tracks.count
+        let shuffle = isShuffleEnabled
+        let work = pulseRankingWork(from: dailyMixCandidates(), previousTrackID: source,
+            recentTrackIDs: mixSessionRecentIDs, reservedTrackIDs: reserved,
+            previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let (context, ids) = work()
+            DispatchQueue.main.async {
+                guard let self, self.pulseContinuationRequest == request else { return }
+                self.pulseContinuationRequest = nil
+                guard self.playbackSource == .pulseVibe, self.pulseVibe == context.vibe,
+                      self.currentPlaybackTrack()?.url == current.url,
+                      self.playbackQueue.map(\.url) == queue, self.mixPlaybackOrder == order,
+                      self.isShuffleEnabled == shuffle, self.mixPosition(in: order) == position,
+                      self.tracks.count == libraryCount, self.sleepFadeTimer == nil,
+                      !self.isRepeatEnabled, !self.isUpdatingMixQueue, !self.aidj.isTransitioning,
+                      self.listeningTelemetry.sessions?.last?.timestamp == historyEnd,
+                      self.listeningTelemetry.favoriteChanges?.last?.timestamp == favoriteVersion else {
+                    self.lastMixExtensionAttempt = nil
+                    self.ensureMixContinuation()
+                    return
+                }
+                let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+                self.publishPulseRanking(context, selected: ids)
+                self.isUpdatingMixQueue = true
+                self.appendMixTracks(ids.compactMap { byID[$0] }, order: order, position: position)
+                self.isUpdatingMixQueue = false
+            }
+        }
+    }
+
+    private func appendMixTracks(_ added: [Track], order: [Int], position: Int) {
         guard !added.isEmpty else { return }
         let oldCount = playbackQueue.count
         playbackQueue.append(contentsOf: added)
@@ -106,6 +154,7 @@ extension ViewController {
     /// Preserve a useful Previous history while regenerating only upcoming songs.
     func replaceMixUpcoming() {
         guard isContinuousMix, let current = currentPlaybackTrack(), !isUpdatingMixQueue else { return }
+        pulseContinuationRequest = nil
         isUpdatingMixQueue = true
         defer { isUpdatingMixQueue = false }
         if aidj.isTransitioning { aidj.cancel(keeping: audioPlayer) }

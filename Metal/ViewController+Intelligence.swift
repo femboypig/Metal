@@ -19,6 +19,12 @@ extension ViewController {
             self.lastMixExtensionAttempt = nil
             if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
+        let replayIDs = intelligenceReplayIDs
+        for event in (listeningTelemetry.sessions ?? []).suffix(150) where replayIDs.contains(event.filename) {
+            for range in (event.replayedRanges ?? []).suffix(3) {
+                intelligenceIndexer.prioritizeReplay(id: event.filename, range: range)
+            }
+        }
         intelligenceLyricRestore?.cancel()
         intelligenceLyricProfiles.removeAll()
         intelligenceLyricRestore = Task { [weak self] in
@@ -128,25 +134,42 @@ extension ViewController {
         }
     }
 
-    func intelligentPulseTracks(from candidates: [DailyMixCandidate], previousTrackID: String?,
+    func pulseRankingWork(from candidates: [DailyMixCandidate], previousTrackID: String?,
         recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
-        seed: UInt64) -> [String] {
+        seed: UInt64) -> () -> (IntelligenceRankingContext, [String]) {
         let date = Date()
         let calendar = Calendar.current
         let history = listeningTelemetry.sessions ?? []
         let analyses = intelligenceLearningCatalog()
-        let profile = MetalIntelligence.fit(events: history, analyses: analyses,
-            favorites: favoriteTracks, previous: previousTrackID, now: date.timeIntervalSince1970,
-            hour: calendar.component(.hour, from: date), weekday: calendar.component(.weekday, from: date),
-            favoriteChanges: listeningTelemetry.favoriteChanges ?? [])
-        let context = IntelligenceRankingContext(candidates: candidates, profile: profile,
-            analyses: analyses, vibe: pulseVibe, now: date.timeIntervalSince1970, previous: previousTrackID,
-            recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history)
+        let favorites = favoriteTracks
+        let changes = listeningTelemetry.favoriteChanges ?? []
+        let vibe = pulseVibe
+        return {
+            let profile = MetalIntelligence.fit(events: history, analyses: analyses,
+                favorites: favorites, previous: previousTrackID, now: date.timeIntervalSince1970,
+                hour: calendar.component(.hour, from: date), weekday: calendar.component(.weekday, from: date),
+                favoriteChanges: changes)
+            let context = IntelligenceRankingContext(candidates: candidates, profile: profile,
+                analyses: analyses, vibe: vibe, now: date.timeIntervalSince1970, previous: previousTrackID,
+                recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history)
+            return (context, context.rank(.expanded).map(\.trackID))
+        }
+    }
+
+    func publishPulseRanking(_ context: IntelligenceRankingContext, selected: [String]) {
         intelligenceRanking = context
-        let selected = context.rank(.expanded).map(\.trackID)
-        if !profile.fragments.isEmpty {
+        if !context.profile.fragments.isEmpty {
             for id in selected.prefix(6) where intelligenceDetails[id] == nil { loadIntelligenceDetails(id) }
         }
+    }
+
+    func intelligentPulseTracks(from candidates: [DailyMixCandidate], previousTrackID: String?,
+        recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
+        seed: UInt64) -> [String] {
+        let (context, selected) = pulseRankingWork(from: candidates, previousTrackID: previousTrackID,
+            recentTrackIDs: recentTrackIDs, reservedTrackIDs: reservedTrackIDs,
+            previousUpcoming: previousUpcoming, seed: seed)()
+        publishPulseRanking(context, selected: selected)
         return selected
     }
 
@@ -172,6 +195,7 @@ extension ViewController {
             self.mixSessionRecentIDs.removeAll()
             self.lastMixExtensionAttempt = nil
             self.intelligenceRanking = nil
+            self.pulseContinuationRequest = nil
             self.intelligenceDetails.removeAll()
             self.intelligenceDetailOrder.removeAll()
             self.saveListeningTelemetry()

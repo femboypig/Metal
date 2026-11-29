@@ -406,6 +406,7 @@ extension ViewController {
             if !tracks.isEmpty { showToast(message: "No rested tracks for this vibe yet", success: false) }
             return false
         }
+        pulseContinuationRequest = nil
         if aidj.isTransitioning { aidj.cancel(keeping: audioPlayer) }
         audioPlayer?.delegate = self
         isUpdatingMixQueue = true

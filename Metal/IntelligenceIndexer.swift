@@ -161,7 +161,9 @@ final class IntelligenceIndexer {
             guard self.byID[id] != nil else { return }
             let midpoint = (range.start + range.end) / 2
             var windows = self.replayWindows[id] ?? []
-            windows.append(max(0, midpoint - 1.5))
+            let start = max(0, midpoint - 1.5)
+            guard !windows.contains(where: { abs($0 - start) < 0.08 }) else { return }
+            windows.append(start)
             self.replayWindows[id] = Array(windows.suffix(6))
             self.schedule()
         }
@@ -291,7 +293,7 @@ final class IntelligenceIndexer {
     private func runOne() {
         guard enabled else { releaseModels(); return }
         let isSurvey = jobs.indices.contains(nextJob)
-        let replayID = replayWindows.keys.sorted().first
+        let replayID = neuralUnavailable ? nil : replayWindows.keys.sorted().first
         let replay = replayID.flatMap { byID[$0] }
         let priority = priorityIDs.first.flatMap { byID[$0] }
         let special = replay ?? priority
@@ -317,10 +319,14 @@ final class IntelligenceIndexer {
         let start = ProcessInfo.processInfo.systemUptime
         do {
             let result = try autoreleasepool { try analyze(job, previous: cached,
-                surveying: surveying, replay: replayWindows[job.id] ?? []) }
+                surveying: surveying, replay: replay == nil ? [] : replayWindows[job.id] ?? []) }
             try persist(result, for: job)
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
-            if replay != nil { replayWindows.removeValue(forKey: job.id) }
+            if replay != nil {
+                // Retry after a thermal/foreground pause. Persisted windows
+                // will be deduplicated when this request resumes.
+                if canAnalyze && !neuralUnavailable { replayWindows.removeValue(forKey: job.id) }
+            }
             else if priority != nil {
                 if surveyCurrent(result), detailCurrent(result) {
                     priorityIDs.removeAll { $0 == job.id }
