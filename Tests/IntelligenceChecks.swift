@@ -83,7 +83,8 @@ enum IntelligenceChecks {
         let audio = AudioVibeProfile(bpm: 110, energy: 0.5, brightness: 0.5, dynamics: 0.5)
         func candidate(_ id: String, unheard: Bool) -> DailyMixCandidate {
             DailyMixCandidate(id: id, artist: id, duration: 100, taste: 0.65,
-                isUnheard: unheard, lastPlayedAt: unheard ? nil : now - 40 * 86_400, vibe: audio)
+                isUnheard: unheard, lastPlayedAt: unheard ? nil : now - 40 * 86_400, vibe: audio,
+                equivalentPlays: unheard ? 0 : 0.95)
         }
         let candidates = [candidate("a", unheard: false), candidate("b", unheard: false),
             candidate("neighbor", unheard: true), candidate("unrelated", unheard: true)]

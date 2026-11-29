@@ -379,7 +379,7 @@ enum MetalIntelligence {
         case .forYou:
             return shared + evidence.recent * 0.23 + evidence.context * 0.21 + transition
         case .discover:
-            let familiarity = candidate.isUnheard ? 0 : min(1, candidate.equivalentPlays / 3)
+            let familiarity = candidate.isUnheard ? 0 : min(1, max(0.22, candidate.equivalentPlays / 3))
             let novelty = (1 - familiarity) * (0.22 + profile.noveltyAcceptance * 0.30)
             return shared + novelty + evidence.recent * 0.12
                 + (candidate.isUnheard ? max(0, 0.25 - abs(evidence.preference - 0.5) * 0.4) : 0)
