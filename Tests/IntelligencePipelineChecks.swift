@@ -37,8 +37,28 @@ enum IntelligencePipelineChecks {
         wait("No real embeddings or classifier values were published") {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
-        wait("Note analysis did not complete on the same track") {
-            (records[id]?.survey?.transcription?.checkpoint ?? 0) >= 100_000
+        let noteDeadline = Date().addingTimeInterval(45)
+        while (records[id]?.survey?.transcription?.checkpoint ?? 0) < 100_000 &&
+              Date() < noteDeadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        if (records[id]?.survey?.transcription?.checkpoint ?? 0) < 100_000 {
+            var snapshot: IntelligenceIndexStats?
+            indexer.snapshot { snapshot = $0 }
+            wait("Missing failed-index snapshot") { snapshot != nil }
+            let summary = records[id]
+            var clues = ["pitch status: \(snapshot?.pitchStatus ?? "none")",
+                "errors: \(snapshot?.errors.map(\.error) ?? [])",
+                "pause: \(snapshot?.pauseReason ?? "none")",
+                "note checkpoint: \(summary?.survey?.transcription?.checkpoint ?? 0)",
+                "MERT cursor: \(summary?.detailCursor ?? 0)",
+                "LUFS done: \(summary?.survey?.loudnessComplete ?? false)",
+                "analysis batches: \(snapshot?.analysisSeconds.count ?? 0)"]
+            indexer.loadDetails(id: id) { detail in
+                clues.append("DSP checkpoint: \(detail?.survey?.coveredUntil ?? 0)")
+            }
+            wait("Missing failed-index detail") { clues.count == 8 }
+            fatalError("Note analysis did not complete: \(clues.joined(separator: " | "))")
         }
         var details: IntelligenceAnalysis?
         indexer.loadDetails(id: id) { details = $0 }
