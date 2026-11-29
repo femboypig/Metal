@@ -88,6 +88,11 @@ enum MusicAnalysisChecks {
         }
         guard changed else { fatalError("Test did not distinguish pre/post ranking") }
 
+        let checkpoint = try PropertyListEncoder().encode(survey)
+        let resumed = try PropertyListDecoder().decode(MusicSurvey.self, from: checkpoint)
+        guard resumed.slices.count == 10, resumed.slices[0].values[5].isNaN else {
+            fatalError("Checkpoint must preserve unavailable per-window stereo data")
+        }
         let data = try PropertyListEncoder().encode(catalog["warm"]!)
         let restored = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: data)
         guard restored.acousticDescriptors.first?.value == 400 else { fatalError("New index data did not round-trip") }

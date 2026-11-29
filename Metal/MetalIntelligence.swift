@@ -26,6 +26,7 @@ struct IntelligenceAnalysis: Codable {
     var survey: MusicSurvey?
     var detailCursor: Double?
     var duration: Double?
+    var probeRevision: String?
     var tags: [MusicDescriptor]?
 
     var acousticDescriptors: [MusicDescriptor] { survey?.descriptors ?? [] }
@@ -47,7 +48,7 @@ struct IntelligenceAnalysis: Codable {
         compactSurvey?.beatTimes = []
         compactSurvey?.chords = []
         return IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding,
-            segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, tags: tags)
+            segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision, tags: tags)
     }
 }
 

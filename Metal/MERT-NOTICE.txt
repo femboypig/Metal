@@ -19,3 +19,9 @@ https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
 Individual recording licenses are assigned by their respective rights holders.
 The app includes no corpus audio. Per-label validation and held-out results
 are packaged in MusicTags.json.
+
+The optional valence/arousal heads use the Music Emotion Recognition with
+Profile Information (MERP) annotations, attributed to Dorien Herremans et al.
+https://huggingface.co/datasets/amaai-lab/MERP
+Annotations: CC BY 4.0. Each recording has its own Creative Commons terms.
+The training run used only aggregated ratings and no rater profile data.

@@ -57,6 +57,7 @@ final class IntelligenceIndexer {
                 return Job(url: url, size: size, modified: modified)
             }
             self.byID = Dictionary(self.jobs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            self.replayWindows = self.replayWindows.filter { self.byID[$0.key] != nil }
             self.diagnostics.total = self.jobs.count
             self.prepareDirectory()
             let live = Set(self.jobs.compactMap { self.cacheURL(for: $0.id)?.lastPathComponent })
@@ -222,6 +223,11 @@ final class IntelligenceIndexer {
         remember(result, id: job.id)
     }
 
+    private func probesCurrent(_ result: IntelligenceAnalysis) -> Bool {
+        guard let revision = MusicTagModel.manifest?.revision, diagnostics.tagError == nil else { return true }
+        return result.probeRevision == revision && result.segments.allSatisfy { $0.tags != nil }
+    }
+
     private func runOne() {
         guard enabled else { releaseModels(); return }
         let isSurvey = jobs.indices.contains(nextJob)
@@ -233,7 +239,7 @@ final class IntelligenceIndexer {
         }
         let cached = read(job)
         if replay == nil, isSurvey, let cached, let duration = cached.duration,
-           (cached.survey?.coveredUntil ?? 0) >= duration - 0.02 {
+           (cached.survey?.coveredUntil ?? 0) >= duration - 0.02, probesCurrent(cached) {
             nextJob += 1
             publish(cached, id: job.id)
             schedule(delay: 0.004)
@@ -252,7 +258,7 @@ final class IntelligenceIndexer {
             try persist(result, for: job)
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
             if replay != nil { replayWindows.removeValue(forKey: job.id) }
-            else if isSurvey, (result.survey?.coveredUntil ?? 0) >= (result.duration ?? 0) - 0.02 { nextJob += 1 }
+            else if isSurvey, (result.survey?.coveredUntil ?? 0) >= (result.duration ?? 0) - 0.02, probesCurrent(result) { nextJob += 1 }
             else if !isSurvey, (result.detailCursor ?? 0) >= (result.duration ?? 0) { deepJob += 1 }
             publish(result, id: job.id)
         } catch {
@@ -283,6 +289,11 @@ final class IntelligenceIndexer {
         var survey = previous?.survey ?? MusicSurvey()
         var segments = previous?.segments ?? []
         var cursor = previous?.detailCursor ?? 0
+        let before = cursor
+        let revision = MusicTagModel.manifest?.revision
+        if surveying, previous?.probeRevision != revision {
+            for i in segments.indices { segments[i].tags = nil }
+        }
         let checkpoint = (survey.slices.last?.start ?? -3) + 3
         if surveying, checkpoint < duration - 0.01,
            (survey.slices.last?.end ?? 0) < duration - 0.02 {
@@ -312,8 +323,9 @@ final class IntelligenceIndexer {
         } else {
             if segments.isEmpty {
                 starts += Array(IntelligenceAudio.windows(duration: duration).enumerated().filter { $0.offset % 3 == 0 }.map(\.element))
-            } else if segments.first?.tags == nil && survey.coveredUntil >= duration - 0.02 {
-                for index in segments.indices.prefix(8) {
+            }
+            if revision != nil && survey.coveredUntil >= duration - 0.02 {
+                for index in segments.indices.filter({ segments[$0].tags == nil }).prefix(12) where canAnalyze {
                     segments[index].tags = tag(segments[index].embedding)
                 }
             }
@@ -322,6 +334,9 @@ final class IntelligenceIndexer {
             }
         }
         segments.sort { $0.start < $1.start }
+        if before < duration && cursor >= duration && survey.coveredUntil >= duration - 0.02 {
+            MusicDSP.complete(&survey, neural: segments)
+        }
         for index in survey.sections.indices {
             let section = survey.sections[index]
             let inside = segments.filter { $0.start < section.end && $0.end > section.start }
@@ -331,12 +346,12 @@ final class IntelligenceIndexer {
                 survey.sections[index] = MusicSection(start: section.start, end: section.end,
                     boundaryStrength: section.boundaryStrength, repeatedSection: section.repeatedSection,
                     descriptors: section.descriptors.filter { $0.source == "DSP" } + tags,
-                    embedding: survey.sections[index].embedding)
+                    embedding: survey.sections[index].embedding, boundarySource: section.boundarySource)
             }
         }
         return IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: job.size, modified: job.modified,
             embedding: aggregate(segments) ?? [], segments: segments, survey: survey,
-            detailCursor: cursor, duration: duration, tags: MusicTagModel.average(segments))
+            detailCursor: cursor, duration: duration, probeRevision: revision, tags: MusicTagModel.average(segments))
     }
 
     private func aggregate(_ segments: [IntelligenceSegment]) -> [Float]? {
@@ -350,7 +365,7 @@ final class IntelligenceIndexer {
 
     private func measureSegment(_ file: AVAudioFile, at time: Double, duration: Double,
         existing: [IntelligenceSegment]) throws -> IntelligenceSegment? {
-        guard !existing.contains(where: { abs($0.start - time) < 0.08 && $0.tags != nil }) else { return nil }
+        guard !existing.contains(where: { abs($0.start - time) < 0.08 }) else { return nil }
         return try autoreleasepool {
             let window = try Self.decode(file, start: time)
             let samples = window.samples
@@ -487,14 +502,18 @@ final class MusicTagModel {
         uniqueKeysWithValues: (manifest?.metrics ?? []).compactMap { entry in
             entry.validation["AUROC"].map { (entry.label, Float(max(0, 2 * $0 - 1))) }
         })
+    private static let emotionReliability: [String: Float] = Dictionary(uniqueKeysWithValues:
+        (manifest?.emotion?.metrics ?? []).map { ($0.label, Float(max(0, $0.concordance) * 0.75)) })
     private var model: MLModel?
     var isLoaded: Bool { model != nil }
 
     func release() { model = nil }
 
     func predict(_ vector: [Float]) throws -> [MusicDescriptor]? {
-        guard let manifest = Self.manifest,
-              let url = Bundle.main.url(forResource: "MusicTags", withExtension: "mlmodelc") else { return nil }
+        guard let manifest = Self.manifest else { return nil }
+        guard let url = Bundle.main.url(forResource: "MusicTags", withExtension: "mlmodelc") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
         guard vector.count == 1536 else { return nil }
         if model == nil {
             let config = MLModelConfiguration()
@@ -502,26 +521,38 @@ final class MusicTagModel {
             model = try MLModel(contentsOf: url, configuration: config)
         }
         guard let model else { return nil }
-        let scores = try Self.scores(model, vector: vector)
+        let prediction = try Self.predict(model, vector: vector)
+        let scores = Self.values(prediction, key: "scores")
         guard scores.count == manifest.labels.count else { throw CocoaError(.fileReadCorruptFile) }
-        return zip(manifest.labels, scores).compactMap { label, score in
+        var result = zip(manifest.labels, scores).compactMap { label, score -> MusicDescriptor? in
             guard score.isFinite else { return nil }
             return MusicDescriptor(id: label, value: score, source: "MTG-Jamendo / MERT",
                 confidence: Self.validationReliability[label])
         }
+        if let emotion = manifest.emotion {
+            let values = Self.values(prediction, key: "emotion")
+            for (metric, score) in zip(emotion.metrics, values) where score.isFinite {
+                result.append(MusicDescriptor(id: metric.label, value: score, source: "MERP / MERT",
+                    confidence: Self.emotionReliability[metric.label]))
+            }
+        }
+        return result
     }
 
-    static func scores(_ model: MLModel, vector: [Float]) throws -> [Float] {
+    static func values(_ output: MLFeatureProvider, key: String) -> [Float] {
+        guard let array = output.featureValue(for: key)?.multiArrayValue else { return [] }
+        return (0..<array.count).map { array[$0].floatValue }
+    }
+
+    static func predict(_ model: MLModel, vector: [Float]) throws -> MLFeatureProvider {
+        guard vector.count == 1536 else { throw CocoaError(.fileReadCorruptFile) }
         let embedding = try MLMultiArray(shape: [1, 1536], dataType: .float32)
         let to = embedding.dataPointer.bindMemory(to: Float.self, capacity: vector.count)
         vector.withUnsafeBufferPointer { buffer in
             if let start = buffer.baseAddress { to.update(from: start, count: buffer.count) }
         }
         let input = try MLDictionaryFeatureProvider(dictionary: ["embedding": MLFeatureValue(multiArray: embedding)])
-        guard let result = try model.prediction(from: input).featureValue(for: "scores")?.multiArrayValue else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        return (0..<result.count).map { result[$0].floatValue }
+        return try model.prediction(from: input)
     }
 
     static func average(_ segments: [IntelligenceSegment]) -> [MusicDescriptor] {
@@ -533,8 +564,9 @@ final class MusicTagModel {
             }
         }
         return sums.sorted { $0.key < $1.key }.map {
-            MusicDescriptor(id: $0.key, value: $0.value.sum / Float($0.value.count), source: "MTG-Jamendo / MERT",
-                confidence: Self.validationReliability[$0.key])
+            MusicDescriptor(id: $0.key, value: $0.value.sum / Float($0.value.count),
+                source: Self.emotionReliability[$0.key] == nil ? "MTG-Jamendo / MERT" : "MERP / MERT",
+                confidence: Self.validationReliability[$0.key] ?? Self.emotionReliability[$0.key])
         }
     }
 }

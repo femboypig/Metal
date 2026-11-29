@@ -68,6 +68,7 @@ def main():
     parser.add_argument("--train-per-task", type=int, default=180)
     parser.add_argument("--evaluation-per-task", type=int, default=90)
     parser.add_argument("--vectors-only", action="store_true")
+    parser.add_argument("--emotion-head", type=Path)
     args = parser.parse_args()
     import coremltools as ct
     import torch
@@ -171,17 +172,41 @@ def main():
     with torch.no_grad():
         head[0].weight.copy_(torch.stack(weights))
         head[0].bias.copy_(torch.stack(biases))
+    output_names = ["scores"]
+    emotion = None
+    export = head
+    if args.emotion_head:
+        data = np.load(args.emotion_head)
+        emotion = json.loads(str(data["metadata"]))
+        names = [item["label"] for item in emotion["metrics"]]
+        regressor = torch.nn.Linear(1536, len(names)).eval()
+        with torch.no_grad():
+            regressor.weight.copy_(torch.from_numpy(data["weights"]))
+            regressor.bias.copy_(torch.from_numpy(data["biases"]))
+
+        class Probes(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.tags, self.emotion = head, regressor
+
+            def forward(self, embedding):
+                return self.tags(embedding), self.emotion(embedding).clamp(-1, 1)
+
+        export = Probes().eval()
+        output_names.append("emotion")
     sample = torch.from_numpy(next(iter(features.values()))[:1])
-    model = ct.convert(torch.jit.trace(head, sample),
+    model = ct.convert(torch.jit.trace(export, sample),
         inputs=[ct.TensorType(name="embedding", shape=(1, 1536), dtype=np.float32)],
-        outputs=[ct.TensorType(name="scores", dtype=np.float32)], minimum_deployment_target=ct.target.iOS16,
-        compute_precision=ct.precision.FLOAT16, skip_model_load=True)
+        outputs=[ct.TensorType(name=name, dtype=np.float32) for name in output_names],
+        minimum_deployment_target=ct.target.iOS16, compute_precision=ct.precision.FLOAT16, skip_model_load=True)
     model.license = "Noncommercial. MERT CC BY-NC 4.0 and MTG-Jamendo annotations CC BY-NC-SA 4.0."
     model.save(str(args.output / "MusicTags.mlpackage"))
     with torch.no_grad():
         fixture = {"embedding": sample.flatten().tolist(), "scores": head(sample).flatten().tolist()}
-    manifest = dict(revision="mtg-mert-tags-1", dataset=BASE, labels=labels, metrics=report,
-                    trackCounts={k: sum(p in features for p in v) for k, v in splits.items()})
+        if emotion:
+            fixture["emotion"] = export(sample)[1].flatten().tolist()
+    manifest = dict(revision="mtg-merp-mert-probes-2", dataset=BASE, labels=labels, metrics=report,
+                    emotion=emotion, trackCounts={k: sum(p in features for p in v) for k, v in splits.items()})
     (args.output / "MusicTags.json").write_text(json.dumps(manifest, indent=2) + "\n")
     Path("Tests/MusicTagsReference.json").write_text(json.dumps(fixture) + "\n")
     print("Exported", len(labels), "validated tags", flush=True)

@@ -45,6 +45,7 @@ enum MERTCoreMLChecks {
     struct TagFixture: Decodable {
         let embedding: [Float]
         let scores: [Float]
+        var emotion: [Float]?
     }
 
     static func verifyTags(package: String, fixturePath: String, manifestPath: String) throws {
@@ -53,7 +54,7 @@ enum MERTCoreMLChecks {
         let manifest = try JSONDecoder().decode(MusicTagManifest.self,
             from: Data(contentsOf: URL(fileURLWithPath: manifestPath)))
         expect(fixture.embedding.count == 1536)
-        expect(MusicDSP.descriptorIDs.count + manifest.labels.count > 100)
+        expect(MusicDSP.descriptorIDs.count + manifest.descriptorIDs.count > 100)
         expect(Set(manifest.labels).count == manifest.labels.count)
         expect(manifest.metrics.count == manifest.labels.count)
         expect(manifest.trackCounts["test", default: 0] >= 100)
@@ -63,11 +64,17 @@ enum MERTCoreMLChecks {
         config.computeUnits = .cpuOnly
         let model = try MLModel(contentsOf: compiled, configuration: config)
         let clock = ProcessInfo.processInfo.systemUptime
-        let actual = try MusicTagModel.scores(model, vector: fixture.embedding)
+        let result = try MusicTagModel.predict(model, vector: fixture.embedding)
+        let actual = MusicTagModel.values(result, key: "scores")
         let ms = (ProcessInfo.processInfo.systemUptime - clock) * 1000
         expect(actual.count == fixture.scores.count && actual.count == manifest.labels.count)
         let error = zip(actual, fixture.scores).map { abs($0.0 - $0.1) }.max() ?? 1
         expect(error < 0.003, "Tag probes no longer match PyTorch")
+        if let expected = fixture.emotion {
+            let scores = MusicTagModel.values(result, key: "emotion")
+            expect(scores.count == expected.count && scores.count == manifest.emotion?.metrics.count)
+            expect(zip(scores, expected).allSatisfy { abs($0.0 - $0.1) < 0.003 })
+        }
         print("MTG-Jamendo probe parity: \(actual.count) tags, max error \(error), first CPU prediction \(ms) ms")
     }
 

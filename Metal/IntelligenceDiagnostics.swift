@@ -54,6 +54,7 @@ private struct IntelligenceInspection: Codable {
         var boundaryStrength: Float?
         var repeatedSection: Int?
         var containsMERT: Bool?
+        var source: String?
     }
     struct Similar: Codable {
         let trackID: String
@@ -86,7 +87,7 @@ private struct IntelligenceInspection: Codable {
         sections = (result.survey?.sections ?? []).map {
             Span(start: $0.start, end: $0.end, descriptors: $0.descriptors,
                 boundaryStrength: $0.boundaryStrength, repeatedSection: $0.repeatedSection,
-                containsMERT: !($0.embedding?.isEmpty ?? true))
+                containsMERT: !($0.embedding?.isEmpty ?? true), source: $0.boundarySource)
         }
         segments = result.segments.map {
             Span(start: $0.start, end: $0.end, descriptors: [
@@ -145,18 +146,26 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     private var picker = false
     private var query = ""
     private var rows: [(String, [(String, String?, (() -> Void)?)])] = []
-    private let unavailable = [
-        "Valence/arousal (continuous) and mood intensity/dynamics",
-        "Melancholy, nostalgia, sadness, euphoria, anxiety, aggression, romance, serenity, tension, darkness and atmosphere as separate labels",
-        "Rap, trap, techno, phonk, alternative, metal, punk, R&B, soul and experimental as separate tags",
-        "Dedicated acoustic guitar, bass guitar, synthesizer, piano, strings, brass, electronic drums and vocal-presence heads",
-        "Style labels absent from the validated MTG-Jamendo manifest",
+    private var unavailable: [String] {
+        let supported = Set(MusicTagModel.manifest?.descriptorIDs ?? [])
+        let requested = [
+            "mood/theme": ["melancholic", "nostalgic", "sad", "happy", "euphoric", "anxious", "aggressive", "romantic", "serene", "tense", "dark", "atmospheric"],
+            "genre": ["pop", "rock", "hiphop", "rap", "trap", "electronic", "house", "techno", "ambient", "phonk", "indie", "alternative", "metal", "punk", "jazz", "classical", "rnb", "soul", "experimental"],
+            "instrument": ["acousticguitar", "electricguitar", "bassguitar", "synthesizer", "piano", "keyboard", "strings", "brass", "drums", "drummachine", "percussion", "voice"]
+        ]
+        let missing = requested.sorted { $0.key < $1.key }.compactMap { group, labels -> String? in
+            let absent = labels.filter { !supported.contains(group + "---" + $0) }
+            return absent.isEmpty ? nil : group + ": " + absent.joined(separator: ", ")
+        }
+        return missing + [
+        "Intensity, emotional dynamics and independent validation of valence/arousal on a larger corpus",
         "Lead/backing-vocal separation, singing technique and vocal processing",
         "Slowed/sped-up, reverb time, compression ratio, live/studio verification",
         "Perceptual LUFS, melodic transcription, groove and syncopation",
         "Semantic intro/verse/chorus/bridge/drop labels",
         "Measured CPU/GPU/Neural Engine placement (requires device Instruments)"
-    ]
+        ]
+    }
 
     init(owner: ViewController) {
         self.owner = owner
@@ -259,7 +268,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         }
     }
 
-    private var repertoire: [String] { MusicDSP.descriptorIDs + (MusicTagModel.manifest?.labels ?? []) }
+    private var repertoire: [String] { MusicDSP.descriptorIDs + (MusicTagModel.manifest?.descriptorIDs ?? []) }
 
     private func size(_ model: String) -> Int? {
         guard let url = Bundle.main.url(forResource: model, withExtension: "mlmodelc"),
@@ -318,8 +327,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             ("Models", [
                 ("MERT-v1-95M", "\(stats.mertLoaded ? "Loaded" : "Idle") · \(IntelligenceAnalysis.revision) · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
                 ("MTG-Jamendo heads", stats.tagError ?? model.map { "\($0.revision) · \($0.labels.count) tags · \(stats.tagsLoaded ? "Loaded" : "Idle")" } ?? "Unavailable", nil),
-                ("Core ML configuration", "MERT: CPU + Neural Engine eligible. Tag probes: CPU. Actual device placement: unavailable.", nil),
-                ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(model?.labels.count ?? 0) validated audio tags", nil)
+                ("Core ML configuration", "MERT: CPU + Neural Engine eligible. Tag and emotion probes: CPU. Actual device placement: unavailable.", nil),
+                ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(model?.descriptorIDs.count ?? 0) learned outputs", nil)
             ]),
             ("Index & device", [
                 ("DSP survey", "\(stats.completedDSP)/\(stats.total) · \(progress)%", nil),
@@ -389,9 +398,10 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ($0.id, "\(format(Double($0.value))) · \($0.source)" + ($0.confidence.map { " · reliability " + format(Double($0)) } ?? ""), nil)
             }))
         }
-        rows.append(("Structural boundaries (DSP)", inspection.sections.enumerated().map { index, section in
+        rows.append(("Structural boundaries", inspection.sections.enumerated().map { index, section in
             ("Section \(index + 1) · \(format(section.start))–\(format(section.end)) s",
-                section.repeatedSection.map { "Similar chroma to section \($0 + 1) · semantic label unavailable" } ?? "Semantic label unavailable", nil)
+                (section.source ?? "DSP") + " · " + (section.repeatedSection.map { "Similar to section \($0 + 1)" } ?? "Semantic label unavailable"),
+                { [weak self] in self?.showSection(section, index: index) })
         }))
         rows.append(("MERT windows · tap to compare", (detail?.segments ?? []).map { segment in
             ("\(format(segment.start))–\(format(segment.end)) s",
@@ -404,6 +414,26 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         rows.append(("Similar fragments · MERT shortlist", inspection.similarFragments.map {
             (titleFor($0.trackID), "\(format($0.start))–\(format($0.end)) s · cosine \(format(Double($0.similarity)))", nil)
         }))
+    }
+
+    private func showSection(_ section: IntelligenceInspection.Span, index: Int) {
+        let controller = UIViewController()
+        controller.title = "Section \(index + 1)"
+        controller.view.backgroundColor = .systemBackground
+        let text = UITextView()
+        text.translatesAutoresizingMaskIntoConstraints = false
+        text.isEditable = false
+        text.adjustsFontForContentSizeCategory = true
+        text.font = .preferredFont(forTextStyle: .body)
+        text.text = (section.descriptors ?? []).map { "\($0.id)   \(format(Double($0.value)))   \($0.source)" }
+            .joined(separator: "\n")
+        controller.view.addSubview(text)
+        let safe = controller.view.safeAreaLayoutGuide
+        NSLayoutConstraint.activate([text.topAnchor.constraint(equalTo: safe.topAnchor),
+            text.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+            text.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            text.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12)])
+        navigationController?.pushViewController(controller, animated: true)
     }
 
     @objc private func export() {

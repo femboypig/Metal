@@ -329,32 +329,69 @@ enum MusicDSP {
             }
             return found ? MetalIntelligence.unit(sum) : []
         }
-        var novelty: [Float] = Array(repeating: 0, count: slices.count)
-        var hybrid = Set<Int>()
+        let chromas = slices.map { MetalIntelligence.unit(chroma($0)) }
+        let neuralVectors = neural.isEmpty ? [] : slices.map { embedding(start: $0.start, end: $0.end) }
+        let indices = [0, 2, 6, 8, 9, 12] + Array(30..<42)
+        let deviations: [(Float, Float)] = indices.map { index in
+            let values = slices.map { $0.values[index] }.filter(\.isFinite)
+            let mean = values.reduce(0, +) / Float(max(1, values.count))
+            let variance = values.reduce(Float(0)) { $0 + ($1 - mean) * ($1 - mean) } / Float(max(1, values.count))
+            return (mean, max(0.001, sqrt(variance)))
+        }
+        let texture: [[Float]] = slices.map { slice in
+            zip(indices, deviations).map { index, stats in
+                let value = slice.values[index]
+                return value.isFinite ? min(3, max(-3, (value - stats.0) / stats.1)) : 0
+            }
+        }
+        func distance(_ left: Int, _ right: Int) -> Float {
+            let a = chromas[left], b = chromas[right]
+            let chromaDistance = a.isEmpty || b.isEmpty ? 0 : 1 - MetalIntelligence.dot(a, b)
+            let meanSquare = zip(texture[left], texture[right]).reduce(Float(0)) {
+                $0 + ($1.0 - $1.1) * ($1.0 - $1.1)
+            } / Float(indices.count)
+            let acoustic = 0.5 * chromaDistance + 0.5 * (1 - exp(-0.4 * meanSquare))
+            if !neuralVectors.isEmpty, !neuralVectors[left].isEmpty, !neuralVectors[right].isEmpty {
+                return acoustic * 0.78 + (1 - MetalIntelligence.dot(neuralVectors[left], neuralVectors[right])) * 0.22
+            }
+            return acoustic
+        }
+        func meanDistance(_ left: Range<Int>, _ right: Range<Int>) -> Float {
+            var sum: Float = 0
+            var count = 0
+            for a in left {
+                for b in right where a != b {
+                    sum += distance(a, b)
+                    count += 1
+                }
+            }
+            return sum / Float(max(1, count))
+        }
+        // Checkerboard novelty: a boundary should increase cross-side distance
+        // relative to variation already present within the two neighborhoods.
+        var novelty = Array(repeating: Float(0), count: slices.count)
         if slices.count >= 6 {
             for i in 2..<(slices.count - 2) {
-                let before = normalizedChroma(slices[(i - 2)..<i])
-                let after = normalizedChroma(slices[i..<(i + 2)])
-                let chromaDelta = before.isEmpty || after.isEmpty ? 0 : 1 - MetalIntelligence.dot(before, after)
-                let energy = abs(slices[i].values[0] - slices[i - 1].values[0]) / 35
-                let timbre = abs(slices[i].values[8] - slices[i - 1].values[8]) / 3000
-                let acoustic = chromaDelta * 0.52 + min(0.6, energy) * 0.30 + (timbre.isFinite ? min(1, timbre) : 0) * 0.18
-                let left = embedding(start: slices[i - 2].start, end: slices[i].start)
-                let right = embedding(start: slices[i].start, end: slices[i + 1].end)
-                if !left.isEmpty, !right.isEmpty {
-                    hybrid.insert(i)
-                    novelty[i] = acoustic * 0.76 + (1 - MetalIntelligence.dot(left, right)) * 0.24
-                } else { novelty[i] = acoustic }
+                for radius in [2, 4] {
+                    let left = max(0, i - radius)..<i
+                    let right = i..<min(slices.count, i + radius)
+                    let within = (meanDistance(left, left) + meanDistance(right, right)) / 2
+                    novelty[i] += max(0, meanDistance(left, right) - within) / 2
+                }
             }
         }
-        let average = novelty.reduce(0, +) / Float(slices.count)
+        let sorted = novelty.sorted()
+        let median = sorted[sorted.count / 2]
+        let deviationsFromMedian = novelty.map { abs($0 - median) }.sorted()
+        let threshold = max(0.016, median + deviationsFromMedian[sorted.count / 2] * 0.4)
+        let peaks = novelty.indices.dropFirst(2).dropLast(2).filter { i in
+            novelty[i] >= threshold && novelty[i] > novelty[i - 1] && novelty[i] >= novelty[i + 1]
+        }.sorted { novelty[$0] > novelty[$1] }
         var bounds = [0]
-        if novelty.count > 4 {
-            for i in 2..<(novelty.count - 2) where novelty[i] > max(0.15, average * 1.8)
-                && novelty[i] > novelty[i - 1] && novelty[i] >= novelty[i + 1] && i - bounds.last! >= 3 {
-                bounds.append(i)
-            }
+        for peak in peaks where bounds.allSatisfy({ abs($0 - peak) >= 2 }) {
+            bounds.append(peak)
         }
+        bounds.sort()
         bounds.append(slices.count)
         var result: [MusicSection] = []
         var prior: [[Float]] = []
@@ -372,7 +409,7 @@ enum MusicDSP {
             result.append(MusicSection(start: group.first!.start, end: group.last!.end,
                 boundaryStrength: left == 0 ? nil : novelty[left], repeatedSection: match,
                 descriptors: descriptors(group, variation: false),
-                embedding: sectionEmbedding.isEmpty ? nil : sectionEmbedding, boundarySource: hybrid.contains(left) ? "DSP + MERT" : "DSP"))
+                embedding: sectionEmbedding.isEmpty ? nil : sectionEmbedding, boundarySource: !neuralVectors.isEmpty && !neuralVectors[left].isEmpty ? "DSP + MERT" : "DSP"))
             prior.append(feature)
             priorEmbeddings.append(sectionEmbedding)
         }
