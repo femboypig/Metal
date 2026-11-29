@@ -13,7 +13,9 @@ extension ViewController {
             + tracks.filter { !priority.contains($0.url.lastPathComponent) }.map(\.url)
         intelligenceIndexer.update(urls: urls, root: root) { [weak self] id, analysis in
             guard let self, self.intelligenceIndexGeneration == generation, !analysis.embedding.isEmpty else { return }
-            self.intelligenceAnalyses[id] = analysis
+            // Keep segment vectors for recent/favorite tracks first. Full analysis
+            // remains on disk even for catalogs too large to hold it all in RAM.
+            self.intelligenceAnalyses[id] = self.intelligenceAnalyses.count < 768 ? analysis : analysis.globalOnly
         }
         updateIntelligenceActivity()
     }

@@ -22,6 +22,10 @@ struct IntelligenceAnalysis: Codable {
     let modified: Date
     let embedding: [Float]
     let segments: [IntelligenceSegment]
+
+    var globalOnly: IntelligenceAnalysis {
+        IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding, segments: [])
+    }
 }
 
 enum IntelligenceAudio {

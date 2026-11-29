@@ -280,10 +280,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         super.didReceiveMemoryWarning()
         intelligenceIndexer.setEnabled(false)
         // Drop the largest transient buffers. Global vectors still rank tracks.
-        intelligenceAnalyses = intelligenceAnalyses.mapValues { cached in
-            IntelligenceAnalysis(revision: cached.revision, size: cached.size,
-                modified: cached.modified, embedding: cached.embedding, segments: [])
-        }
+        intelligenceAnalyses = intelligenceAnalyses.mapValues(\.globalOnly)
     }
 
     override func viewDidAppear(_ animated: Bool) {

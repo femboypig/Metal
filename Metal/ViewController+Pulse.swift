@@ -101,7 +101,8 @@ extension ViewController {
             self?.confirmIntelligenceReset()
         }
         let management = UIMenu(title: "", options: .displayInline, children: [reset])
-        pulseCustomizeButton.menu = UIMenu(title: "Your vibe", children: choices + [management])
+        let choiceItems: [UIMenuElement] = choices
+        pulseCustomizeButton.menu = UIMenu(title: "Your vibe", children: choiceItems + [management])
         pulseCustomizeButton.accessibilityValue = "\(pulseVibe.title), \(pulseVibe.subtitle)"
     }
 
