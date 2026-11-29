@@ -1,0 +1,501 @@
+import Foundation
+
+struct MusicDescriptor: Codable {
+    let id: String
+    let value: Float
+    let source: String
+    var confidence: Float?
+}
+
+struct MusicSection: Codable {
+    let start: Double
+    let end: Double
+    let boundaryStrength: Float?
+    let repeatedSection: Int?
+    let descriptors: [MusicDescriptor]
+    var embedding: [Float]?
+}
+
+struct MusicSlice: Codable {
+    let start: Double
+    let end: Double
+    let values: [Float]
+    let onset: [Float]
+}
+
+struct MusicSurvey: Codable {
+    var slices: [MusicSlice] = []
+    var descriptors: [MusicDescriptor] = []
+    var sections: [MusicSection] = []
+    var beatTimes: [Double] = []
+    var chords: [String?] = []
+    var key: String?
+    var keyConfidence: Float?
+    var coveredUntil: Double { slices.last?.end ?? 0 }
+}
+
+/// Features describe the signal. None of these measurements imply a genre,
+/// instrument, editing operation, or named musical section.
+enum MusicDSP {
+    static let bands = [60.0, 120, 250, 500, 1000, 2000, 4000, 8000]
+    static let notes = ["C", "C#","D","D#","E","F","F#","G","G#","A","A#","B"]
+    static let spectralNames = ["centroid_hz", "bandwidth_hz", "rolloff_85_hz", "rolloff_95_hz",
+        "flatness", "spectral_flux", "spectral_entropy"]
+    static let frameNames = spectralNames
+        + (0...8).map { "band_\($0)_energy_fraction" }
+        + (0..<6).map { "contrast_band_\($0)_db" }
+        + (1...13).map { "mfcc_\($0)" }
+        + notes.map { "chroma_\($0)" }
+    static let signalNames = ["rms_dbfs", "peak_dbfs", "crest_db", "clip_candidate_fraction",
+        "zero_crossing_fraction", "stereo_side_energy", "onset_strength", "rms_range_p90_p10_db"]
+    static let rhythmNames = ["tempo_bpm", "pulse_periodicity", "onsets_per_second", "tempo_stability", "local_tempo_range_bpm"]
+    static let descriptorIDs = signalNames + frameNames
+        + (spectralNames + (1...13).map { "mfcc_\($0)" }).map { "\($0)_temporal_sd" }
+        + rhythmNames + ["chroma_entropy", "chroma_change", "section_boundaries_per_minute"]
+
+    private static let fftSize = 4096
+    private static let taper = (0..<fftSize).map { 0.5 - 0.5 * cos(2 * .pi * Double($0) / Double(fftSize - 1)) }
+    private static let resolution = 24_000.0 / Double(fftSize)
+    private static let melCenters = (0...27).map { index in
+        let low = 2595 * log10(1 + 40.0 / 700)
+        let high = 2595 * log10(1 + 12_000.0 / 700)
+        return 700 * (pow(10, (low + (high - low) * Double(index) / 27) / 2595) - 1)
+    }
+
+    static func slice(samples: [Float], start: Double, stereo: Float?) -> MusicSlice? {
+        guard !samples.isEmpty else { return nil }
+        let peak = samples.reduce(Float(0)) { max($0, abs($1)) }
+        let meanSquare = samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count)
+        let rms = 10 * log10(max(1e-12, meanSquare))
+        let peakDB = 20 * log10(max(1e-6, peak))
+        let clip = samples.reduce(0) { $0 + (abs($1) >= 0.999 ? 1 : 0) }
+        let crossings = zip(samples, samples.dropFirst()).reduce(0) { $0 + (($1.0 < 0) != ($1.1 < 0) ? 1 : 0) }
+        var envelope: [Float] = []
+        for start in stride(from: 0, to: samples.count, by: 480) {
+            let slice = samples[start..<min(samples.count, start + 480)]
+            let power = slice.reduce(Float(0)) { $0 + $1 * $1 } / Float(slice.count)
+            envelope.append(log1p(sqrt(power) * 40))
+        }
+        let onset = zip(envelope, envelope.dropFirst()).map { max(0, $1 - $0) }
+        let sorted = envelope.sorted()
+        let dynamics = sorted.count > 1 ? 20 * log10(max(0.001, expm1(sorted[sorted.count * 9 / 10]))
+            / max(0.001, expm1(sorted[sorted.count / 10]))) : 0
+        var features = Array(repeating: Float(0), count: frameNames.count)
+        var previous: [Double] = []
+        var count: Float = 0
+        // Eight windows per second cover the whole track. Envelope uses 50 Hz.
+        for offset in stride(from: 0, to: samples.count, by: 3000) {
+            var real = Array(repeating: 0.0, count: fftSize)
+            var imaginary = real
+            let available = min(fftSize, samples.count - offset)
+            guard available >= 1024 else { break }
+            for i in 0..<available { real[i] = Double(samples[offset + i]) * taper[i] }
+            IntelligenceSpectrum.transform(real: &real, imaginary: &imaginary)
+            let power = (0...fftSize / 2).map { real[$0] * real[$0] + imaginary[$0] * imaginary[$0] }
+            let sum = power.reduce(0, +)
+            guard sum > 1e-8 else { continue }
+            let normalized = power.map { $0 / sum }
+            let frame = spectral(normalized, previous: previous)
+            for i in features.indices { features[i] += frame[i] }
+            previous = normalized
+            count += 1
+        }
+        if count > 0 { features = features.map { $0 / count } }
+        else { features = Array(repeating: .nan, count: features.count) }
+        let signal: [Float] = [rms, peakDB, peakDB - rms, Float(clip) / Float(samples.count),
+            Float(crossings) / Float(max(1, samples.count - 1)), stereo ?? .nan,
+            onset.reduce(0, +) / Float(max(1, onset.count)), dynamics]
+        // Binary property lists support NaN. Reports omit missing observations.
+        return MusicSlice(start: start, end: start + Double(samples.count) / 24_000,
+            values: signal + features, onset: onset + [0])
+    }
+
+    private static func spectral(_ power: [Double], previous: [Double]) -> [Float] {
+        var bandEnergy = Array(repeating: 0.0, count: 9)
+        var chroma = Array(repeating: 0.0, count: 12)
+        var mel = Array(repeating: 0.0, count: 26)
+        var contrast = Array(repeating: [Double](), count: 6)
+        var first = 0.0, second = 0.0, integral = 0.0, lowRolloff = 0.0, highRolloff = 0.0
+        var logarithm = 0.0, entropy = 0.0, flux = 0.0
+        var band = 0, melBand = 0
+        for (i, value) in power.enumerated() {
+            let hz = Double(i) * resolution
+            first += hz * value
+            second += hz * hz * value
+            if integral < 0.85 { lowRolloff = hz }
+            if integral < 0.95 { highRolloff = hz }
+            integral += value
+            let logValue = log(max(1e-14, value))
+            logarithm += logValue
+            entropy -= value * logValue
+            if previous.count == power.count { flux += max(0, value - previous[i]) }
+            while band < bands.count && hz >= bands[band] { band += 1 }
+            bandEnergy[band] += value
+            if band >= 2 && band <= 7 { contrast[band - 2].append(value) }
+            while melBand + 1 < melCenters.count && hz > melCenters[melBand + 1] { melBand += 1 }
+            if melBand + 1 < melCenters.count && hz >= melCenters[melBand] {
+                let mix = (hz - melCenters[melBand]) / (melCenters[melBand + 1] - melCenters[melBand])
+                if (1...26).contains(melBand) { mel[melBand - 1] += value * (1 - mix) }
+                if melBand < 26 { mel[melBand] += value * mix }
+            }
+            if hz >= 55, hz <= 3000, i > 0, i + 1 < power.count,
+               value > power[i - 1], value >= power[i + 1] {
+                let left = log(max(1e-12, power[i - 1]))
+                let right = log(max(1e-12, power[i + 1]))
+                let divisor = left - 2 * logValue + right
+                let delta = abs(divisor) > 1e-8 ? min(0.5, max(-0.5, 0.5 * (left - right) / divisor)) : 0
+                let midi = Int((69 + 12 * log2((Double(i) + delta) * resolution / 440)).rounded())
+                chroma[(midi % 12 + 12) % 12] += sqrt(value)
+            }
+        }
+        let chromaSum = max(1e-9, chroma.reduce(0, +))
+        let mfcc = (1...13).map { coefficient in
+            mel.enumerated().reduce(0.0) { sum, band in
+                sum + log(max(1e-10, band.element)) * cos(.pi * Double(coefficient) * (Double(band.offset) + 0.5) / 26)
+            } / sqrt(13)
+        }
+        let contrastDB = contrast.map { values -> Double in
+            guard values.count > 1 else { return 0 }
+            let sorted = values.sorted()
+            return 10 * log10(max(1e-14, sorted[sorted.count * 9 / 10]) / max(1e-14, sorted[sorted.count / 10]))
+        }
+        let scalar = [first, sqrt(max(0, second - first * first)), lowRolloff, highRolloff,
+            exp(logarithm / Double(power.count)) * Double(power.count), flux, entropy / log(Double(power.count))]
+        return (scalar + bandEnergy + contrastDB + mfcc + chroma.map { $0 / chromaSum }).map(Float.init)
+    }
+
+    private static let chromaStart = signalNames.count + frameNames.count - 12
+
+    static func descriptors(_ slices: ArraySlice<MusicSlice>, variation: Bool) -> [MusicDescriptor] {
+        let names = signalNames + frameNames
+        return names.enumerated().flatMap { index, name -> [MusicDescriptor] in
+            let values = slices.compactMap { slice in
+                slice.values.indices.contains(index) && slice.values[index].isFinite ? slice.values[index] : nil
+            }
+            guard !values.isEmpty else { return [] }
+            let mean = values.reduce(0, +) / Float(values.count)
+            let source = "DSP"
+            var result = [MusicDescriptor(id: name, value: mean, source: source)]
+            if variation && (spectralNames.contains(name) || name.hasPrefix("mfcc_")) && values.count > 1 {
+                let sd = sqrt(values.reduce(Float(0)) { $0 + ($1 - mean) * ($1 - mean) } / Float(values.count))
+                result.append(MusicDescriptor(id: name + "_temporal_sd", value: sd, source: source))
+            }
+            return result
+        }
+    }
+
+    static func pulse(_ envelope: [Float]) -> (bpm: Float, strength: Float, lag: Int)? {
+        guard envelope.count >= 250 else { return nil }
+        let average = envelope.reduce(0, +) / Float(envelope.count)
+        let centered = envelope.map { $0 - average }
+        let power = centered.reduce(0) { $0 + $1 * $1 }
+        guard power > 1e-5 else { return nil }
+        let lags = (15...57).map { lag in
+            let score = zip(centered, centered.dropFirst(lag)).reduce(Float(0)) { $0 + $1.0 * $1.1 } / power
+            return (lag, score)
+        }
+        guard let best = lags.max(by: { $0.1 < $1.1 }), best.1 >= 0.18 else { return nil }
+        return (3000 / Float(best.0), best.1, best.0)
+    }
+
+    private static func chroma(_ slice: MusicSlice) -> [Float] {
+        Array(slice.values[chromaStart..<(chromaStart + 12)]).map { $0.isFinite ? $0 : 0 }
+    }
+
+    private static func normalizedChroma(_ slices: ArraySlice<MusicSlice>) -> [Float] {
+        var x = Array(repeating: Float(0), count: 12)
+        for slice in slices {
+            for (i, value) in chroma(slice).enumerated() { x[i] += value }
+        }
+        return MetalIntelligence.unit(x)
+    }
+
+    static func complete(_ survey: inout MusicSurvey) {
+        let slices = survey.slices
+        guard !slices.isEmpty else { return }
+        survey.descriptors = descriptors(slices[...], variation: true)
+        func add(_ id: String, _ value: Float, _ confidence: Float? = nil) {
+            survey.descriptors.append(MusicDescriptor(id: id, value: value, source: "DSP", confidence: confidence))
+        }
+        let envelope = slices.flatMap(\.onset)
+        let duration = survey.coveredUntil
+        let avg = envelope.reduce(0, +) / Float(max(1, envelope.count))
+        let onsets = envelope.indices.dropFirst().dropLast().filter {
+            envelope[$0] > avg * 2.5 && envelope[$0] > 0.05
+                && envelope[$0] >= envelope[$0 - 1] && envelope[$0] > envelope[$0 + 1]
+        }
+        add("onsets_per_second", Float(Double(onsets.count) / max(1, duration)))
+        if let tempo = pulse(envelope) {
+            add("tempo_bpm", tempo.bpm, tempo.strength)
+            add("pulse_periodicity", tempo.strength)
+            // Align a constant tempo grid to the strongest onset phase.
+            let phases = (0..<tempo.lag).map { phase in
+                stride(from: phase, to: envelope.count, by: tempo.lag).reduce(Float(0)) { $0 + envelope[$1] }
+            }
+            if let phase = phases.indices.max(by: { phases[$0] < phases[$1] }) {
+                survey.beatTimes = stride(from: phase, to: envelope.count, by: tempo.lag).map { Double($0) / 50 }
+            }
+        }
+        let local = stride(from: 0, to: envelope.count, by: 500).compactMap {
+            pulse(Array(envelope[$0..<min($0 + 500, envelope.count)]))?.bpm
+        }
+        if let minBPM = local.min(), let maxBPM = local.max(), local.count >= 2 {
+            let mean = local.reduce(0, +) / Float(local.count)
+            let deviation = sqrt(local.reduce(Float(0)) { $0 + ($1 - mean) * ($1 - mean) } / Float(local.count))
+            add("tempo_stability", 1 / (1 + deviation / max(1, mean)))
+            add("local_tempo_range_bpm", maxBPM - minBPM)
+        }
+        let whole = normalizedChroma(slices[...])
+        if !whole.isEmpty {
+            let sum = max(1e-6, whole.reduce(0, +))
+            let entropy = whole.reduce(Float(0)) { sumLog, weight in
+                let p = weight / sum
+                return sumLog - p * log(max(1e-8, p))
+            }
+            add("chroma_entropy", entropy / log(12))
+            let changes = zip(slices, slices.dropFirst()).compactMap { pair -> Float? in
+                let a = MetalIntelligence.unit(chroma(pair.0))
+                let b = MetalIntelligence.unit(chroma(pair.1))
+                return a.isEmpty || b.isEmpty ? nil : 1 - MetalIntelligence.dot(a, b)
+            }
+            if !changes.isEmpty { add("chroma_change", changes.reduce(0, +) / Float(changes.count)) }
+        }
+        let major: [Float] = [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88]
+        let minor: [Float] = [6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17]
+        func centered(_ values: [Float]) -> [Float] {
+            let mean = values.reduce(0, +) / 12
+            return MetalIntelligence.unit(values.map { $0 - mean })
+        }
+        let observed = centered(whole)
+        var keys: [(String, Float)] = []
+        for (mode, template) in [("major", major), ("minor", minor)] {
+            let reference = centered(template)
+            for pitch in 0..<12 {
+                let rotated = (0..<12).map { reference[($0 - pitch + 12) % 12] }
+                keys.append(("\(notes[pitch]) \(mode)", MetalIntelligence.dot(observed, rotated)))
+            }
+        }
+        keys.sort { $0.1 > $1.1 }
+        if keys[0].1 >= 0.50, keys[0].1 - keys[1].1 >= 0.025 {
+            survey.key = keys[0].0
+            survey.keyConfidence = keys[0].1 - keys[1].1
+        }
+        survey.chords = slices.map { slice in
+            let features = MetalIntelligence.unit(chroma(slice))
+            guard !features.isEmpty else { return nil }
+            let scores = (0..<24).map { index -> Float in
+                let root = index % 12
+                return (features[root] + features[(root + (index < 12 ? 4 : 3)) % 12] + features[(root + 7) % 12]) / sqrt(3)
+            }
+            let sorted = scores.indices.sorted { scores[$0] > scores[$1] }
+            let best = sorted[0]
+            guard scores[best] >= 0.66, scores[best] - scores[sorted[1]] >= 0.055 else { return nil }
+            return notes[best % 12] + (best >= 12 ? "m" : "")
+        }
+        survey.sections = sections(slices)
+        add("section_boundaries_per_minute", Float(Double(max(0, survey.sections.count - 1)) * 60 / max(1, duration)))
+    }
+
+    private static func sections(_ slices: [MusicSlice]) -> [MusicSection] {
+        var novelty: [Float] = Array(repeating: 0, count: slices.count)
+        if slices.count >= 6 {
+            for i in 2..<(slices.count - 2) {
+                let before = normalizedChroma(slices[(i - 2)..<i])
+                let after = normalizedChroma(slices[i..<(i + 2)])
+                let chromaDelta = before.isEmpty || after.isEmpty ? 0 : 1 - MetalIntelligence.dot(before, after)
+                let energy = abs(slices[i].values[0] - slices[i - 1].values[0]) / 35
+                let timbre = abs(slices[i].values[8] - slices[i - 1].values[8]) / 3000
+                novelty[i] = chromaDelta * 0.52 + min(0.6, energy) * 0.30 + (timbre.isFinite ? min(1, timbre) : 0) * 0.18
+            }
+        }
+        let average = novelty.reduce(0, +) / Float(slices.count)
+        var bounds = [0]
+        if novelty.count > 4 {
+            for i in 2..<(novelty.count - 2) where novelty[i] > max(.15, average * 1.8)
+                && novelty[i] > novelty[i - 1] && novelty[i] >= novelty[i + 1] && i - bounds.last! >= 3 {
+                bounds.append(i)
+            }
+        }
+        bounds.append(slices.count)
+        var result: [MusicSection] = []
+        var prior: [[Float]] = []
+        for (left, right) in zip(bounds, bounds.dropFirst()) {
+            let group = slices[left..<right]
+            let feature = normalizedChroma(group)
+            let match = prior.indices.filter { $0 < prior.count - 1 && MetalIntelligence.dot(prior[$0], feature) > 0.94 }
+                .max { MetalIntelligence.dot(prior[$0], feature) < MetalIntelligence.dot(prior[$1], feature) }
+            result.append(MusicSection(start: group.first!.start, end: group.last!.end,
+                boundaryStrength: left == 0 ? nil : novelty[left], repeatedSection: match,
+                descriptors: descriptors(group, variation: false)))
+            prior.append(feature)
+        }
+        return result
+    }
+}
+
+struct MusicTagManifest: Codable {
+    struct TagMetric: Codable {
+        let label: String
+        let validation: [String: Double]
+        let test: [String: Double]?
+    }
+    let revision: String
+    let dataset: String
+    let labels: [String]
+    let metrics: [TagMetric]
+    let trackCounts: [String: Int]
+}
+
+struct IntelligenceFragmentMatch: Codable {
+    let trackID: String
+    let start: Double
+    let end: Double
+    let similarity: Float
+}
+
+struct IntelligenceCoverage: Codable {
+    var dsp: Double
+    var mert: Double
+    let segments: Int
+    let characteristics: Int
+    init(_ result: IntelligenceAnalysis) {
+        let duration = max(0.001, result.duration ?? 0)
+        dsp = min(1, (result.survey?.coveredUntil ?? 0) / duration)
+        mert = result.neuralCoverage ?? 0
+        segments = result.segments.count
+        characteristics = result.descriptorCount
+    }
+}
+
+struct IntelligenceIndexError: Codable {
+    let trackID: String
+    let error: String
+}
+
+struct IntelligenceIndexStats: Codable {
+    var total = 0
+    var coverage: [String: IntelligenceCoverage] = [:]
+    var errors: [IntelligenceIndexError] = []
+    var errorCount = 0
+    var analysisSeconds: [String: Double] = [:]
+    var mertInferenceSeconds: [Double] = []
+    var tagInferenceSeconds: [Double] = []
+    var mertLoaded = false
+    var tagsLoaded = false
+    var indexBytes = 0
+    var cacheEntries = 0
+    var pauseReason: String?
+
+    var completedDSP: Int { coverage.values.filter { $0.dsp >= 0.999 }.count }
+    var averageAnalysisSeconds: Double? {
+        let completed = analysisSeconds.filter { (coverage[$0.key]?.dsp ?? 0) >= 0.999 }
+        return completed.isEmpty ? nil : completed.values.reduce(0, +) / Double(completed.count)
+    }
+
+    mutating func record(id: String, duration: Double, result: IntelligenceAnalysis) {
+        analysisSeconds[id, default: 0] += duration
+        coverage[id] = IntelligenceCoverage(result)
+    }
+
+    mutating func addInference(_ seconds: Double, isTag: Bool) {
+        if isTag {
+            tagInferenceSeconds.append(seconds)
+            if tagInferenceSeconds.count > 512 { tagInferenceSeconds.removeFirst(128) }
+        } else {
+            mertInferenceSeconds.append(seconds)
+            if mertInferenceSeconds.count > 512 { mertInferenceSeconds.removeFirst(128) }
+        }
+    }
+}
+
+/// Each descriptor learns its own scale from listening history. Contributions
+/// are averaged within families, capping the total influence of extra features.
+struct MusicTaste: Codable {
+    struct Moment: Codable {
+        var weight = 0.0
+        var sum = 0.0
+        var squares = 0.0
+        mutating func add(_ value: Double, _ importance: Double) {
+            weight += importance
+            sum += value * importance
+            squares += value * value * importance
+        }
+        var mean: Double { sum / max(0.001, weight) }
+        var variance: Double { max(0, squares / max(0.001, weight) - mean * mean) }
+    }
+    struct Evidence: Codable {
+        var positive = Moment()
+        var negative = Moment()
+        var session = Moment()
+    }
+    var measurements: [String: Evidence] = [:]
+
+    static func group(_ id: String) -> String {
+        if let prefix = id.components(separatedBy: "---").first, prefix != id {
+            return prefix == "mood/theme" ? "mood" : prefix
+        }
+        if id.hasPrefix("chroma") { return "harmony" }
+        if MusicDSP.rhythmNames.contains(id) { return "rhythm" }
+        if id == "section_boundaries_per_minute" { return "structure" }
+        return "acoustic"
+    }
+
+    mutating func observe(_ descriptors: [MusicDescriptor], reward: Double, currentSession: Bool) {
+        guard reward.isFinite, abs(reward) > 0.02 else { return }
+        for descriptor in descriptors where descriptor.value.isFinite {
+            let weight = abs(reward)
+            let value = Double(descriptor.value)
+            if reward > 0 {
+                measurements[descriptor.id, default: Evidence()].positive.add(value, weight)
+                if currentSession { measurements[descriptor.id, default: Evidence()].session.add(value, weight) }
+            } else {
+                measurements[descriptor.id, default: Evidence()].negative.add(value, weight)
+            }
+        }
+    }
+
+    func contributions(_ descriptors: [MusicDescriptor]) -> [String: Double] {
+        var scores: [String: (Double, Double)] = [:]
+        for descriptor in descriptors {
+            guard let learned = measurements[descriptor.id], descriptor.value.isFinite else { continue }
+            let group = Self.group(descriptor.id)
+            let scaleFloor: Double
+            if descriptor.id.contains("hz") { scaleFloor = 180 }
+            else if descriptor.id.hasSuffix("_db") || descriptor.id.contains("dbfs") { scaleFloor = 5 }
+            else if descriptor.id.contains("bpm") { scaleFloor = 10 }
+            else if descriptor.id.hasPrefix("mfcc_") { scaleFloor = 2 }
+            else { scaleFloor = 0.12 }
+            let scale = max(scaleFloor, sqrt(max(learned.positive.variance, learned.negative.variance)))
+            let value = Double(descriptor.value)
+            func match(_ moment: Moment) -> Double {
+                min(1, moment.weight / 4) * exp(-abs(value - moment.mean) / scale)
+            }
+            let reliability = descriptor.confidence.map { max(0.10, min(1, Double($0))) } ?? 1
+            let signed = match(learned.positive) - 0.75 * match(learned.negative)
+            let old = scores[group] ?? (0, 0)
+            scores[group] = (old.0 + signed * reliability, old.1 + 1)
+            let session = scores["session_descriptors"] ?? (0, 0)
+            if learned.session.weight > 0 {
+                scores["session_descriptors"] = (session.0 + match(learned.session) * reliability, session.1 + 1)
+            }
+        }
+        return scores.mapValues { $0.0 / max(1, $0.1) }
+    }
+}
+
+struct IntelligenceRankItem: Codable {
+    let trackID: String
+    let score: Double
+    let contributions: [String: Double]
+    let completion: Double?
+    let skip: Double?
+}
+
+struct IntelligenceRankComparison: Codable {
+    let seed: UInt64
+    let candidates: Int
+    let vibe: String
+    let legacy: [IntelligenceRankItem]
+    let mert: [IntelligenceRankItem]
+    let expanded: [IntelligenceRankItem]
+}

@@ -40,22 +40,15 @@ def waveform(index):
     return torch.tensor((x - x.mean()) / np.sqrt(x.var() + 1e-7), dtype=torch.float32).reshape(1, -1)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("snapshot", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--fp16", action="store_true")
-    parser.add_argument("--reference", type=Path)
-    parser.add_argument("--fp16-baseline", type=Path)
-    arguments = parser.parse_args()
-    with (arguments.snapshot / "pytorch_model.bin").open("rb") as checkpoint:
+def load_encoder(snapshot):
+    with (snapshot / "pytorch_model.bin").open("rb") as checkpoint:
         if hashlib.file_digest(checkpoint, "sha256").hexdigest() != CHECKPOINT_SHA256:
             raise ValueError("The MERT checkpoint does not match the pinned upstream revision")
     os.environ["TORCH_FORCE_WEIGHTS_ONLY_LOAD"] = "1"
     torch.set_num_threads(4)
-    config = AutoConfig.from_pretrained(arguments.snapshot, trust_remote_code=True, local_files_only=True)
+    config = AutoConfig.from_pretrained(snapshot, trust_remote_code=True, local_files_only=True)
     model = AutoModel.from_config(config, trust_remote_code=True)
-    weights = torch.load(arguments.snapshot / "pytorch_model.bin", weights_only=True, map_location="cpu")
+    weights = torch.load(snapshot / "pytorch_model.bin", weights_only=True, map_location="cpu")
     prefix = "encoder.pos_conv_embed.conv."
     # The upstream checkpoint uses the legacy weight_norm parameter names.
     # Transformers 4.38 uses torch's equivalent parametrization representation.
@@ -68,7 +61,18 @@ def main():
     torch.testing.assert_close(positional.weight, torch._weight_norm(direction, gain, 2))
     torch.nn.utils.parametrize.remove_parametrizations(positional, "weight", leave_parametrized=True)
     del weights
-    encoder = MusicEncoder(model).eval()
+    return MusicEncoder(model).eval()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("snapshot", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--fp16", action="store_true")
+    parser.add_argument("--reference", type=Path)
+    parser.add_argument("--fp16-baseline", type=Path)
+    arguments = parser.parse_args()
+    encoder = load_encoder(arguments.snapshot)
     with torch.no_grad():
         traced = torch.jit.trace(encoder, waveform(0))
         # Weight normalization is constant at inference. Freezing materializes

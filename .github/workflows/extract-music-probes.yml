@@ -1,0 +1,42 @@
+name: Extract annotated music embeddings
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Prepare annotated excerpts
+        run: |
+          python -m pip install 'numpy<2'
+          python Tools/prepare_music_probes.py "$RUNNER_TEMP/music-probes"
+      - name: Extract shipped Core ML embeddings
+        run: |
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/ExtractMusicProbes.swift -o "$RUNNER_TEMP/extract"
+          "$RUNNER_TEMP/extract" Metal/MERT95M.mlpackage "$RUNNER_TEMP/music-probes"
+          python - "$RUNNER_TEMP/music-probes" <<'PY'
+          from pathlib import Path
+          import sys
+          import numpy as np
+          root = Path(sys.argv[1])
+          vectors = root / "vectors"
+          vectors.mkdir(exist_ok=True)
+          for item in (root / "vectors-raw").glob("*.f32"):
+              np.save(vectors / (item.stem + ".npy"), np.fromfile(item, dtype="<f4").reshape(-1, 1536))
+          print(f"Embedded {len(list(vectors.iterdir()))} excerpts")
+          assert len(list(vectors.iterdir())) >= 650
+          PY
+      - uses: actions/upload-artifact@v6
+        with:
+          name: music-probe-vectors
+          path: ${{ runner.temp }}/music-probes/vectors
+          if-no-files-found: error

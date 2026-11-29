@@ -13,6 +13,7 @@ struct IntelligenceSegment: Codable {
     let crestFactorDB: Float
     var spectrum: IntelligenceSpectrum?
     var stereoSideEnergy: Float?
+    var tags: [MusicDescriptor]?
 }
 
 struct IntelligenceAnalysis: Codable {
@@ -22,9 +23,31 @@ struct IntelligenceAnalysis: Codable {
     let modified: Date
     let embedding: [Float]
     let segments: [IntelligenceSegment]
+    var survey: MusicSurvey?
+    var detailCursor: Double?
+    var duration: Double?
+    var tags: [MusicDescriptor]?
+
+    var acousticDescriptors: [MusicDescriptor] { survey?.descriptors ?? [] }
+    var descriptorCount: Int { acousticDescriptors.count + (tags?.count ?? 0) }
+
+    var neuralCoverage: Double? {
+        guard let duration, duration > 0 else { return nil }
+        var coverage = ListeningCoverage()
+        for s in segments.sorted(by: { $0.start < $1.start }) { coverage.record(from: s.start, to: s.end) }
+        // ListeningCoverage limits event storage. Deep analyses can exceed it,
+        // but overlapping windows form one contiguous interval.
+        return min(1, coverage.uniqueSeconds / duration)
+    }
 
     var globalOnly: IntelligenceAnalysis {
-        IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding, segments: [])
+        var compactSurvey = survey
+        compactSurvey?.slices = []
+        compactSurvey?.sections = []
+        compactSurvey?.beatTimes = []
+        compactSurvey?.chords = []
+        return IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding,
+            segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, tags: tags)
     }
 }
 
@@ -111,7 +134,7 @@ struct IntelligenceSpectrum: Codable {
             flux: Float(flux / Double(max(1, valid - 1))))
     }
 
-    private static func transform(real: inout [Double], imaginary: inout [Double]) {
+    static func transform(real: inout [Double], imaginary: inout [Double]) {
         let size = real.count
         var reverse = 0
         for index in 1..<size {
@@ -154,6 +177,8 @@ enum MetalIntelligence {
         var context = 0.0
         var avoidance = 0.0
         var fragment = 0.0
+        var session = 0.0
+        var features: [String: Double] = [:]
         var completion = 0.5
         var skip = 0.5
     }
@@ -169,6 +194,7 @@ enum MetalIntelligence {
         private var temporal = SIMD4<Float>.zero
         private var positive = 0
         private var negative = 0
+        var trainingCounts: [String: Int] { ["positive": positive, "negative": negative] }
 
         private static func context(hour: Int, weekday: Int) -> SIMD4<Float> {
             let daily = 2 * Float.pi * Float(hour) / 24
@@ -210,6 +236,9 @@ enum MetalIntelligence {
         var context: [Cluster] = []
         var negative: [Cluster] = []
         var fragments: [Cluster] = []
+        var session: [Cluster] = []
+        var musicTaste = MusicTaste()
+        var sessionEvents = 0
         var transitions: [String: Double] = [:]
         var completion: [String: Double] = [:]
         var skip: [String: Double] = [:]
@@ -270,6 +299,15 @@ enum MetalIntelligence {
         var seen = Set<String>()
         var novelty = (total: 0.0, success: 0.0)
         var prior: ListeningSessionEvent?
+        var sessionStart = now
+        var nextStart = now
+        for event in events.reversed() where event.timestamp <= now {
+            guard nextStart - event.timestamp <= 25 * 60, event.reason != .interruption else { break }
+            let start = event.startedAt ?? event.timestamp
+            sessionStart = start
+            nextStart = start
+            profile.sessionEvents += 1
+        }
         for event in events.suffix(1000) where event.timestamp <= now {
             defer { prior = event; seen.insert(event.filename) }
             let age = max(0, now - event.timestamp) / 86_400
@@ -296,6 +334,12 @@ enum MetalIntelligence {
             }
             guard let analysis = analyses[event.filename] else { continue }
             let vector = analysis.embedding
+            let inSession = event.timestamp >= sessionStart
+            profile.musicTaste.observe(analysis.acousticDescriptors + (analysis.tags ?? []),
+                reward: signal * long, currentSession: inSession)
+            if signal > 0 && inSession {
+                learn(vector, weight: signal * exp(-max(0, now - event.timestamp) / 2700), clusters: &profile.session)
+            }
             if measurable && (event.isRejection || event.engagement >= 0.35) {
                 profile.completionHead.observe(vector, hour: event.hour, weekday: event.weekday,
                     target: event.engagement >= 0.8, weight: long)
@@ -333,7 +377,11 @@ enum MetalIntelligence {
             }
         }
         for id in favorites.sorted() {
-            if let analysis = analyses[id] { learn(analysis.embedding, weight: 1.3, clusters: &profile.longTerm) }
+            if let analysis = analyses[id] {
+                learn(analysis.embedding, weight: 1.3, clusters: &profile.longTerm)
+                profile.musicTaste.observe(analysis.acousticDescriptors + (analysis.tags ?? []),
+                    reward: 0.8, currentSession: false)
+            }
         }
         profile.completion = completion.mapValues { ($0.0 + 1) / ($0.1 + 2) }
         profile.skip = skips.mapValues { ($0.0 + 0.5) / ($0.1 + 2) }
@@ -359,6 +407,8 @@ enum MetalIntelligence {
                 evidence.skip = profile.skip[id].map { $0 * 0.60 + predicted * 0.40 } ?? predicted
             }
             evidence.preference = affinity(analysis.embedding, profile.longTerm)
+            evidence.session = affinity(analysis.embedding, profile.session)
+            evidence.features = profile.musicTaste.contributions(analysis.acousticDescriptors + (analysis.tags ?? []))
             evidence.recent = affinity(analysis.embedding, profile.recent)
             evidence.context = affinity(analysis.embedding, profile.context)
             evidence.avoidance = affinity(analysis.embedding, profile.negative)
@@ -371,26 +421,49 @@ enum MetalIntelligence {
 
     static func rankingAdjustment(_ evidence: Evidence, candidate: DailyMixCandidate, vibe: PulseVibe,
         profile: Profile, now: Double) -> Double {
-        let likelihood = (evidence.completion - 0.5) * 0.28 - evidence.skip * 0.18
-        let shared = evidence.preference * 0.31 + evidence.fragment * 0.22
-            - evidence.avoidance * 0.42 + likelihood
-        let transition = min(0.15, profile.transitions[candidate.id, default: 0] * 0.05)
+        rankingComponents(evidence, candidate: candidate, vibe: vibe, profile: profile, now: now,
+            includeDescriptors: true).sorted { $0.key < $1.key }.reduce(0) { $0 + $1.value }
+    }
+
+    static func rankingComponents(_ evidence: Evidence, candidate: DailyMixCandidate, vibe: PulseVibe,
+        profile: Profile, now: Double, includeDescriptors: Bool) -> [String: Double] {
+        var parts = [
+            "MERT long-term": evidence.preference * 0.31,
+            "Loved fragments": evidence.fragment * 0.22,
+            "MERT avoidance": -evidence.avoidance * 0.42,
+            "Completion estimate": (evidence.completion - 0.5) * 0.28,
+            "Skip estimate": -evidence.skip * 0.18
+        ]
         switch vibe {
         case .forYou:
-            return shared + evidence.recent * 0.23 + evidence.context * 0.21 + transition
+            parts["MERT recent"] = evidence.recent * 0.23
+            parts["Time context"] = evidence.context * 0.21
+            parts["Session"] = evidence.session * 0.12
+            parts["Learned transition"] = min(0.15, profile.transitions[candidate.id, default: 0] * 0.05)
         case .discover:
             let familiarity = candidate.isUnheard ? 0 : min(1, max(0.22, candidate.equivalentPlays / 3))
-            let novelty = (1 - familiarity) * (0.22 + profile.noveltyAcceptance * 0.30)
-            return shared + novelty + evidence.recent * 0.12
-                + (candidate.isUnheard ? max(0, 0.25 - abs(evidence.preference - 0.5) * 0.4) : 0)
+            parts["Novelty"] = (1 - familiarity) * (0.22 + profile.noveltyAcceptance * 0.30)
+            parts["MERT recent"] = evidence.recent * 0.12
+            parts["Exploration"] = candidate.isUnheard ? max(0, 0.25 - abs(evidence.preference - 0.5) * 0.4) : 0
         case .favorites:
-            return shared + (candidate.isFavorite ? 0.45 : 0)
-                + evidence.completion * 0.22 + evidence.recent * 0.10
+            parts["Manual favorite"] = candidate.isFavorite ? 0.45 : 0
+            parts["Completion preference"] = evidence.completion * 0.22
+            parts["MERT recent"] = evidence.recent * 0.10
         case .rediscover:
             let days = candidate.lastPlayedAt.map { max(0, now - $0) / 86_400 } ?? 0
-            let rediscovery = min(1, days / 35) * max(0, candidate.taste - 0.35)
-            return shared + rediscovery * 0.67 + evidence.recent * 0.18 - (candidate.isUnheard ? 0.25 : 0)
+            parts["Rediscovery"] = min(1, days / 35) * max(0, candidate.taste - 0.35) * 0.67
+            parts["MERT recent"] = evidence.recent * 0.18
+            parts["Prior familiarity"] = candidate.isUnheard ? -0.25 : 0
         }
+        if includeDescriptors {
+            let weights: [String: Double] = ["mood": 0.05, "genre": 0.05, "instrument": 0.04,
+                "acoustic": 0.06, "rhythm": 0.04, "harmony": 0.03, "structure": 0.02,
+                "session_descriptors": vibe == .forYou ? 0.06 : 0.02]
+            for (group, weight) in weights {
+                if let score = evidence.features[group] { parts["DSP/tag " + group] = score * weight }
+            }
+        }
+        return parts
     }
 
     /// Chronological holdout. The caller supplies the catalog that existed at
