@@ -289,6 +289,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         super.viewDidAppear(animated)
         becomeFirstResponder()
         updatePulseVisibility()
+        updateIntelligenceActivity()
     }
 
     override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {

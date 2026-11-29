@@ -476,6 +476,11 @@ struct IntelligenceIndexError: Codable {
 
 struct IntelligenceIndexStats: Codable {
     var total = 0
+    var eligible = 0
+    var skipped: [String: String] = [:]
+    var mertStatus = "Idle"
+    var mertUsesCPUFallback = false
+    var tagStatus = "Idle"
     var coverage: [String: IntelligenceCoverage] = [:]
     var errors: [IntelligenceIndexError] = []
     var errorCount = 0

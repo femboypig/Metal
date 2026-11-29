@@ -16,6 +16,7 @@ extension ViewController {
         intelligenceIndexer.update(urls: urls, root: root) { [weak self] id, analysis in
             guard let self, self.intelligenceIndexGeneration == generation else { return }
             self.intelligenceAnalyses[id] = analysis
+            self.lastMixExtensionAttempt = nil
             if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
         updateIntelligenceActivity()
@@ -33,9 +34,28 @@ extension ViewController {
             progress: player.duration > 0 ? player.currentTime / player.duration : 0, reason: .interruption)
     }
 
-    func updateIntelligenceActivity() {
-        // Allow indexing in the foreground only, including under active music.
-        intelligenceIndexer.setEnabled(UIApplication.shared.applicationState == .active)
+    func updateIntelligenceActivity(sceneActive: Bool? = nil) {
+        let viewScene = viewIfLoaded?.window?.windowScene
+        let active = sceneActive ?? viewScene.map { $0.activationState == .foregroundActive }
+            ?? (UIApplication.shared.applicationState == .active)
+        intelligenceIndexer.setEnabled(active)
+    }
+
+    func loadCurrentIntelligenceProfile(_ completion: @escaping (MetalIntelligence.Profile) -> Void) {
+        let date = Date()
+        let calendar = Calendar.current
+        let events = listeningTelemetry.sessions ?? []
+        let analyses = intelligenceAnalyses.merging(intelligenceDetails) { _, details in details }
+        let favorites = favoriteTracks
+        let previous = currentPlaybackTrack()?.url.lastPathComponent
+        let changes = listeningTelemetry.favoriteChanges ?? []
+        DispatchQueue.global(qos: .utility).async {
+            let profile = MetalIntelligence.fit(events: events, analyses: analyses,
+                favorites: favorites, previous: previous, now: date.timeIntervalSince1970,
+                hour: calendar.component(.hour, from: date), weekday: calendar.component(.weekday, from: date),
+                favoriteChanges: changes)
+            DispatchQueue.main.async { completion(profile) }
+        }
     }
 
     var intelligenceReplayIDs: Set<String> {
@@ -90,6 +110,7 @@ extension ViewController {
             self.intelligenceIndexGeneration += 1
             self.intelligenceAnalyses.removeAll()
             self.intelligenceIndexer.reset()
+            self.refreshIntelligenceIndex()
             self.listeningTelemetry = ListeningTelemetryDocument()
             self.telemetrySessionFilename = nil
             self.intelligenceReplayTarget = nil

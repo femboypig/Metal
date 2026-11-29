@@ -27,6 +27,8 @@ final class IntelligenceIndexer {
     private var richCache: [String: IntelligenceAnalysis] = [:]
     private var richOrder: [String] = []
     private var models = MusicTagModel()
+    private var priorityIDs: [String] = []
+    private var neuralUnavailable = false
     private var diagnostics = IntelligenceIndexStats()
     private var scheduled = false
     private var enabled = false
@@ -51,19 +53,32 @@ final class IntelligenceIndexer {
             self.richCache.removeAll()
             self.richOrder.removeAll()
             self.diagnostics = IntelligenceIndexStats()
+            self.diagnostics.total = urls.count
+            self.neuralUnavailable = false
             self.jobs = urls.compactMap { url in
                 guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-                      let size = values.fileSize, let modified = values.contentModificationDate else { return nil }
+                      let size = values.fileSize, let modified = values.contentModificationDate else {
+                    self.diagnostics.skipped[url.lastPathComponent] = "File size or modification date unavailable"
+                    return nil
+                }
                 return Job(url: url, size: size, modified: modified)
             }
             self.byID = Dictionary(self.jobs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             self.replayWindows = self.replayWindows.filter { self.byID[$0.key] != nil }
-            self.diagnostics.total = self.jobs.count
+            self.priorityIDs = self.priorityIDs.filter { self.byID[$0] != nil }
+            self.diagnostics.eligible = self.jobs.count
             self.prepareDirectory()
-            let live = Set(self.jobs.compactMap { self.cacheURL(for: $0.id)?.lastPathComponent })
+            let live = Set(urls.compactMap { self.cacheURL(for: $0.lastPathComponent)?.lastPathComponent })
             if let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
                 for file in files where file.pathExtension == "mert" && !live.contains(file.lastPathComponent) {
                     try? FileManager.default.removeItem(at: file)
+                }
+            }
+            // Cache hydration has no inference and must work even during Low
+            // Power Mode or before the scene activation event arrives.
+            for job in self.jobs {
+                autoreleasepool {
+                    if let cached = self.read(job) { self.publish(cached, id: job.id) }
                 }
             }
             self.schedule()
@@ -93,7 +108,14 @@ final class IntelligenceIndexer {
             self.richCache.removeAll()
             self.richOrder.removeAll()
             self.replayWindows.removeAll()
+            self.priorityIDs.removeAll()
+            self.neuralUnavailable = false
+            let total = self.diagnostics.total
+            let skipped = self.diagnostics.skipped
             self.diagnostics = IntelligenceIndexStats()
+            self.diagnostics.total = total
+            self.diagnostics.eligible = self.jobs.count
+            self.diagnostics.skipped = skipped
             if let root = self.root { try? FileManager.default.removeItem(at: root) }
             self.prepareDirectory()
         }
@@ -113,8 +135,7 @@ final class IntelligenceIndexer {
     }
 
     private func schedule(delay: Double = 0) {
-        guard enabled, !scheduled, #available(iOS 16, *),
-              Bundle.main.url(forResource: "MERT95M", withExtension: "mlmodelc") != nil else { return }
+        guard enabled, !scheduled else { return }
         scheduled = true
         queue.asyncAfter(deadline: .now() + delay) {
             self.scheduled = false
@@ -137,6 +158,15 @@ final class IntelligenceIndexer {
             var windows = self.replayWindows[id] ?? []
             windows.append(max(0, midpoint - 1.5))
             self.replayWindows[id] = Array(windows.suffix(6))
+            self.schedule()
+        }
+    }
+
+    func prioritizeTrack(id: String) {
+        queue.async {
+            guard self.byID[id] != nil else { return }
+            self.priorityIDs.removeAll { $0 == id }
+            self.priorityIDs.insert(id, at: 0)
             self.schedule()
         }
     }
@@ -166,6 +196,13 @@ final class IntelligenceIndexer {
             var result = self.diagnostics
             result.mertLoaded = self.model != nil
             result.tagsLoaded = self.models.isLoaded
+            if Bundle.main.url(forResource: "MERT95M", withExtension: "mlmodelc") == nil {
+                result.mertStatus = "Missing compiled model"
+            }
+            if Bundle.main.url(forResource: "MusicTags", withExtension: "mlmodelc") == nil
+                || MusicTagModel.manifest == nil {
+                result.tagStatus = "Missing compiled model or manifest"
+            }
             result.cacheEntries = self.richCache.count
             result.pauseReason = self.pauseReason
             if let root = self.root, let files = try? FileManager.default.contentsOfDirectory(
@@ -233,31 +270,40 @@ final class IntelligenceIndexer {
         let isSurvey = jobs.indices.contains(nextJob)
         let replayID = replayWindows.keys.sorted().first
         let replay = replayID.flatMap { byID[$0] }
-        guard let job = replay ?? (isSurvey ? jobs[nextJob] : jobs.indices.contains(deepJob) ? jobs[deepJob] : nil) else {
+        let priority = priorityIDs.first.flatMap { byID[$0] }
+        let special = replay ?? priority
+        guard let job = special ?? (isSurvey ? jobs[nextJob] : jobs.indices.contains(deepJob) ? jobs[deepJob] : nil) else {
             releaseModels()
             return
         }
         let cached = read(job)
-        if replay == nil, isSurvey, let cached, let duration = cached.duration,
+        if special == nil, isSurvey, let cached, let duration = cached.duration,
            (cached.survey?.coveredUntil ?? 0) >= duration - 0.02, probesCurrent(cached) {
             nextJob += 1
             publish(cached, id: job.id)
             schedule(delay: 0.004)
             return
         }
-        if replay == nil, !isSurvey, (cached == nil || (cached?.detailCursor ?? 0) >= (cached?.duration ?? 0)) {
+        if special == nil, !isSurvey, (neuralUnavailable || cached == nil || (cached?.detailCursor ?? 0) >= (cached?.duration ?? 0)) {
             deepJob += 1
             schedule(delay: 0.004)
             return
         }
         guard canAnalyze else { releaseModels(); schedule(delay: 8); return }
+        let surveyNeeded = (cached?.survey?.coveredUntil ?? 0) < (cached?.duration ?? .infinity) - 0.02
+        let surveying = special == nil ? isSurvey : surveyNeeded
         let start = ProcessInfo.processInfo.systemUptime
         do {
             let result = try autoreleasepool { try analyze(job, previous: cached,
-                surveying: isSurvey || cached?.survey == nil, replay: replayWindows[job.id] ?? []) }
+                surveying: surveying, replay: replayWindows[job.id] ?? []) }
             try persist(result, for: job)
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
             if replay != nil { replayWindows.removeValue(forKey: job.id) }
+            else if priority != nil {
+                if (result.detailCursor ?? 0) >= (result.duration ?? 0) || neuralUnavailable {
+                    priorityIDs.removeAll { $0 == job.id }
+                }
+            }
             else if isSurvey, (result.survey?.coveredUntil ?? 0) >= (result.duration ?? 0) - 0.02, probesCurrent(result) { nextJob += 1 }
             else if !isSurvey, (result.detailCursor ?? 0) >= (result.duration ?? 0) { deepJob += 1 }
             publish(result, id: job.id)
@@ -267,7 +313,9 @@ final class IntelligenceIndexer {
             diagnostics.errors.append(IntelligenceIndexError(trackID: job.id, error: message))
             diagnostics.errorCount += 1
             diagnostics.errors = Array(diagnostics.errors.suffix(50))
+            diagnostics.skipped[job.id] = message
             if replay != nil { replayWindows.removeValue(forKey: job.id) }
+            else if priority != nil { priorityIDs.removeAll { $0 == job.id } }
             else if isSurvey { nextJob += 1 }
             else { deepJob += 1 }
         }
@@ -365,7 +413,7 @@ final class IntelligenceIndexer {
 
     private func measureSegment(_ file: AVAudioFile, at time: Double, duration: Double,
         existing: [IntelligenceSegment]) throws -> IntelligenceSegment? {
-        guard !existing.contains(where: { abs($0.start - time) < 0.08 }) else { return nil }
+        guard !neuralUnavailable, !existing.contains(where: { abs($0.start - time) < 0.08 }) else { return nil }
         return try autoreleasepool {
             let window = try Self.decode(file, start: time)
             let samples = window.samples
@@ -377,7 +425,15 @@ final class IntelligenceIndexer {
             let waveform = IntelligenceAudio.normalizedWaveform(samples)
                 + Array(repeating: 0, count: IntelligenceAudio.sampleCount - samples.count)
             let started = ProcessInfo.processInfo.systemUptime
-            let embedding = try encode(waveform)
+            let embedding: [Float]
+            do {
+                embedding = try encode(waveform)
+            } catch {
+                neuralUnavailable = true
+                diagnostics.mertStatus = "Inference unavailable; DSP active: " + String(describing: error)
+                return nil
+            }
+            diagnostics.mertStatus = "Inference completed"
             diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: false)
             return IntelligenceSegment(start: time, end: min(duration, time + Double(samples.count) / 24_000),
                 embedding: embedding, rmsDBFS: 20 * log10(rms), peakDBFS: 20 * log10(peak),
@@ -390,10 +446,14 @@ final class IntelligenceIndexer {
         let started = ProcessInfo.processInfo.systemUptime
         do {
             let result = try models.predict(embedding)
-            if result != nil { diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: true) }
+            if result != nil {
+                diagnostics.tagStatus = "Inference completed"
+                diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: true)
+            }
             return result
         } catch {
             diagnostics.tagError = String(describing: error)
+            diagnostics.tagStatus = "Inference failed"
             return nil
         }
     }
@@ -472,7 +532,13 @@ final class IntelligenceIndexer {
             }
             let config = MLModelConfiguration()
             config.computeUnits = .cpuAndNeuralEngine
-            model = try MLModel(contentsOf: url, configuration: config)
+            do {
+                model = try MLModel(contentsOf: url, configuration: config)
+            } catch {
+                config.computeUnits = .cpuOnly
+                model = try MLModel(contentsOf: url, configuration: config)
+                diagnostics.mertUsesCPUFallback = true
+            }
         }
         let tensor = try MLMultiArray(shape: [1, NSNumber(value: waveform.count)], dataType: .float32)
         let target = tensor.dataPointer.bindMemory(to: Float.self, capacity: waveform.count)

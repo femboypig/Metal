@@ -138,6 +138,8 @@ private struct IntelligenceDiagnosticReport: Codable {
 final class IntelligenceDiagnosticsController: UITableViewController, UISearchResultsUpdating {
     private weak var owner: ViewController?
     private var stats = IntelligenceIndexStats()
+    private var latestProfile: MetalIntelligence.Profile?
+    private var inspectorID: String?
     private var inspection: IntelligenceInspection?
     private var detail: IntelligenceAnalysis?
     private var comparison: IntelligenceRankComparison?
@@ -191,12 +193,17 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     @objc private func reloadSnapshot() {
         guard let owner else { return }
         fetching = true
+        owner.loadCurrentIntelligenceProfile { [weak self] profile in
+            self?.latestProfile = profile
+            self?.rebuild()
+        }
         owner.intelligenceIndexer.snapshot { [weak self] snapshot in
             guard let self else { return }
             self.stats = snapshot
             self.fetching = false
             self.refreshControl?.endRefreshing()
-            self.rebuild()
+            if let id = self.inspectorID, !self.picker { self.inspect(id) }
+            else { self.rebuild() }
         }
     }
 
@@ -222,11 +229,12 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         navigationItem.searchController = nil
         inspection = nil
         detail = nil
+        inspectorID = id
         navigationItem.prompt = nil
         fetching = true
         rebuild()
         owner?.intelligenceIndexer.loadDetails(id: id) { [weak self] result in
-            guard let self else { return }
+            guard let self, self.inspectorID == id else { return }
             self.fetching = false
             if let result {
                 self.detail = result
@@ -285,7 +293,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
 
     private func profile() -> IntelligenceProfileReport {
         let events = owner?.listeningTelemetry.sessions ?? []
-        let state = owner?.intelligenceRanking?.profile
+        let state = latestProfile ?? owner?.intelligenceRanking?.profile
         let now = Date().timeIntervalSince1970
         let history = [0, 7, 14, 21].map { offset -> IntelligenceProfileReport.Period in
             let week = events.filter { now - $0.timestamp >= Double(offset * 86_400)
@@ -325,13 +333,15 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         let progress = stats.total > 0 ? 100 * stats.completedDSP / stats.total : 0
         rows = [
             ("Models", [
-                ("MERT-v1-95M", "\(stats.mertLoaded ? "Loaded" : "Idle") · \(IntelligenceAnalysis.revision) · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
-                ("MTG-Jamendo heads", stats.tagError ?? model.map { "\($0.revision) · \($0.labels.count) tags · \(stats.tagsLoaded ? "Loaded" : "Idle")" } ?? "Unavailable", nil),
+                ("MERT-v1-95M", "\(stats.mertStatus) · \(IntelligenceAnalysis.revision) · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
+                ("MTG-Jamendo heads", stats.tagError ?? model.map { "\($0.revision) · \($0.labels.count) tags · \(stats.tagStatus)" } ?? "Unavailable", nil),
                 ("Core ML configuration", "MERT: CPU + Neural Engine eligible. Tag and emotion probes: CPU. Actual device placement: unavailable.", nil),
                 ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(model?.descriptorIDs.count ?? 0) learned outputs", nil)
             ]),
             ("Index & device", [
                 ("DSP survey", "\(stats.completedDSP)/\(stats.total) · \(progress)%", nil),
+                ("Library / eligible / skipped", "\(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
+                ("MERT fallback", stats.mertUsesCPUFallback ? "CPU-only model load" : "None recorded", nil),
                 ("Index activity", stats.pauseReason ?? (fetching ? "Reading snapshot" : "Available"), nil),
                 ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records in cache", nil),
                 ("Average compute per track", format(avg) + " s", nil),
@@ -340,7 +350,14 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Thermal / Low Power", "\(device.thermal) / \(device.lowPower ? "On" : "Off")", nil),
                 ("Errors", "\(stats.errorCount)", nil)
             ]),
-            ("Track Inspector", [("Choose a track", inspection.map { titleFor($0.trackID) }, { [weak self] in self?.chooseTrack() })]),
+            ("Track Inspector", [
+                ("Choose a track", inspectorID.map(titleFor), { [weak self] in self?.chooseTrack() }),
+                ("Analyze selected track", inspectorID == nil ? "Select a track first" : "Prioritize analysis without deleting its cache",
+                    inspectorID.map { id in { [weak self] in
+                        self?.owner?.intelligenceIndexer.prioritizeTrack(id: id)
+                        self?.navigationItem.prompt = "Analysis queued"
+                    } })
+            ]),
             ("Personalization", [
                 ("Listening interactions", "\(state.interactionCount)", nil),
                 ("Cluster counts", state.clusters.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: " · "), nil),
@@ -365,6 +382,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 (titleFor($0.key), $0.value.suffix(8).map { "\(format($0.start))–\(format($0.end)) s" }.joined(separator: " · "), nil)
             }))
         }
+        if !stats.skipped.isEmpty { rows.append(("Skipped tracks", stats.skipped.sorted { $0.key < $1.key }.map { (titleFor($0.key), $0.value, nil) })) }
         if !stats.errors.isEmpty { rows.append(("Recent errors", stats.errors.suffix(20).map { (titleFor($0.trackID), $0.error, nil) })) }
         if let comparison {
             if let holdout = comparison.holdout {

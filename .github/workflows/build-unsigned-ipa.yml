@@ -70,6 +70,23 @@ jobs:
           xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/MERTCoreMLChecks.swift -o "$RUNNER_TEMP/mert-checks"
           /usr/bin/time -l "$RUNNER_TEMP/mert-checks" Metal/MERT95M.mlpackage Tests/MERTReference.json Metal/MusicTags.mlpackage Tests/MusicTagsReference.json Metal/MusicTags.json
 
+      - name: Verify intelligence indexing and history integration
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/IntelligenceChecks.app/Contents"
+          mkdir -p "$app/MacOS" "$app/Resources"
+          python3 - "$app/Info.plist" <<'PYCODE'
+          import plistlib, sys
+          with open(sys.argv[1], "wb") as stream:
+              plistlib.dump({"CFBundleExecutable": "IntelligenceChecks", "CFBundlePackageType": "APPL",
+                  "CFBundleIdentifier": "org.metal.intelligence-checks"}, stream)
+          PYCODE
+          xcrun coremlcompiler compile Metal/MERT95M.mlpackage "$app/Resources"
+          xcrun coremlcompiler compile Metal/MusicTags.mlpackage "$app/Resources"
+          cp Metal/MusicTags.json "$app/Resources/"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/IntelligencePipelineChecks.swift -o "$app/MacOS/IntelligenceChecks"
+          "$app/MacOS/IntelligenceChecks"
+
       - name: Verify player motion and gestures
         run: |
           set -euo pipefail
