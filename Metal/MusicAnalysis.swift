@@ -311,7 +311,7 @@ enum MusicDSP {
         let average = novelty.reduce(0, +) / Float(slices.count)
         var bounds = [0]
         if novelty.count > 4 {
-            for i in 2..<(novelty.count - 2) where novelty[i] > max(.15, average * 1.8)
+            for i in 2..<(novelty.count - 2) where novelty[i] > max(0.15, average * 1.8)
                 && novelty[i] > novelty[i - 1] && novelty[i] >= novelty[i + 1] && i - bounds.last! >= 3 {
                 bounds.append(i)
             }
@@ -498,4 +498,52 @@ struct IntelligenceRankComparison: Codable {
     let legacy: [IntelligenceRankItem]
     let mert: [IntelligenceRankItem]
     let expanded: [IntelligenceRankItem]
+}
+
+struct IntelligenceRankingContext {
+    enum Variant: Equatable { case legacy, mert, expanded }
+    let candidates: [DailyMixCandidate]
+    let profile: MetalIntelligence.Profile
+    let analyses: [String: IntelligenceAnalysis]
+    let vibe: PulseVibe
+    let now: Double
+    let previous: String?
+    let recent: [String]
+    let reserved: Set<String>
+    let upcoming: [String]
+    let seed: UInt64
+
+    func rank(_ variant: Variant) -> [IntelligenceRankItem] {
+        var evidenceByID: [String: MetalIntelligence.Evidence] = [:]
+        var components: [String: [String: Double]] = [:]
+        var adjustment: [String: Double] = [:]
+        if variant != .legacy {
+            for candidate in candidates {
+                let evidence = MetalIntelligence.evidence(for: analyses[candidate.id], id: candidate.id,
+                    profile: profile, includeDescriptors: variant == .expanded)
+                let parts = MetalIntelligence.rankingComponents(evidence, candidate: candidate, vibe: vibe,
+                    profile: profile, now: now, includeDescriptors: variant == .expanded)
+                evidenceByID[candidate.id] = evidence
+                components[candidate.id] = parts
+                adjustment[candidate.id] = parts.sorted { $0.key < $1.key }.reduce(0) { $0 + $1.value }
+            }
+        }
+        var selected: [IntelligenceRankItem] = []
+        _ = PulseFlowEngine.nextTracks(from: candidates, vibe: vibe, previousTrackID: previous,
+            recentTrackIDs: recent, reservedTrackIDs: reserved, previousUpcoming: upcoming, seed: seed,
+            personalization: adjustment, embeddings: variant == .legacy ? [:] : analyses.mapValues(\.embedding)) {
+                id, score, mertTransition in
+                var parts = components[id] ?? [:]
+                parts["MERT transition"] = mertTransition
+                parts["Base queue and constraints"] = score - mertTransition - (adjustment[id] ?? 0)
+                selected.append(IntelligenceRankItem(trackID: id, score: score, contributions: parts,
+                    completion: evidenceByID[id]?.completion, skip: evidenceByID[id]?.skip))
+            }
+        return selected
+    }
+
+    func comparison() -> IntelligenceRankComparison {
+        IntelligenceRankComparison(seed: seed, candidates: candidates.count, vibe: vibe.title,
+            legacy: rank(.legacy), mert: rank(.mert), expanded: rank(.expanded))
+    }
 }

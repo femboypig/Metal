@@ -389,7 +389,7 @@ enum MetalIntelligence {
         return profile
     }
 
-    static func evidence(for analysis: IntelligenceAnalysis?, id: String, profile: Profile) -> Evidence {
+    static func evidence(for analysis: IntelligenceAnalysis?, id: String, profile: Profile, includeDescriptors: Bool = true) -> Evidence {
         func affinity(_ vector: [Float], _ clusters: [Cluster]) -> Double {
             clusters.map { cluster in
                 Double(max(0, (dot(vector, cluster.center) - 0.45) / 0.55))
@@ -408,7 +408,9 @@ enum MetalIntelligence {
             }
             evidence.preference = affinity(analysis.embedding, profile.longTerm)
             evidence.session = affinity(analysis.embedding, profile.session)
-            evidence.features = profile.musicTaste.contributions(analysis.acousticDescriptors + (analysis.tags ?? []))
+            if includeDescriptors {
+                evidence.features = profile.musicTaste.contributions(analysis.acousticDescriptors + (analysis.tags ?? []))
+            }
             evidence.recent = affinity(analysis.embedding, profile.recent)
             evidence.context = affinity(analysis.embedding, profile.context)
             evidence.avoidance = affinity(analysis.embedding, profile.negative)
