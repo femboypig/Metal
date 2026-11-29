@@ -186,6 +186,10 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var telemetrySessionSource: ListeningSource = .library
     let intelligenceIndexer = IntelligenceIndexer()
     var intelligenceRanking: IntelligenceRankingContext?
+    var intelligenceLyricProfiles: [String: LyricSemanticProfile] = [:]
+    var intelligenceLyricTask: Task<Void, Never>?
+    var intelligenceLyricRestore: Task<Void, Never>?
+    var intelligenceLyricError: String?
     var intelligenceDetails: [String: IntelligenceAnalysis] = [:]
     var intelligenceDetailOrder: [String] = []
     var intelligenceAnalyses: [String: IntelligenceAnalysis] = [:]
@@ -268,6 +272,8 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     deinit {
         lyricsSyncTask?.cancel()
+        intelligenceLyricTask?.cancel()
+        intelligenceLyricRestore?.cancel()
         dailyMixRefreshTimer?.invalidate()
         playerPresentationAnimator?.stopAnimation(true)
         libraryDisplayLink?.invalidate()
@@ -279,6 +285,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
         intelligenceIndexer.setEnabled(false)
+        intelligenceLyricTask?.cancel()
         // Drop the largest transient buffers. Global vectors still rank tracks.
         intelligenceDetails.removeAll()
         intelligenceDetailOrder.removeAll()
@@ -395,6 +402,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
 
     @objc func appWillResignActive() {
         intelligenceIndexer.setEnabled(false)
+        intelligenceLyricTask?.cancel()
         if libraryDisplayLink != nil { setLibraryCollapsed(libraryMotionTarget > 0.5, animated: false) }
         myWaveView?.setRenderingActive(false)
         if let player = audioPlayer {

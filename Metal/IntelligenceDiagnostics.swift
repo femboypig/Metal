@@ -74,6 +74,8 @@ private struct IntelligenceInspection: Codable {
     let similarTracks: [Similar]
     var similarFragments: [IntelligenceFragmentMatch]
     var comparedSegment: Span?
+    var lyricPassages: [LyricSemanticProfile.Passage]?
+    var similarLyricTracks: [Similar]?
 
     init(id: String, result: IntelligenceAnalysis, peers: [String: IntelligenceAnalysis]) {
         trackID = id
@@ -163,7 +165,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         "Intensity, emotional dynamics and independent validation of valence/arousal on a larger corpus",
         "Lead/backing-vocal separation, singing technique and vocal processing",
         "Slowed/sped-up, reverb time, compression ratio, live/studio verification",
-        "Perceptual LUFS, melodic transcription, groove and syncopation",
+        "Multichannel loudness, true peak, melodic transcription, groove and syncopation",
         "Semantic intro/verse/chorus/bridge/drop labels",
         "Measured CPU/GPU/Neural Engine placement (requires device Instruments)"
         ]
@@ -240,9 +242,25 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 self.detail = result
                 self.inspection = IntelligenceInspection(id: id, result: result, peers: self.owner?.intelligenceAnalyses ?? [:])
                 if let segment = result.segments.first { self.inspectFragment(segment) }
+                self.loadLyricPassages(trackID: id)
             } else {
                 self.navigationItem.prompt = "This track is waiting for analysis."
             }
+            self.rebuild()
+        }
+    }
+
+    private func loadLyricPassages(trackID: String) {
+        guard let owner, let track = owner.tracks.first(where: { $0.url.lastPathComponent == trackID }) else { return }
+        Task { [weak self] in
+            let profile = await LyricSemanticsIndex.shared.details(track.url)
+            guard let self, let profile, self.inspectorID == trackID else { return }
+            self.inspection?.lyricPassages = profile.passages
+            let peers = self.owner?.intelligenceLyricProfiles ?? [:]
+            self.inspection?.similarLyricTracks = Array(peers.filter { $0.key != trackID }.map {
+                IntelligenceInspection.Similar(trackID: $0.key,
+                    similarity: MetalIntelligence.dot(profile.embedding, $0.value.embedding))
+            }.sorted { $0.similarity > $1.similarity }.prefix(8))
             self.rebuild()
         }
     }
@@ -308,7 +326,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         return IntelligenceProfileReport(interactionCount: events.count,
             clusters: ["long-term": state?.longTerm.count ?? 0, "recent": state?.recent.count ?? 0,
                 "time": state?.context.count ?? 0, "negative": state?.negative.count ?? 0,
-                "session": state?.session.count ?? 0, "fragment": state?.fragments.count ?? 0],
+                "session": state?.session.count ?? 0, "fragment": state?.fragments.count ?? 0,
+                "semantic": state?.semantic.count ?? 0, "semantic negative": state?.semanticNegative.count ?? 0],
             completionTraining: state?.completionHead.trainingCounts ?? [:], skipTraining: state?.skipHead.trainingCounts ?? [:],
             descriptorPreferences: state?.musicTaste, sessionEvents: state?.sessionEvents ?? 0,
             hour: state?.hour ?? Calendar.current.component(.hour, from: Date()),
@@ -336,6 +355,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("MERT-v1-95M", "\(stats.mertStatus) · \(IntelligenceAnalysis.revision) · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
                 ("MTG-Jamendo heads", stats.tagError ?? model.map { "\($0.revision) · \($0.labels.count) tags · \(stats.tagStatus)" } ?? "Unavailable", nil),
                 ("Core ML configuration", "MERT: CPU + Neural Engine eligible. Tag and emotion probes: CPU. Actual device placement: unavailable.", nil),
+                ("Lyric semantics", owner?.intelligenceLyricError ?? "\(owner?.intelligenceLyricProfiles.count ?? 0) indexed texts · CPU · \(LyricSemanticProfile.revision)", nil),
                 ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(model?.descriptorIDs.count ?? 0) learned outputs", nil)
             ]),
             ("Index & device", [
@@ -426,6 +446,18 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 "RMS \(format(Double(segment.rmsDBFS))) dBFS · \(segment.tags?.count ?? 0) tags",
                 { [weak self] in self?.inspectFragment(segment) })
         }))
+        if let passages = inspection.lyricPassages {
+            rows.append(("Lyric semantic changes", passages.enumerated().map { index, passage in
+                let change = index > 0 ? Double(1 - MetalIntelligence.dot(passages[index - 1].embedding, passage.embedding)) : nil
+                return ("Lines \(passage.firstLine + 1)–\(passage.lastLine + 1)",
+                    "ruBERT · start \(format(passage.start)) s · change \(format(change))", nil)
+            }))
+        }
+        if let peers = inspection.similarLyricTracks {
+            rows.append(("Similar lyrics · ruBERT", peers.map {
+                (titleFor($0.trackID), "Cosine \(format(Double($0.similarity)))", nil)
+            }))
+        }
         rows.append(("Similar tracks · MERT", inspection.similarTracks.map {
             (titleFor($0.trackID), "Cosine \(format(Double($0.similarity)))", nil)
         }))
@@ -474,6 +506,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             models: [
                 .init(model: "MERT-v1-95M", revision: IntelligenceAnalysis.revision, compiledBytes: size("MERT95M"),
                     computeUnits: "cpuAndNeuralEngine", measuredDevices: nil),
+                .init(model: "ruBERT-tiny", revision: LyricSemanticProfile.revision,
+                    compiledBytes: size("LyricEncoder"), computeUnits: "cpuOnly", measuredDevices: nil),
                 .init(model: "MTG-Jamendo MERT probes", revision: MusicTagModel.manifest?.revision ?? "Unavailable",
                     compiledBytes: size("MusicTags"), computeUnits: "cpuOnly", measuredDevices: nil)
             ], supported: repertoire, unavailable: unavailable, training: MusicTagModel.manifest, device: IntelligenceDeviceReport(),

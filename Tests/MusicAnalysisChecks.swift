@@ -4,8 +4,25 @@ import Foundation
 enum MusicAnalysisChecks {
     static func main() throws {
         let ids = MusicDSP.descriptorIDs
-        guard ids.count == 83, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
+        guard ids.count == 84, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
 
+        // Same four-second fixtures measured with FFmpeg's ebur128 filter.
+        for (rate, channels, reference) in [(48_000.0, 1, -15.4), (44_100.0, 2, -12.4)] {
+            var meter = IntegratedLoudness(rate: rate, channels: channels)!
+            for i in 0..<Int(4 * rate) {
+                let t = Double(i) / rate
+                let level = t < 2 ? 0.25 : 0.0025
+                let value = Float(level * sin(2 * .pi * 997 * t))
+                meter.consume(value, value)
+                if i == Int(rate * 1.25) {
+                    let checkpoint = try PropertyListEncoder().encode(meter)
+                    meter = try PropertyListDecoder().decode(IntegratedLoudness.self, from: checkpoint)
+                }
+            }
+            guard let lufs = meter.integrated(), abs(Double(lufs) - reference) < 0.15 else {
+                fatalError("BS.1770 loudness mismatch against FFmpeg: \(String(describing: meter.integrated()))")
+            }
+        }
         let click: [Float] = (0..<500).map { $0 % 25 == 3 ? 1 : 0 }
         guard let pulse = MusicDSP.pulse(click), abs(pulse.bpm - 120) <= 0.01 else {
             fatalError("Expected a stable 120 BPM pulse")

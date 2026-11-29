@@ -87,6 +87,12 @@ jobs:
           xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/IntelligencePipelineChecks.swift -o "$app/MacOS/IntelligenceChecks"
           "$app/MacOS/IntelligenceChecks"
 
+      - name: Verify bilingual lyric semantics and tokenizer parity
+        run: |
+          set -euo pipefail
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Metal/LyricSemantics.swift Tests/LyricEncoderChecks.swift -o "$RUNNER_TEMP/lyric-encoder-checks"
+          "$RUNNER_TEMP/lyric-encoder-checks" Metal/LyricEncoder.mlpackage Metal/LyricVocabulary.txt Tests/LyricEncoderReference.json
+
       - name: Verify player motion and gestures
         run: |
           set -euo pipefail
@@ -154,6 +160,8 @@ jobs:
           assert (app / "MERT-NOTICE.txt").is_file(), "missing model attribution"
           assert (app / "MusicTags.mlmodelc").is_dir(), "missing offline audio classifiers"
           assert (app / "MusicTags.json").is_file(), "missing audio classifier manifest"
+          assert (app / "LyricEncoder.mlmodelc").is_dir(), "missing lyric encoder"
+          assert (app / "LyricVocabulary.txt").is_file(), "missing offline WordPiece vocabulary"
           assert (app / "Fonts/Fraunces72pt-Bold.ttf").is_file(), "missing Fraunces font"
           assert "Fonts/Fraunces72pt-Bold.ttf" in info.get("UIAppFonts", []), "Fraunces is not registered"
           assert (app / "Fonts/Literata72pt-ExtraBold.ttf").is_file(), "missing Cyrillic lyrics font"

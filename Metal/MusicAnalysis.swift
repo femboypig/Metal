@@ -32,6 +32,8 @@ struct MusicSurvey: Codable {
     var chords: [String?] = []
     var key: String?
     var keyConfidence: Float?
+    var loudness: IntegratedLoudness?
+    var loudnessComplete: Bool?
     var coveredUntil: Double { slices.last?.end ?? 0 }
 }
 
@@ -52,7 +54,7 @@ enum MusicDSP {
     static let rhythmNames = ["tempo_bpm", "pulse_periodicity", "onsets_per_second", "tempo_stability", "local_tempo_range_bpm"]
     static let descriptorIDs = signalNames + frameNames
         + (spectralNames + (1...13).map { "mfcc_\($0)" }).map { "\($0)_temporal_sd" }
-        + rhythmNames + ["chroma_entropy", "chroma_change", "section_boundaries_per_minute"]
+        + rhythmNames + ["chroma_entropy", "chroma_change", "section_boundaries_per_minute", IntegratedLoudness.descriptorID]
 
     private static let fftSize = 4096
     private static let taper = (0..<fftSize).map { 0.5 - 0.5 * cos(2 * .pi * Double($0) / Double(fftSize - 1)) }
@@ -695,5 +697,100 @@ struct IntelligenceRankingContext {
     func comparison() -> IntelligenceRankComparison {
         IntelligenceRankComparison(seed: seed, candidates: candidates.count, vibe: vibe.title,
             legacy: rank(.legacy), mert: rank(.mert), expanded: rank(.expanded), holdout: holdout())
+    }
+}
+
+/// ITU-R BS.1770-5 integrated programme loudness for mono or stereo PCM.
+/// K weights operate at the decoded sample rate, before any mono downmix.
+/// Accumulated 100 ms energy blocks and filter delays survive a checkpoint.
+struct IntegratedLoudness: Codable {
+    static let descriptorID = "integrated_lufs"
+    static let source = "DSP / ITU-R BS.1770-5"
+    private struct Biquad: Codable {
+        let b0: Double
+        let b1: Double
+        let b2: Double
+        let a1: Double
+        let a2: Double
+        var d1 = 0.0
+        var d2 = 0.0
+
+        mutating func filter(_ input: Double) -> Double {
+            let output = input * b0 + d1
+            d1 = input * b1 - output * a1 + d2
+            d2 = input * b2 - output * a2
+            return output
+        }
+    }
+    private struct Channel: Codable {
+        var shelf: Biquad
+        var highPass: Biquad
+
+        mutating func energy(_ value: Float) -> Double {
+            let input = value.isFinite ? Double(value) : 0
+            let weighted = highPass.filter(shelf.filter(input))
+            return weighted * weighted
+        }
+    }
+
+    let sampleRate: Double
+    let channels: Int
+    private let hop: Int
+    private var left: Channel
+    private var right: Channel
+    private var pendingEnergy = 0.0
+    private var blocks: [Double] = []
+    private(set) var frames = 0
+
+    init?(rate: Double, channels: Int) {
+        guard rate.isFinite, (8000...384_000).contains(rate), channels == 1 || channels == 2 else { return nil }
+        self.sampleRate = rate
+        self.channels = channels
+        self.hop = Int((rate / 10).rounded())
+        // Bilinear mapping of the BS.1770 K-weighting filters.
+        // Reference parameters: Annex 1 and the libebur128 filter design.
+        let shelfK = tan(Double.pi * 1681.974450955533 / rate)
+        let shelfSquared = shelfK * shelfK
+        let shelfDamping = shelfK / 0.7071752369554196
+        let shelfNorm = 1 + shelfDamping + shelfSquared
+        let highShelfGain = pow(10, 3.999843853973347 / 20)
+        let transitionGain = pow(highShelfGain, 0.4996667741545416)
+        let shelf = Biquad(b0: (highShelfGain + transitionGain * shelfDamping + shelfSquared) / shelfNorm,
+            b1: 2 * (shelfSquared - highShelfGain) / shelfNorm,
+            b2: (highShelfGain - transitionGain * shelfDamping + shelfSquared) / shelfNorm,
+            a1: 2 * (shelfSquared - 1) / shelfNorm, a2: (1 - shelfDamping + shelfSquared) / shelfNorm)
+        let passK = tan(Double.pi * 38.13547087602444 / rate)
+        let passSquared = passK * passK
+        let passDamping = passK / 0.5003270373238773
+        let passNorm = 1 + passDamping + passSquared
+        let highPass = Biquad(b0: 1, b1: -2, b2: 1,
+            a1: 2 * (passSquared - 1) / passNorm, a2: (1 - passDamping + passSquared) / passNorm)
+        left = Channel(shelf: shelf, highPass: highPass)
+        right = left
+    }
+
+    mutating func consume(_ first: Float, _ second: Float = 0) {
+        pendingEnergy += left.energy(first)
+        if channels == 2 { pendingEnergy += right.energy(second) }
+        frames += 1
+        if frames % hop == 0 {
+            blocks.append(pendingEnergy / Double(hop))
+            pendingEnergy = 0
+        }
+    }
+
+    func integrated() -> Float? {
+        guard blocks.count >= 4 else { return nil }
+        let absolute = pow(10.0, (-70 + 0.691) / 10)
+        var gated: [Double] = []
+        for i in 0...(blocks.count - 4) {
+            let energy = (blocks[i] + blocks[i + 1] + blocks[i + 2] + blocks[i + 3]) * 0.25
+            if energy.isFinite, energy >= absolute { gated.append(energy) }
+        }
+        guard !gated.isEmpty else { return nil }
+        let relative = gated.reduce(0, +) / Double(gated.count) * 0.1
+        let final = gated.filter { $0 >= relative }
+        guard !final.isEmpty else { return nil }
+        return Float(-0.691 + 10 * log10(final.reduce(0, +) / Double(final.count)))
     }
 }

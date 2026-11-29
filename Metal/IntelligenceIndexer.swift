@@ -265,6 +265,12 @@ final class IntelligenceIndexer {
         return result.probeRevision == revision && result.segments.allSatisfy { $0.tags != nil }
     }
 
+    private func surveyCurrent(_ result: IntelligenceAnalysis) -> Bool {
+        guard let duration = result.duration else { return false }
+        return (result.survey?.coveredUntil ?? 0) >= duration - 0.02
+            && result.survey?.loudnessComplete == true && probesCurrent(result)
+    }
+
     private func runOne() {
         guard enabled else { releaseModels(); return }
         let isSurvey = jobs.indices.contains(nextJob)
@@ -277,8 +283,7 @@ final class IntelligenceIndexer {
             return
         }
         let cached = read(job)
-        if special == nil, isSurvey, let cached, let duration = cached.duration,
-           (cached.survey?.coveredUntil ?? 0) >= duration - 0.02, probesCurrent(cached) {
+        if special == nil, isSurvey, let cached, surveyCurrent(cached) {
             nextJob += 1
             publish(cached, id: job.id)
             schedule(delay: 0.004)
@@ -290,7 +295,7 @@ final class IntelligenceIndexer {
             return
         }
         guard canAnalyze else { releaseModels(); schedule(delay: 8); return }
-        let surveyNeeded = (cached?.survey?.coveredUntil ?? 0) < (cached?.duration ?? .infinity) - 0.02
+        let surveyNeeded = cached.map { !surveyCurrent($0) } ?? true
         let surveying = special == nil ? isSurvey : surveyNeeded
         let start = ProcessInfo.processInfo.systemUptime
         do {
@@ -300,11 +305,11 @@ final class IntelligenceIndexer {
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
             if replay != nil { replayWindows.removeValue(forKey: job.id) }
             else if priority != nil {
-                if (result.detailCursor ?? 0) >= (result.duration ?? 0) || neuralUnavailable {
+                if surveyCurrent(result), (result.detailCursor ?? 0) >= (result.duration ?? 0) || neuralUnavailable {
                     priorityIDs.removeAll { $0 == job.id }
                 }
             }
-            else if isSurvey, (result.survey?.coveredUntil ?? 0) >= (result.duration ?? 0) - 0.02, probesCurrent(result) { nextJob += 1 }
+            else if isSurvey, surveyCurrent(result) { nextJob += 1 }
             else if !isSurvey, (result.detailCursor ?? 0) >= (result.duration ?? 0) { deepJob += 1 }
             publish(result, id: job.id)
         } catch {
@@ -360,6 +365,9 @@ final class IntelligenceIndexer {
                 MusicDSP.complete(&survey)
             }
         }
+        if surveying, survey.loudnessComplete != true {
+            try advanceLoudness(file, survey: &survey)
+        }
         var starts = replay.map { min(max(0, duration - 3), max(0, $0)) }
         if !surveying && starts.isEmpty {
             // 0.5 s overlap avoids losing context exactly on a window edge.
@@ -385,6 +393,11 @@ final class IntelligenceIndexer {
         if before < duration && cursor >= duration && survey.coveredUntil >= duration - 0.02 {
             MusicDSP.complete(&survey, neural: segments)
         }
+        if survey.loudnessComplete == true, let lufs = survey.loudness?.integrated(),
+           !survey.descriptors.contains(where: { $0.id == IntegratedLoudness.descriptorID }) {
+            survey.descriptors.append(MusicDescriptor(id: IntegratedLoudness.descriptorID,
+                value: lufs, source: IntegratedLoudness.source))
+        }
         for index in survey.sections.indices {
             let section = survey.sections[index]
             let inside = segments.filter { $0.start < section.end && $0.end > section.start }
@@ -400,6 +413,29 @@ final class IntelligenceIndexer {
         return IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: job.size, modified: job.modified,
             embedding: aggregate(segments) ?? [], segments: segments, survey: survey,
             detailCursor: cursor, duration: duration, probeRevision: revision, tags: MusicTagModel.average(segments))
+    }
+
+    private func advanceLoudness(_ file: AVAudioFile, survey: inout MusicSurvey) throws {
+        let format = file.processingFormat
+        let channelCount = Int(format.channelCount)
+        guard var state = survey.loudness ?? IntegratedLoudness(rate: format.sampleRate, channels: channelCount) else {
+            survey.loudnessComplete = true
+            return
+        }
+        let capacity = AVAudioFrameCount(format.sampleRate)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity),
+              let values = buffer.floatChannelData else { throw CocoaError(.fileReadCorruptFile) }
+        file.framePosition = AVAudioFramePosition(state.frames)
+        for _ in 0..<36 where canAnalyze && file.framePosition < file.length {
+            let count = min(Int64(capacity), file.length - file.framePosition)
+            try file.read(into: buffer, frameCount: AVAudioFrameCount(count))
+            guard buffer.frameLength > 0 else { throw CocoaError(.fileReadCorruptFile) }
+            for position in 0..<Int(buffer.frameLength) {
+                state.consume(values[0][position], channelCount == 2 ? values[1][position] : 0)
+            }
+        }
+        survey.loudness = state
+        survey.loudnessComplete = file.framePosition >= file.length
     }
 
     private func aggregate(_ segments: [IntelligenceSegment]) -> [Float]? {

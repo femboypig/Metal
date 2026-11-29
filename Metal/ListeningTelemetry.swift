@@ -86,6 +86,7 @@ extension ViewController {
         telemetrySessionFilename = filename
         telemetryLastPlaybackTime = audioPlayer?.currentTime ?? 0
         intelligenceContinuousPlaybackStart = telemetryLastPlaybackTime
+        indexIntelligenceLyrics(track: track)
         telemetrySessionListeningSeconds = 0
         saveListeningTelemetry()
     }

@@ -27,6 +27,7 @@ struct IntelligenceAnalysis: Codable {
     var detailCursor: Double?
     var duration: Double?
     var probeRevision: String?
+    var lyricEmbedding: [Float]?
     var tags: [MusicDescriptor]?
 
     var acousticDescriptors: [MusicDescriptor] { survey?.descriptors ?? [] }
@@ -47,8 +48,9 @@ struct IntelligenceAnalysis: Codable {
         compactSurvey?.sections = []
         compactSurvey?.beatTimes = []
         compactSurvey?.chords = []
+        compactSurvey?.loudness = nil
         return IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding,
-            segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision, tags: tags)
+            segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision, lyricEmbedding: lyricEmbedding, tags: tags)
     }
 }
 
@@ -180,6 +182,7 @@ enum MetalIntelligence {
         var fragment = 0.0
         var session = 0.0
         var features: [String: Double] = [:]
+        var semantic = 0.0
         var completion = 0.5
         var skip = 0.5
     }
@@ -237,6 +240,8 @@ enum MetalIntelligence {
         var context: [Cluster] = []
         var negative: [Cluster] = []
         var fragments: [Cluster] = []
+        var semantic: [Cluster] = []
+        var semanticNegative: [Cluster] = []
         var session: [Cluster] = []
         var musicTaste = MusicTaste()
         var sessionEvents = 0
@@ -338,6 +343,10 @@ enum MetalIntelligence {
             guard let analysis = analyses[event.filename] else { continue }
             let vector = analysis.embedding
             let inSession = event.timestamp >= sessionStart
+            if let text = analysis.lyricEmbedding {
+                if signal > 0 { learn(text, weight: signal * long, clusters: &profile.semantic) }
+                else if signal < 0 { learn(text, weight: -signal * long, clusters: &profile.semanticNegative) }
+            }
             profile.musicTaste.observe(analysis.acousticDescriptors + (analysis.tags ?? []),
                 reward: signal * long, currentSession: inSession)
             if signal > 0 && inSession {
@@ -411,6 +420,9 @@ enum MetalIntelligence {
             }
             evidence.preference = affinity(analysis.embedding, profile.longTerm)
             evidence.session = affinity(analysis.embedding, profile.session)
+            if includeDescriptors, let text = analysis.lyricEmbedding {
+                evidence.semantic = affinity(text, profile.semantic) - 0.75 * affinity(text, profile.semanticNegative)
+            }
             if includeDescriptors {
                 evidence.features = profile.musicTaste.contributions(analysis.acousticDescriptors + (analysis.tags ?? []))
             }
@@ -462,6 +474,7 @@ enum MetalIntelligence {
             parts["Prior familiarity"] = candidate.isUnheard ? -0.25 : 0
         }
         if includeDescriptors {
+            parts["Lyric semantics"] = evidence.semantic * 0.07
             let weights: [String: Double] = ["mood": 0.05, "genre": 0.05, "instrument": 0.04,
                 "acoustic": 0.06, "rhythm": 0.04, "harmony": 0.03, "structure": 0.02,
                 "session_descriptors": vibe == .forYou ? 0.06 : 0.02]

@@ -19,7 +19,55 @@ extension ViewController {
             self.lastMixExtensionAttempt = nil
             if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
+        intelligenceLyricRestore?.cancel()
+        intelligenceLyricProfiles.removeAll()
+        intelligenceLyricRestore = Task { [weak self] in
+            let restored = await LyricSemanticsIndex.shared.cached(urls)
+            guard !Task.isCancelled, let self, self.intelligenceIndexGeneration == generation else { return }
+            self.intelligenceLyricProfiles = restored.merging(self.intelligenceLyricProfiles) { _, current in current }
+        }
         updateIntelligenceActivity()
+    }
+
+    func indexIntelligenceLyrics(track: Track, document: LyricsDocument? = nil) {
+        let id = track.url.lastPathComponent
+        if document == nil && intelligenceLyricProfiles[id] != nil { return }
+        guard UIApplication.shared.applicationState == .active else { return }
+        intelligenceLyricTask?.cancel()
+        intelligenceLyricTask = Task { [weak self] in
+            let base: LyricsDocument?
+            if let document { base = document }
+            else {
+                // Resolve only existing lyrics. The network lookup remains an
+                // explicit part of Metal's Lyrics feature, never personalization.
+                let library = LyricsService.shared
+                let identity = await library.identifier(url: track.url)
+                guard !identity.isEmpty, !Task.isCancelled else { return }
+                base = await library.store.resolved(identity)
+            }
+            guard let base, !base.instrumental, !Task.isCancelled else { return }
+            let lines = base.lines.filter { $0.background != true }.map {
+                LyricSemanticLine(text: $0.text, start: base.synchronized ? $0.time.map { $0 + base.offset } : nil)
+            }
+            do {
+                let result = try await LyricSemanticsIndex.shared.analyze(lines, track: track.url)
+                guard !Task.isCancelled, let self, let result,
+                      self.tracks.contains(where: { $0.url == track.url }) else { return }
+                self.intelligenceLyricProfiles[id] = result.compact
+                self.intelligenceLyricError = nil
+                self.lastMixExtensionAttempt = nil
+            } catch {
+                self?.intelligenceLyricError = error.localizedDescription
+            }
+        }
+    }
+
+    func intelligenceLearningCatalog() -> [String: IntelligenceAnalysis] {
+        var catalog = intelligenceAnalyses.merging(intelligenceDetails) { _, details in details }
+        for (id, text) in intelligenceLyricProfiles where catalog[id] != nil {
+            catalog[id]?.lyricEmbedding = text.embedding
+        }
+        return catalog
     }
 
     @objc func trackIntelligenceInterruption(_ notification: Notification) {
@@ -45,7 +93,7 @@ extension ViewController {
         let date = Date()
         let calendar = Calendar.current
         let events = listeningTelemetry.sessions ?? []
-        let analyses = intelligenceAnalyses.merging(intelligenceDetails) { _, details in details }
+        let analyses = intelligenceLearningCatalog()
         let favorites = favoriteTracks
         let previous = currentPlaybackTrack()?.url.lastPathComponent
         let changes = listeningTelemetry.favoriteChanges ?? []
@@ -84,7 +132,7 @@ extension ViewController {
         let date = Date()
         let calendar = Calendar.current
         let history = listeningTelemetry.sessions ?? []
-        let analyses = intelligenceAnalyses.merging(intelligenceDetails) { _, details in details }
+        let analyses = intelligenceLearningCatalog()
         let profile = MetalIntelligence.fit(events: history, analyses: analyses,
             favorites: favoriteTracks, previous: previousTrackID, now: date.timeIntervalSince1970,
             hour: calendar.component(.hour, from: date), weekday: calendar.component(.weekday, from: date),

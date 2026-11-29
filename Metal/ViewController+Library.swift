@@ -566,6 +566,7 @@ extension ViewController {
                 return Track(url: url)
             }
             tracks.sort { $0.title.localizedCompare($1.title) == .orderedAscending }
+            refreshIntelligenceIndex()
 
             refreshDailyMixIfNeeded(force: true)
             filterTracks()
@@ -574,7 +575,6 @@ extension ViewController {
                 playbackQueue = tracks
             }
             prepareDailyMixVibes()
-            refreshIntelligenceIndex()
             Track.preheatArtwork(for: tracks.map(\.url))
             rebuildFiltersRow()
             saveSettings()
