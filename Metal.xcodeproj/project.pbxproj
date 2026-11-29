@@ -71,6 +71,10 @@
 		CA120000000000000000000A /* LyricSemantics.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA120000000000000000010A; };
 		CA120000000000000000000B /* LyricEncoder.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA120000000000000000010B; };
 		CA120000000000000000000C /* LyricVocabulary.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA120000000000000000010C; };
+		CA130000000000000000000D /* MusicTranscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA130000000000000000010D; };
+		CA130000000000000000000E /* BasicPitch.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA130000000000000000010E; };
+		CA130000000000000000000F /* BasicPitch-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA130000000000000000010F; };
+		CA130000000000000000000A /* BasicPitch-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA130000000000000000010A; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -166,6 +170,10 @@
 		CA120000000000000000010A /* LyricSemantics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricSemantics.swift; sourceTree = "<group>"; };
 		CA120000000000000000010B /* LyricEncoder.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = LyricEncoder.mlpackage; sourceTree = "<group>"; };
 		CA120000000000000000010C /* LyricVocabulary.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = LyricVocabulary.txt; sourceTree = "<group>"; };
+		CA130000000000000000010D /* MusicTranscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicTranscription.swift; sourceTree = "<group>"; };
+		CA130000000000000000010E /* BasicPitch.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = BasicPitch.mlpackage; sourceTree = "<group>"; };
+		CA130000000000000000010F /* BasicPitch-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BasicPitch-NOTICE.txt; sourceTree = "<group>"; };
+		CA130000000000000000010A /* BasicPitch-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BasicPitch-LICENSE.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -237,6 +245,10 @@
 				CA120000000000000000010C /* LyricVocabulary.txt */,
 				CA120000000000000000010B /* LyricEncoder.mlpackage */,
 				CA120000000000000000010A /* LyricSemantics.swift */,
+				CA130000000000000000010A /* BasicPitch-LICENSE.txt */,
+				CA130000000000000000010F /* BasicPitch-NOTICE.txt */,
+				CA130000000000000000010E /* BasicPitch.mlpackage */,
+				CA130000000000000000010D /* MusicTranscription.swift */,
 				CA1200000000000000000108 /* MusicTags.mlpackage */,
 				CA1200000000000000000104 /* MERT95M.mlpackage */,
 				CA1200000000000000000105 /* MERT-NOTICE.txt */,
@@ -377,6 +389,8 @@
 				CA1200000000000000000005 /* MERT-NOTICE.txt in Resources */,
 				CA1200000000000000000009 /* MusicTags.json in Resources */,
 				CA120000000000000000000C /* LyricVocabulary.txt in Resources */,
+				CA130000000000000000000A /* BasicPitch-LICENSE.txt in Resources */,
+				CA130000000000000000000F /* BasicPitch-NOTICE.txt in Resources */,
 				04C7492F2FEFF60E00B62262 /* LaunchScreen.storyboard in Resources */,
 				04C7492C2FEFF60E00B62262 /* Assets.xcassets in Resources */,
 				04C749272FEFF60C00B62262 /* Main.storyboard in Resources */,
@@ -428,6 +442,8 @@
 				CA1200000000000000000008 /* MusicTags.mlpackage in Sources */,
 				CA120000000000000000000B /* LyricEncoder.mlpackage in Sources */,
 				CA120000000000000000000A /* LyricSemantics.swift in Sources */,
+				CA130000000000000000000E /* BasicPitch.mlpackage in Sources */,
+				CA130000000000000000000D /* MusicTranscription.swift in Sources */,
 				F40000000000000000000002 /* ViewController+Collections.swift in Sources */,
 				F40000000000000000000001 /* LibraryCollectionEngine.swift in Sources */,
 				F30000000000000000000002 /* ViewController+MixSession.swift in Sources */,

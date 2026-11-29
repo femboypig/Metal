@@ -67,6 +67,7 @@ private struct IntelligenceInspection: Codable {
     let coverage: IntelligenceCoverage
     let beats: [Double]
     let chords: [String?]
+    let notes: [TranscribedMusic.Note]?
     let key: String?
     let keyConfidence: Float?
     let sections: [Span]
@@ -84,6 +85,7 @@ private struct IntelligenceInspection: Codable {
         coverage = IntelligenceCoverage(result)
         beats = result.survey?.beatTimes ?? []
         chords = result.survey?.chords ?? []
+        notes = result.survey?.transcription?.notes.sorted { $0.start < $1.start }
         key = result.survey?.key
         keyConfidence = result.survey?.keyConfidence
         sections = (result.survey?.sections ?? []).map {
@@ -165,7 +167,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         "Intensity, emotional dynamics and independent validation of valence/arousal on a larger corpus",
         "Lead/backing-vocal separation, singing technique and vocal processing",
         "Slowed/sped-up, reverb time, compression ratio, live/studio verification",
-        "Multichannel loudness, true peak, melodic transcription, groove and syncopation",
+        "Multichannel loudness, true peak, lead-melody separation, groove and syncopation",
         "Semantic intro/verse/chorus/bridge/drop labels",
         "Measured CPU/GPU/Neural Engine placement (requires device Instruments)"
         ]
@@ -294,7 +296,9 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         }
     }
 
-    private var repertoire: [String] { MusicDSP.descriptorIDs + (MusicTagModel.manifest?.descriptorIDs ?? []) }
+    private var repertoire: [String] {
+        MusicDSP.descriptorIDs + TranscribedMusic.descriptorIDs + (MusicTagModel.manifest?.descriptorIDs ?? [])
+    }
 
     private func size(_ model: String) -> Int? {
         guard let url = Bundle.main.url(forResource: model, withExtension: "mlmodelc"),
@@ -354,9 +358,10 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             ("Models", [
                 ("MERT-v1-95M", "\(stats.mertStatus) · \(IntelligenceAnalysis.revision) · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
                 ("MTG-Jamendo heads", stats.tagError ?? model.map { "\($0.revision) · \($0.labels.count) tags · \(stats.tagStatus)" } ?? "Unavailable", nil),
-                ("Core ML configuration", "MERT: CPU + Neural Engine eligible. Tag and emotion probes: CPU. Actual device placement: unavailable.", nil),
+                ("Core ML configuration", "MERT: CPU + Neural Engine eligible. Other models: CPU. Actual device placement: unavailable.", nil),
+                ("Basic Pitch", "\(stats.pitchStatus ?? "Queued") · \(TranscribedMusic.revision) · \(size("BasicPitch").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
                 ("Lyric semantics", owner?.intelligenceLyricError ?? "\(owner?.intelligenceLyricProfiles.count ?? 0) indexed texts · CPU · \(LyricSemanticProfile.revision)", nil),
-                ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(model?.descriptorIDs.count ?? 0) learned outputs", nil)
+                ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(TranscribedMusic.descriptorIDs.count) note-derived + \(model?.descriptorIDs.count ?? 0) MERT tag and emotion outputs", nil)
             ]),
             ("Index & device", [
                 ("DSP survey", "\(stats.completedDSP)/\(stats.total) · \(progress)%", nil),
@@ -366,6 +371,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records in cache", nil),
                 ("Average compute per track", format(avg) + " s", nil),
                 ("Last MERT / tag inference", "\(format(stats.mertInferenceSeconds.last.map { $0 * 1000 })) / \(format(stats.tagInferenceSeconds.last.map { $0 * 1000 })) ms", nil),
+                ("Last note inference", "\(format(stats.pitchInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
                 ("Process RSS / peak RSS", "\(device.residentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") / \(device.peakResidentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") MiB", nil),
                 ("Thermal / Low Power", "\(device.thermal) / \(device.lowPower ? "On" : "Off")", nil),
                 ("Errors", "\(stats.errorCount)", nil)
@@ -426,7 +432,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     private func appendInspection(_ inspection: IntelligenceInspection) {
         let coverage = inspection.coverage
         rows.append((titleFor(inspection.trackID), [
-            ("Analysis coverage", "DSP \(format(coverage.dsp * 100))% · MERT \(format(coverage.mert * 100))% · \(coverage.segments) windows", nil),
+            ("Analysis coverage", "DSP \(format(coverage.dsp * 100))% · MERT \(format(coverage.mert * 100))% · notes \(format(coverage.pitch.map { $0 * 100 }))% · \(coverage.segments) windows", nil),
             ("Tonality", inspection.key.map { "\($0) · template margin \(format(inspection.keyConfidence.map(Double.init)))" } ?? "Unavailable", nil),
             ("Tempo grid / chords", "\(inspection.beats.count) estimated beats · \(inspection.chords.compactMap { $0 }.prefix(16).joined(separator: ", "))", nil)
         ]))
@@ -446,6 +452,13 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 "RMS \(format(Double(segment.rmsDBFS))) dBFS · \(segment.tags?.count ?? 0) tags",
                 { [weak self] in self?.inspectFragment(segment) })
         }))
+        if let notes = inspection.notes {
+            rows.append(("Estimated note events · \(notes.count)", notes.prefix(32).map { note in
+                let pitch = MusicDSP.notes[Int(note.midi) % 12] + String(Int(note.midi) / 12 - 1)
+                return ("\(pitch) · \(format(note.startSeconds))–\(format(note.endSeconds)) s",
+                    "MIDI \(note.midi) · model activation \(format(Double(note.activation)))", nil)
+            }))
+        }
         if let passages = inspection.lyricPassages {
             rows.append(("Lyric semantic changes", passages.enumerated().map { index, passage in
                 let change = index > 0 ? Double(1 - MetalIntelligence.dot(passages[index - 1].embedding, passage.embedding)) : nil
@@ -508,6 +521,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                     computeUnits: "cpuAndNeuralEngine", measuredDevices: nil),
                 .init(model: "ruBERT-tiny", revision: LyricSemanticProfile.revision,
                     compiledBytes: size("LyricEncoder"), computeUnits: "cpuOnly", measuredDevices: nil),
+                .init(model: "Basic Pitch", revision: TranscribedMusic.revision,
+                    compiledBytes: size("BasicPitch"), computeUnits: "cpuOnly", measuredDevices: nil),
                 .init(model: "MTG-Jamendo MERT probes", revision: MusicTagModel.manifest?.revision ?? "Unavailable",
                     compiledBytes: size("MusicTags"), computeUnits: "cpuOnly", measuredDevices: nil)
             ], supported: repertoire, unavailable: unavailable, training: MusicTagModel.manifest, device: IntelligenceDeviceReport(),

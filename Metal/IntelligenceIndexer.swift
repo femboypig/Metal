@@ -41,6 +41,9 @@ final class IntelligenceIndexer {
         permissionLock.unlock()
     }
     private var model: MLModel?
+    private var pitchModel: MLModel?
+    private let pitchURL = Bundle.main.url(forResource: "BasicPitch", withExtension: "mlmodelc")
+    private var pitchUnavailable = false
     private var root: URL?
     private var report: ((String, IntelligenceAnalysis) -> Void)?
 
@@ -55,6 +58,7 @@ final class IntelligenceIndexer {
             self.diagnostics = IntelligenceIndexStats()
             self.diagnostics.total = urls.count
             self.neuralUnavailable = false
+            self.pitchUnavailable = false
             self.jobs = urls.compactMap { url in
                 guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
                       let size = values.fileSize, let modified = values.contentModificationDate else {
@@ -110,6 +114,7 @@ final class IntelligenceIndexer {
             self.replayWindows.removeAll()
             self.priorityIDs.removeAll()
             self.neuralUnavailable = false
+            self.pitchUnavailable = false
             let total = self.diagnostics.total
             let skipped = self.diagnostics.skipped
             self.diagnostics = IntelligenceIndexStats()
@@ -203,6 +208,7 @@ final class IntelligenceIndexer {
                 || MusicTagModel.manifest == nil {
                 result.tagStatus = "Missing compiled model or manifest"
             }
+            if self.pitchURL == nil { result.pitchStatus = "Missing compiled model" }
             result.cacheEntries = self.richCache.count
             result.pauseReason = self.pauseReason
             if let root = self.root, let files = try? FileManager.default.contentsOfDirectory(
@@ -223,6 +229,7 @@ final class IntelligenceIndexer {
     private func releaseModels() {
         model = nil
         models.release()
+        pitchModel = nil
     }
 
     private func remember(_ result: IntelligenceAnalysis, id: String) {
@@ -271,6 +278,16 @@ final class IntelligenceIndexer {
             && result.survey?.loudnessComplete == true && probesCurrent(result)
     }
 
+    private func detailCurrent(_ result: IntelligenceAnalysis) -> Bool {
+        let audioDuration = result.duration ?? 0
+        let mertComplete = neuralUnavailable || (result.detailCursor ?? 0) >= audioDuration
+        let pitch = result.survey?.transcription
+        let pitchComplete = pitchUnavailable || pitchURL == nil || audioDuration <= 0.001
+            || (pitch?.revision == TranscribedMusic.revision
+                && Double(pitch?.checkpoint ?? 0) / MusicNoteDecoder.sampleRate >= audioDuration - 0.0001)
+        return mertComplete && pitchComplete
+    }
+
     private func runOne() {
         guard enabled else { releaseModels(); return }
         let isSurvey = jobs.indices.contains(nextJob)
@@ -289,7 +306,7 @@ final class IntelligenceIndexer {
             schedule(delay: 0.004)
             return
         }
-        if special == nil, !isSurvey, (neuralUnavailable || cached == nil || (cached?.detailCursor ?? 0) >= (cached?.duration ?? 0)) {
+        if special == nil, !isSurvey, cached.map(detailCurrent) ?? true {
             deepJob += 1
             schedule(delay: 0.004)
             return
@@ -305,12 +322,12 @@ final class IntelligenceIndexer {
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
             if replay != nil { replayWindows.removeValue(forKey: job.id) }
             else if priority != nil {
-                if surveyCurrent(result), (result.detailCursor ?? 0) >= (result.duration ?? 0) || neuralUnavailable {
+                if surveyCurrent(result), detailCurrent(result) {
                     priorityIDs.removeAll { $0 == job.id }
                 }
             }
             else if isSurvey, surveyCurrent(result) { nextJob += 1 }
-            else if !isSurvey, (result.detailCursor ?? 0) >= (result.duration ?? 0) { deepJob += 1 }
+            else if !isSurvey, detailCurrent(result) { deepJob += 1 }
             publish(result, id: job.id)
         } catch {
             let message = String(describing: error)
@@ -371,7 +388,7 @@ final class IntelligenceIndexer {
         var starts = replay.map { min(max(0, duration - 3), max(0, $0)) }
         if !surveying && starts.isEmpty {
             // 0.5 s overlap avoids losing context exactly on a window edge.
-            for _ in 0..<4 where cursor < duration && canAnalyze {
+            for _ in 0..<4 where !neuralUnavailable && cursor < duration && canAnalyze {
                 let time = cursor
                 if let segment = try measureSegment(file, at: time, duration: duration, existing: segments) { segments.append(segment) }
                 cursor += 2.5
@@ -398,21 +415,84 @@ final class IntelligenceIndexer {
             survey.descriptors.append(MusicDescriptor(id: IntegratedLoudness.descriptorID,
                 value: lufs, source: IntegratedLoudness.source))
         }
+        if !surveying && starts.isEmpty, !pitchUnavailable, let pitchURL {
+            advancePitch(file, duration: duration, survey: &survey, modelURL: pitchURL)
+        }
+        if let transcription = survey.transcription {
+            survey.descriptors.removeAll { $0.source == "Basic Pitch" }
+            survey.descriptors += transcription.descriptors()
+        }
         for index in survey.sections.indices {
             let section = survey.sections[index]
             let inside = segments.filter { $0.start < section.end && $0.end > section.start }
             survey.sections[index].embedding = aggregate(inside)
             let tags = MusicTagModel.average(inside)
-            if !tags.isEmpty {
-                survey.sections[index] = MusicSection(start: section.start, end: section.end,
-                    boundaryStrength: section.boundaryStrength, repeatedSection: section.repeatedSection,
-                    descriptors: section.descriptors.filter { $0.source == "DSP" } + tags,
-                    embedding: survey.sections[index].embedding, boundarySource: section.boundarySource)
-            }
+            let notes = survey.transcription?.descriptors(from: section.start, through: section.end) ?? []
+            survey.sections[index] = MusicSection(start: section.start, end: section.end,
+                boundaryStrength: section.boundaryStrength, repeatedSection: section.repeatedSection,
+                descriptors: section.descriptors.filter { $0.source == "DSP" } + tags + notes,
+                embedding: survey.sections[index].embedding, boundarySource: section.boundarySource)
         }
         return IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: job.size, modified: job.modified,
             embedding: aggregate(segments) ?? [], segments: segments, survey: survey,
             detailCursor: cursor, duration: duration, probeRevision: revision, tags: MusicTagModel.average(segments))
+    }
+
+    private func advancePitch(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey, modelURL: URL) {
+        var state = survey.transcription.flatMap { $0.revision == TranscribedMusic.revision ? $0 : nil } ?? TranscribedMusic()
+        let sampleCount = Int((duration * MusicNoteDecoder.sampleRate).rounded(.down))
+        for _ in 0..<8 where canAnalyze && state.checkpoint < sampleCount {
+            do {
+                try autoreleasepool {
+                    if pitchModel == nil {
+                        let config = MLModelConfiguration()
+                        config.computeUnits = .cpuOnly
+                        pitchModel = try MLModel(contentsOf: modelURL, configuration: config)
+                    }
+                    guard let pitchModel else { throw CocoaError(.fileNoSuchFile) }
+                    let origin = state.checkpoint - MusicNoteDecoder.context
+                    let decoded = try Self.decode(file, start: Double(max(0, origin)) / MusicNoteDecoder.sampleRate,
+                        sampleRate: MusicNoteDecoder.sampleRate, sampleCount: MusicNoteDecoder.samplesPerWindow - max(0, -origin))
+                    var samples = Array(repeating: Float(0), count: max(0, -origin)) + decoded.samples
+                    samples += Array(repeating: 0, count: MusicNoteDecoder.samplesPerWindow - samples.count)
+                    let start = ProcessInfo.processInfo.systemUptime
+                    let (notes, attacks) = try Self.pitchActivations(samples, using: pitchModel)
+                    let elapsed = ProcessInfo.processInfo.systemUptime - start
+                    var times = diagnostics.pitchInferenceSeconds ?? []
+                    times.append(elapsed)
+                    if times.count > 512 { times.removeFirst(128) }
+                    diagnostics.pitchInferenceSeconds = times
+                    diagnostics.pitchStatus = "Inference completed"
+                    let end = min(sampleCount, state.checkpoint + MusicNoteDecoder.windowAdvance)
+                    state.append(MusicNoteDecoder.decode(activations: notes, onsets: attacks,
+                        start: state.checkpoint, end: end), through: end)
+                }
+            } catch {
+                pitchUnavailable = true
+                diagnostics.pitchStatus = "Inference failed: " + error.localizedDescription
+                break
+            }
+        }
+        survey.transcription = state
+    }
+
+    static func pitchActivations(_ samples: [Float], using model: MLModel) throws -> ([Float], [Float]) {
+        guard samples.count == MusicNoteDecoder.samplesPerWindow else { throw CocoaError(.fileReadCorruptFile) }
+        let tensor = try MLMultiArray(shape: [1, NSNumber(value: samples.count), 1], dataType: .float32)
+        let destination = tensor.dataPointer.bindMemory(to: Float.self, capacity: samples.count)
+        samples.withUnsafeBufferPointer { source in
+            if let pointer = source.baseAddress { destination.update(from: pointer, count: source.count) }
+        }
+        let input = try MLDictionaryFeatureProvider(dictionary: ["input_2": MLFeatureValue(multiArray: tensor)])
+        let outputs = try model.prediction(from: input)
+        func matrix(_ name: String) throws -> [Float] {
+            guard let value = outputs.featureValue(for: name)?.multiArrayValue,
+                  value.shape.map({ $0.intValue }) == [1, MusicNoteDecoder.frameCount, MusicNoteDecoder.pitches] else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return (0..<value.count).map { value[$0].floatValue }
+        }
+        return try (matrix("Identity_1"), matrix("Identity_2"))
     }
 
     private func advanceLoudness(_ file: AVAudioFile, survey: inout MusicSurvey) throws {
@@ -494,13 +574,15 @@ final class IntelligenceIndexer {
         }
     }
 
-    static func decode(_ file: AVAudioFile, start: Double) throws -> AudioWindow {
+    static func decode(_ file: AVAudioFile, start: Double,
+                       sampleRate: Double = IntelligenceAudio.sampleRate,
+                       sampleCount: Int = IntelligenceAudio.sampleCount) throws -> AudioWindow {
         let rate = file.processingFormat.sampleRate
         let channelCount = Int(file.processingFormat.channelCount)
         guard channelCount > 0, channelCount <= 8 else { throw CocoaError(.fileReadCorruptFile) }
         let offset = (start * rate).rounded(.down)
         file.framePosition = offset < Double(file.length) ? AVAudioFramePosition(offset) : file.length
-        let frameCount = min(file.length - file.framePosition, Int64(ceil(rate * 3)))
+        let frameCount = min(file.length - file.framePosition, Int64(ceil(rate * Double(sampleCount) / sampleRate)))
         guard frameCount > 0,
               let source = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(frameCount)),
               let mono = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
@@ -536,14 +618,14 @@ final class IntelligenceIndexer {
                 destination[frame] = sanitized(channels[0][frame])
             }
         }
-        if rate == IntelligenceAudio.sampleRate {
-            let count = min(Int(input.frameLength), IntelligenceAudio.sampleCount)
+        if rate == sampleRate {
+            let count = min(Int(input.frameLength), sampleCount)
             return AudioWindow(samples: Array(UnsafeBufferPointer(start: destination, count: count)),
                 stereoSideEnergy: stereoSideEnergy)
         }
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: IntelligenceAudio.sampleRate, channels: 1),
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
               let converter = AVAudioConverter(from: mono, to: format),
-              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(IntelligenceAudio.sampleCount)) else {
+              let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sampleCount)) else {
             throw CocoaError(.fileReadCorruptFile)
         }
         var read = false

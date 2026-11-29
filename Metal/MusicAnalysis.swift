@@ -34,6 +34,7 @@ struct MusicSurvey: Codable {
     var keyConfidence: Float?
     var loudness: IntegratedLoudness?
     var loudnessComplete: Bool?
+    var transcription: TranscribedMusic?
     var coveredUntil: Double { slices.last?.end ?? 0 }
 }
 
@@ -466,12 +467,14 @@ struct IntelligenceFragmentMatch: Codable {
 struct IntelligenceCoverage: Codable {
     var dsp: Double
     var mert: Double
+    var pitch: Double?
     let segments: Int
     let characteristics: Int
     init(_ result: IntelligenceAnalysis) {
         let duration = max(0.001, result.duration ?? 0)
         dsp = min(1, (result.survey?.coveredUntil ?? 0) / duration)
         mert = result.neuralCoverage ?? 0
+        pitch = result.survey?.transcription.map { min(1, Double($0.checkpoint) / MusicNoteDecoder.sampleRate / duration) }
         segments = result.segments.count
         characteristics = result.descriptorCount
     }
@@ -498,6 +501,8 @@ struct IntelligenceIndexStats: Codable {
     var mertLoaded = false
     var tagsLoaded = false
     var tagError: String?
+    var pitchStatus: String?
+    var pitchInferenceSeconds: [Double]?
     var indexBytes = 0
     var cacheEntries = 0
     var pauseReason: String?

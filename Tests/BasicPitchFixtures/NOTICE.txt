@@ -1,0 +1,7 @@
+Audio from vocadito 10 and 14, cropped to 2 seconds and resampled for parity tests.
+Bittner, Pasalo, Bosch, Meseguer Brocal, Rubinstein. CC BY 4.0.
+https://zenodo.org/records/5578807
+https://creativecommons.org/licenses/by/4.0/
+Source excerpts shipped in the Spotify Basic Pitch repository at
+fa5997af0a8210982619003269994a1be25eddf3. Reference activations are from that
+revision's ONNX model. These test inputs are excluded from the IPA.

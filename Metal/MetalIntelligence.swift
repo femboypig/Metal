@@ -49,6 +49,7 @@ struct IntelligenceAnalysis: Codable {
         compactSurvey?.beatTimes = []
         compactSurvey?.chords = []
         compactSurvey?.loudness = nil
+        compactSurvey?.transcription?.notes = []
         return IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding,
             segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision, lyricEmbedding: lyricEmbedding, tags: tags)
     }
