@@ -42,7 +42,7 @@ def choose(records, split, cap, seed):
     return list(dict.fromkeys(groups))
 
 
-def metrics(scores, labels):
+def metrics(scores, labels, threshold=.5):
     order = np.argsort(-scores)
     hits = labels[order]
     count = int(hits.sum())
@@ -54,7 +54,10 @@ def metrics(scores, labels):
     auc = float((negatives_after * hits).sum() / (count * (len(hits) - count)))
     tp = int(((scores >= .5) & (labels == 1)).sum())
     f1 = 2 * tp / (count + int((scores >= .5).sum()))
-    return {"AP": ap, "AUROC": auc, "F1_at_half": f1, "positives": count, "samples": len(hits)}
+    decisions = scores >= threshold
+    threshold_f1 = 2 * int((decisions & (labels == 1)).sum()) / (count + int(decisions.sum()))
+    return {"AP": ap, "AUROC": auc, "F1_at_half": f1, "F1_at_validation_threshold": threshold_f1,
+            "positives": count, "samples": len(hits)}
 
 
 def main():
@@ -63,6 +66,7 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--train-per-task", type=int, default=180)
+    parser.add_argument("--evaluation-per-task", type=int, default=90)
     parser.add_argument("--vectors-only", action="store_true")
     args = parser.parse_args()
     import coremltools as ct
@@ -71,7 +75,7 @@ def main():
     root = args.root
     records = catalog(root)
     splits = {split: choose(records, split, cap, 700 + i)
-              for i, (split, cap) in enumerate([("train", args.train_per_task), ("val", 90), ("test", 90)])}
+              for i, (split, cap) in enumerate([("train", args.train_per_task), ("val", args.evaluation_per_task), ("test", args.evaluation_per_task)])}
     print({k: len(v) for k, v in splits.items()}, flush=True)
     torch.manual_seed(71)
     torch.set_num_threads(4)
@@ -150,13 +154,17 @@ def main():
             def predict(segments):
                 with torch.no_grad():
                     return np.array([head(torch.from_numpy(a)).sigmoid().mean().item() for a in segments])
-            valid = metrics(predict(val), yval)
+            val_scores = predict(val)
+            threshold = max(np.quantile(val_scores, np.linspace(.4, .96, 29)),
+                            key=lambda t: metrics(val_scores, yval, t)["F1_at_validation_threshold"])
+            valid = metrics(val_scores, yval, threshold)
             if not valid or valid["AP"] < max(.16, 1.25 * float(yval.mean())) or valid["AUROC"] < .60:
                 continue
             labels.append(tag)
             weights.append(head.weight.detach()[0])
             biases.append(head.bias.detach()[0])
-            report.append({"label": tag, "validation": valid, "test": metrics(predict(test), ytest)})
+            report.append({"label": tag, "validation": valid, "test": metrics(predict(test), ytest, threshold),
+                           "validationThreshold": float(threshold)})
     if not labels:
         raise ValueError("No tags passed the validation criteria")
     head = torch.nn.Sequential(torch.nn.Linear(1536, len(labels)), torch.nn.Sigmoid()).eval()

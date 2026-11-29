@@ -9,3 +9,13 @@ https://creativecommons.org/licenses/by-nc/4.0/legalcode
 
 Metal changes: Core ML conversion, a fixed three-second waveform input and mean
 pooling of layers 6 and 12, with INT8 weight compression and FP16 computation.
+
+MusicTags uses original Metal logistic probes trained on MERT-v1-95M
+embeddings of short samples from the MTG-Jamendo dataset (Bogdanov et al.).
+https://github.com/MTG/mtg-jamendo-dataset
+https://huggingface.co/datasets/m-a-p/MTG/tree/259bf7803a3abc66473811d103d8e916940f1042
+MTG-Jamendo dataset annotations: CC BY-NC-SA 4.0.
+https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+Individual recording licenses are assigned by their respective rights holders.
+The app includes no corpus audio. Per-label validation and held-out results
+are packaged in MusicTags.json.

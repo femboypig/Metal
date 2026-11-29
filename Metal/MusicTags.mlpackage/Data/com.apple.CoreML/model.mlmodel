@@ -1,0 +1,166 @@
+™
+
+	embedding*	
+Ä†ÄR
+scores
+*
+†Ä¢ˆ"MNoncommercial. MERT CC BY-NC 4.0 and MTG-Jamendo annotations CC BY-NC-SA 4.0.¢:
++com.github.apple.coremltools.source_dialectTorchScript¢7
+#com.github.apple.coremltools.sourcetorch==2.7.1+cpu¢-
+$com.github.apple.coremltools.version8.3.0≤¿Õ	
+mainƒ	
+ 
+	embedding
+
+
+ÄCoreML6ñ	
+CoreML6ä	scoresv
+const!
+embedding_to_fp16_dtype_0
+*/
+name'
+
+"
+embedding_to_fp16_dtype_0*
+val
+
+
+"
+fp16°
+const+
+var_0_weight_to_fp16
+
+
+
+Ä*)
+name!
+
+"
+op_0_weight_to_fp16*@
+val9
+
+
+
+Ä*"
+@model_path/weights/weight.bin@ë
+const"
+var_0_bias_to_fp16
+
+
+
+*'
+name
+
+"
+op_0_bias_to_fp16*;
+val4
+
+
+
+*$
+@model_path/weights/weight.binÄëä
+cast
+x
+
+	embedding&
+dtype
+
+embedding_to_fp16_dtype_0(
+embedding_to_fp16
+
+
+
+Ä*
+name
+
+
+"
+cast_1º
+linear
+x
+
+embedding_to_fp16
+bias
+
+var_0_bias_to_fp16"
+weight
+
+var_0_weight_to_fp16(
+linear_0_cast_fp16
+
+
+
+*(
+name 
+
+"
+linear_0_cast_fp16s
+sigmoid
+x
+
+linear_0_cast_fp16%
+var_6_cast_fp16
+
+
+
+*$
+name
+
+"
+op_6_cast_fp16Å
+const'
+var_6_cast_fp16_to_fp32_dtype_0
+*4
+name,
+$
+"" 
+op_6_cast_fp16_to_fp32_dtype_0*
+val
+
+
+"
+fp32ä
+cast
+x
+
+var_6_cast_fp16,
+dtype#
+!
+var_6_cast_fp16_to_fp32_dtype_0
+scores
+
+
+*
+name
+
+
+"
+cast_0"Î
+	buildInfo›"
+
+
+ "«
+8
+!
+
+"
+coremltools-version
+
+	"
+8.3.0
+D
+)
+!
+"
+coremltools-component-torch
+
+"
+	2.7.1+cpu
+E
+(
+ 
+"
+coremltools-source-dialect
+
+"
+TorchScript

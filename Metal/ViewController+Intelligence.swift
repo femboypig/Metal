@@ -71,7 +71,7 @@ extension ViewController {
             favoriteChanges: listeningTelemetry.favoriteChanges ?? [])
         let context = IntelligenceRankingContext(candidates: candidates, profile: profile,
             analyses: analyses, vibe: pulseVibe, now: date.timeIntervalSince1970, previous: previousTrackID,
-            recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed)
+            recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history)
         intelligenceRanking = context
         let selected = context.rank(.expanded).map(\.trackID)
         if !profile.fragments.isEmpty {

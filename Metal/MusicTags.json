@@ -1,0 +1,475 @@
+{
+  "revision": "mtg-mert-tags-1",
+  "dataset": "https://huggingface.co/datasets/m-a-p/MTG/resolve/259bf7803a3abc66473811d103d8e916940f1042/",
+  "labels": [
+    "genre---ambient",
+    "genre---classical",
+    "genre---electronic",
+    "genre---folk",
+    "genre---hiphop",
+    "genre---house",
+    "genre---indie",
+    "genre---jazz",
+    "genre---pop",
+    "genre---poprock",
+    "genre---rock",
+    "genre---soundtrack",
+    "mood/theme---dream",
+    "mood/theme---epic",
+    "mood/theme---film",
+    "mood/theme---happy",
+    "mood/theme---relaxing",
+    "instrument---bass",
+    "instrument---drums",
+    "instrument---electricguitar",
+    "instrument---guitar",
+    "instrument---saxophone"
+  ],
+  "metrics": [
+    {
+      "label": "genre---ambient",
+      "validation": {
+        "AP": 0.37015430695858337,
+        "AUROC": 0.6718877968877969,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.3586206896551724,
+        "positives": 44,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.41276289716454206,
+        "AUROC": 0.6934841818562749,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.3221476510067114,
+        "positives": 43,
+        "samples": 265
+      },
+      "validationThreshold": 0.14830537140369415
+    },
+    {
+      "label": "genre---classical",
+      "validation": {
+        "AP": 0.2970656132784868,
+        "AUROC": 0.7866987179487179,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.4,
+        "positives": 26,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.5076287582775719,
+        "AUROC": 0.8615129596142255,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.42696629213483145,
+        "positives": 28,
+        "samples": 265
+      },
+      "validationThreshold": 0.1973641812801361
+    },
+    {
+      "label": "genre---electronic",
+      "validation": {
+        "AP": 0.37087734293679986,
+        "AUROC": 0.6485260770975056,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.44025157232704404,
+        "positives": 63,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.30450426348193327,
+        "AUROC": 0.5910931174089069,
+        "F1_at_half": 0.034482758620689655,
+        "F1_at_validation_threshold": 0.2972972972972973,
+        "positives": 57,
+        "samples": 265
+      },
+      "validationThreshold": 0.24832189083099365
+    },
+    {
+      "label": "genre---folk",
+      "validation": {
+        "AP": 0.1882444392248314,
+        "AUROC": 0.759619541720709,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.4,
+        "positives": 9,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.2828820676268657,
+        "AUROC": 0.7184873949579832,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.34782608695652173,
+        "positives": 27,
+        "samples": 265
+      },
+      "validationThreshold": 0.08124634027481079
+    },
+    {
+      "label": "genre---hiphop",
+      "validation": {
+        "AP": 0.2883168866449398,
+        "AUROC": 0.6637814162060695,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.3611111111111111,
+        "positives": 43,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.20185952725653142,
+        "AUROC": 0.6141078838174274,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.21052631578947367,
+        "positives": 24,
+        "samples": 265
+      },
+      "validationThreshold": 0.032527397200465206
+    },
+    {
+      "label": "genre---house",
+      "validation": {
+        "AP": 0.217485720502017,
+        "AUROC": 0.7716492002206288,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.17647058823529413,
+        "positives": 7,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.16396182449963567,
+        "AUROC": 0.7363813229571985,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.25806451612903225,
+        "positives": 8,
+        "samples": 265
+      },
+      "validationThreshold": 0.0942115038633346
+    },
+    {
+      "label": "genre---indie",
+      "validation": {
+        "AP": 0.21688612425270412,
+        "AUROC": 0.7465986394557823,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.3888888888888889,
+        "positives": 14,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.10923540346243567,
+        "AUROC": 0.6072106261859582,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.13636363636363635,
+        "positives": 17,
+        "samples": 265
+      },
+      "validationThreshold": 0.08242216557264329
+    },
+    {
+      "label": "genre---jazz",
+      "validation": {
+        "AP": 0.2550128175599922,
+        "AUROC": 0.7089910775566232,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.35443037974683544,
+        "positives": 31,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.22245296151064733,
+        "AUROC": 0.6807843137254902,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.12698412698412698,
+        "positives": 10,
+        "samples": 265
+      },
+      "validationThreshold": 0.04736833162605762
+    },
+    {
+      "label": "genre---pop",
+      "validation": {
+        "AP": 0.32681833980151775,
+        "AUROC": 0.6626558265582656,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.38095238095238093,
+        "positives": 41,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.29873535585839545,
+        "AUROC": 0.6363636363636364,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.3120567375886525,
+        "positives": 44,
+        "samples": 265
+      },
+      "validationThreshold": 0.17982419729232788
+    },
+    {
+      "label": "genre---poprock",
+      "validation": {
+        "AP": 0.28211853879395377,
+        "AUROC": 0.6716577540106952,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.2962962962962963,
+        "positives": 11,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.13231162331233381,
+        "AUROC": 0.6310240963855421,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.18181818181818182,
+        "positives": 16,
+        "samples": 265
+      },
+      "validationThreshold": 0.08235382810235023
+    },
+    {
+      "label": "genre---rock",
+      "validation": {
+        "AP": 0.35453024702298724,
+        "AUROC": 0.671243042671614,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.417910447761194,
+        "positives": 35,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.41402404781537683,
+        "AUROC": 0.7418633540372671,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.42105263157894735,
+        "positives": 35,
+        "samples": 265
+      },
+      "validationThreshold": 0.13383621573448182
+    },
+    {
+      "label": "genre---soundtrack",
+      "validation": {
+        "AP": 0.2639703669423982,
+        "AUROC": 0.612098623853211,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.35294117647058826,
+        "positives": 48,
+        "samples": 266
+      },
+      "test": {
+        "AP": 0.37569439348808903,
+        "AUROC": 0.6428571428571429,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.44808743169398907,
+        "positives": 70,
+        "samples": 265
+      },
+      "validationThreshold": 0.19629957079887392
+    },
+    {
+      "label": "mood/theme---dream",
+      "validation": {
+        "AP": 0.18664432255439847,
+        "AUROC": 0.6138691883372734,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.38095238095238093,
+        "positives": 9,
+        "samples": 150
+      },
+      "test": {
+        "AP": 0.19967478555987414,
+        "AUROC": 0.587248322147651,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.25,
+        "positives": 12,
+        "samples": 161
+      },
+      "validationThreshold": 0.07034244656562803
+    },
+    {
+      "label": "mood/theme---epic",
+      "validation": {
+        "AP": 0.19413021618903972,
+        "AUROC": 0.8141858141858141,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.24,
+        "positives": 7,
+        "samples": 150
+      },
+      "test": {
+        "AP": 0.16523934316183242,
+        "AUROC": 0.6748344370860927,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.2857142857142857,
+        "positives": 10,
+        "samples": 161
+      },
+      "validationThreshold": 0.10949516117572783
+    },
+    {
+      "label": "mood/theme---film",
+      "validation": {
+        "AP": 0.2159141947377241,
+        "AUROC": 0.7351724137931035,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.36363636363636365,
+        "positives": 5,
+        "samples": 150
+      },
+      "test": {
+        "AP": 0.21004208519233838,
+        "AUROC": 0.5553814002089864,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.0,
+        "positives": 29,
+        "samples": 161
+      },
+      "validationThreshold": 0.13097870826721186
+    },
+    {
+      "label": "mood/theme---happy",
+      "validation": {
+        "AP": 0.28078101159827645,
+        "AUROC": 0.7748148148148148,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.3333333333333333,
+        "positives": 15,
+        "samples": 150
+      },
+      "test": {
+        "AP": 0.16950582595403402,
+        "AUROC": 0.6959459459459459,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.2222222222222222,
+        "positives": 13,
+        "samples": 161
+      },
+      "validationThreshold": 0.15749821573495865
+    },
+    {
+      "label": "mood/theme---relaxing",
+      "validation": {
+        "AP": 0.186657039407547,
+        "AUROC": 0.6470588235294118,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.2978723404255319,
+        "positives": 14,
+        "samples": 150
+      },
+      "test": {
+        "AP": 0.07402639393894091,
+        "AUROC": 0.6462418300653595,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.10810810810810811,
+        "positives": 8,
+        "samples": 161
+      },
+      "validationThreshold": 0.09139519393444061
+    },
+    {
+      "label": "instrument---bass",
+      "validation": {
+        "AP": 0.5089729749019493,
+        "AUROC": 0.6507540820142091,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.585635359116022,
+        "positives": 71,
+        "samples": 184
+      },
+      "test": {
+        "AP": 0.5488614920761608,
+        "AUROC": 0.6936444885799404,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.5277777777777778,
+        "positives": 53,
+        "samples": 167
+      },
+      "validationThreshold": 0.20368674397468567
+    },
+    {
+      "label": "instrument---drums",
+      "validation": {
+        "AP": 0.5366467447635717,
+        "AUROC": 0.6498815904275209,
+        "F1_at_half": 0.0547945205479452,
+        "F1_at_validation_threshold": 0.5862068965517241,
+        "positives": 71,
+        "samples": 184
+      },
+      "test": {
+        "AP": 0.5019507287895447,
+        "AUROC": 0.6939935064935064,
+        "F1_at_half": 0.07017543859649122,
+        "F1_at_validation_threshold": 0.5652173913043478,
+        "positives": 55,
+        "samples": 167
+      },
+      "validationThreshold": 0.25952813506126404
+    },
+    {
+      "label": "instrument---electricguitar",
+      "validation": {
+        "AP": 0.4884583397927479,
+        "AUROC": 0.6526041666666667,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.5632183908045977,
+        "positives": 64,
+        "samples": 184
+      },
+      "test": {
+        "AP": 0.30455650002905055,
+        "AUROC": 0.5499047619047619,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.39097744360902253,
+        "positives": 42,
+        "samples": 167
+      },
+      "validationThreshold": 0.20280928909778595
+    },
+    {
+      "label": "instrument---guitar",
+      "validation": {
+        "AP": 0.30309276703638804,
+        "AUROC": 0.6076038903625111,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.37583892617449666,
+        "positives": 39,
+        "samples": 184
+      },
+      "test": {
+        "AP": 0.2877850783310037,
+        "AUROC": 0.6323227132579651,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.30656934306569344,
+        "positives": 28,
+        "samples": 167
+      },
+      "validationThreshold": 0.17868192195892335
+    },
+    {
+      "label": "instrument---saxophone",
+      "validation": {
+        "AP": 0.29637396432403956,
+        "AUROC": 0.6822510822510822,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.3902439024390244,
+        "positives": 30,
+        "samples": 184
+      },
+      "test": {
+        "AP": 0.09466374269005848,
+        "AUROC": 0.7283950617283951,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.17391304347826086,
+        "positives": 5,
+        "samples": 167
+      },
+      "validationThreshold": 0.035859295129776
+    }
+  ],
+  "trackCounts": {
+    "train": 538,
+    "val": 267,
+    "test": 267
+  }
+}

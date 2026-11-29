@@ -66,6 +66,8 @@
 		CA1200000000000000000005 /* MERT-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000105; };
 		CA1200000000000000000006 /* MusicAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000106; };
 		CA1200000000000000000007 /* IntelligenceDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000107; };
+		CA1200000000000000000008 /* MusicTags.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000108; };
+		CA1200000000000000000009 /* MusicTags.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000109; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -156,6 +158,8 @@
 		CA1200000000000000000105 /* MERT-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = MERT-NOTICE.txt; sourceTree = "<group>"; };
 		CA1200000000000000000106 /* MusicAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicAnalysis.swift; sourceTree = "<group>"; };
 		CA1200000000000000000107 /* IntelligenceDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntelligenceDiagnostics.swift; sourceTree = "<group>"; };
+		CA1200000000000000000108 /* MusicTags.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = MusicTags.mlpackage; sourceTree = "<group>"; };
+		CA1200000000000000000109 /* MusicTags.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MusicTags.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -223,6 +227,8 @@
 				CA1200000000000000000103 /* ViewController+Intelligence.swift */,
 				CA1200000000000000000106 /* MusicAnalysis.swift */,
 				CA1200000000000000000107 /* IntelligenceDiagnostics.swift */,
+				CA1200000000000000000109 /* MusicTags.json */,
+				CA1200000000000000000108 /* MusicTags.mlpackage */,
 				CA1200000000000000000104 /* MERT95M.mlpackage */,
 				CA1200000000000000000105 /* MERT-NOTICE.txt */,
 				F70000000000000000000011 /* Fonts */,
@@ -360,6 +366,7 @@
 				A1B2C3D4E5F6000000000003 /* MetalStarAppIcon.icon in Resources */,
 				F70000000000000000000001 /* Fonts in Resources */,
 				CA1200000000000000000005 /* MERT-NOTICE.txt in Resources */,
+				CA1200000000000000000009 /* MusicTags.json in Resources */,
 				04C7492F2FEFF60E00B62262 /* LaunchScreen.storyboard in Resources */,
 				04C7492C2FEFF60E00B62262 /* Assets.xcassets in Resources */,
 				04C749272FEFF60C00B62262 /* Main.storyboard in Resources */,
@@ -408,6 +415,7 @@
 				CA1200000000000000000006 /* MusicAnalysis.swift in Sources */,
 				CA1200000000000000000007 /* IntelligenceDiagnostics.swift in Sources */,
 				CA1200000000000000000004 /* MERT95M.mlpackage in Sources */,
+				CA1200000000000000000008 /* MusicTags.mlpackage in Sources */,
 				F40000000000000000000002 /* ViewController+Collections.swift in Sources */,
 				F40000000000000000000001 /* LibraryCollectionEngine.swift in Sources */,
 				F30000000000000000000002 /* ViewController+MixSession.swift in Sources */,

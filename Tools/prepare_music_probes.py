@@ -7,7 +7,7 @@ import sys
 from train_music_tags import BASE, TASKS, catalog, choose
 
 
-def main(root):
+def main(root, train, evaluation):
     (root / "metadata").mkdir(parents=True, exist_ok=True)
     (root / "clips").mkdir(exist_ok=True)
     files = [f"MTG{group}.{split}.jsonl" for group in TASKS for split in ("train", "val", "test")]
@@ -17,7 +17,7 @@ def main(root):
         list(executor.map(metadata, files))
     records = catalog(root)
     paths = list(dict.fromkeys(sum([choose(records, split, size, 700+i)
-        for i, (split, size) in enumerate([("train", 180), ("val", 90), ("test", 90)])], [])))
+        for i, (split, size) in enumerate([("train", train), ("val", evaluation), ("test", evaluation)])], [])))
     def fetch(path):
         target = root / "clips" / Path(path).name
         if target.exists():
@@ -34,4 +34,4 @@ def main(root):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))

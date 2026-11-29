@@ -2,6 +2,13 @@ name: Extract annotated music embeddings
 
 on:
   workflow_dispatch:
+    inputs:
+      train_per_task:
+        type: number
+        default: 180
+      evaluation_per_task:
+        type: number
+        default: 90
 
 permissions:
   contents: read
@@ -16,9 +23,12 @@ jobs:
         with:
           python-version: '3.11'
       - name: Prepare annotated excerpts
+        env:
+          TRAIN_PER_TASK: ${{ inputs.train_per_task }}
+          EVALUATION_PER_TASK: ${{ inputs.evaluation_per_task }}
         run: |
           python -m pip install 'numpy<2'
-          python Tools/prepare_music_probes.py "$RUNNER_TEMP/music-probes"
+          python Tools/prepare_music_probes.py "$RUNNER_TEMP/music-probes" "$TRAIN_PER_TASK" "$EVALUATION_PER_TASK"
       - name: Extract shipped Core ML embeddings
         run: |
           xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/ExtractMusicProbes.swift -o "$RUNNER_TEMP/extract"

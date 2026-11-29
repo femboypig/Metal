@@ -174,8 +174,20 @@ enum MusicDSP {
             }
             guard !values.isEmpty else { return [] }
             let mean = values.reduce(0, +) / Float(values.count)
+            let value: Float
+            switch name {
+            case "peak_dbfs":
+                value = values.max() ?? mean
+            case "rms_dbfs", "crest_db":
+                let seconds = slices.reduce(0.0) { $0 + $1.end - $1.start }
+                let power = slices.reduce(0.0) { $0 + pow(10, Double($1.values[0]) / 10) * ($1.end - $1.start) }
+                let rms = Float(10 * log10(max(1e-12, power / max(0.001, seconds))))
+                value = name == "rms_dbfs" ? rms : (slices.map { $0.values[1] }.max() ?? rms) - rms
+            default:
+                value = mean
+            }
             let source = "DSP"
-            var result = [MusicDescriptor(id: name, value: mean, source: source)]
+            var result = [MusicDescriptor(id: name, value: value, source: source)]
             if variation && (spectralNames.contains(name) || name.hasPrefix("mfcc_")) && values.count > 1 {
                 let sd = sqrt(values.reduce(Float(0)) { $0 + ($1 - mean) * ($1 - mean) } / Float(values.count))
                 result.append(MusicDescriptor(id: name + "_temporal_sd", value: sd, source: source))
@@ -338,6 +350,7 @@ struct MusicTagManifest: Codable {
         let label: String
         let validation: [String: Double]
         let test: [String: Double]?
+        var validationThreshold: Double?
     }
     let revision: String
     let dataset: String
@@ -499,6 +512,14 @@ struct IntelligenceRankComparison: Codable {
     let legacy: [IntelligenceRankItem]
     let mert: [IntelligenceRankItem]
     let expanded: [IntelligenceRankItem]
+    var holdout: [String: IntelligenceHoldout]?
+}
+
+struct IntelligenceHoldout: Codable {
+    let recallAt10: Double
+    let ndcgAt10: Double
+    let relevantTracks: Int
+    let holdoutInteractions: Int
 }
 
 struct IntelligenceRankingContext {
@@ -513,6 +534,7 @@ struct IntelligenceRankingContext {
     let reserved: Set<String>
     let upcoming: [String]
     let seed: UInt64
+    var events: [ListeningSessionEvent] = []
 
     func rank(_ variant: Variant) -> [IntelligenceRankItem] {
         var evidenceByID: [String: MetalIntelligence.Evidence] = [:]
@@ -533,18 +555,51 @@ struct IntelligenceRankingContext {
         _ = PulseFlowEngine.nextTracks(from: candidates, vibe: vibe, previousTrackID: previous,
             recentTrackIDs: recent, reservedTrackIDs: reserved, previousUpcoming: upcoming, seed: seed,
             personalization: adjustment, embeddings: variant == .legacy ? [:] : analyses.mapValues(\.embedding)) {
-                id, score, mertTransition in
-                var parts = components[id] ?? [:]
-                parts["MERT transition"] = mertTransition
-                parts["Base queue and constraints"] = score - mertTransition - (adjustment[id] ?? 0)
+                id, score, base in
+                let parts = (components[id] ?? [:]).merging(base) { first, second in first + second }
                 selected.append(IntelligenceRankItem(trackID: id, score: score, contributions: parts,
                     completion: evidenceByID[id]?.completion, skip: evidenceByID[id]?.skip))
             }
         return selected
     }
 
+    private func holdout() -> [String: IntelligenceHoldout]? {
+        let ordered = events.sorted { $0.timestamp < $1.timestamp }
+        guard ordered.count >= 24 else { return nil }
+        let cutoff = ordered.count * 4 / 5
+        let prefix = Array(ordered.prefix(cutoff))
+        let suffix = ordered.dropFirst(cutoff)
+        guard let first = suffix.first else { return nil }
+        let date = first.timestamp - 0.001
+        let known = Set(candidates.map(\.id))
+        let relevant = Set(suffix.filter { known.contains($0.filename) && MetalIntelligence.reward($0) >= 0.5 }.map(\.filename))
+        guard !relevant.isEmpty else { return nil }
+        let history = Dictionary(grouping: prefix, by: \.filename)
+        let historicalCandidates = candidates.map { candidate -> DailyMixCandidate in
+            let events = history[candidate.id] ?? []
+            let reward = events.reduce(0) { $0 + MetalIntelligence.reward($1) }
+            let taste = max(0, min(1, 0.55 + 0.35 * reward / Double(events.count + 2)))
+            return DailyMixCandidate(id: candidate.id, artist: candidate.artist, duration: candidate.duration,
+                taste: taste, isUnheard: events.isEmpty, lastPlayedAt: events.last?.timestamp, vibe: candidate.vibe,
+                hasAnalyzedVibe: candidate.hasAnalyzedVibe,
+                equivalentPlays: events.reduce(0) { $0 + $1.engagement })
+        }
+        let prior = prefix.last?.filename
+        let learned = MetalIntelligence.fit(events: prefix, analyses: analyses, favorites: [],
+            previous: prior, now: date, hour: first.hour, weekday: first.weekday)
+        let replay = IntelligenceRankingContext(candidates: historicalCandidates, profile: learned, analyses: analyses,
+            vibe: vibe, now: date, previous: prior, recent: prefix.suffix(12).map(\.filename),
+            reserved: Set(prior.map { [$0] } ?? []), upcoming: [], seed: seed)
+        let variants: [(String, Variant)] = [("legacy", .legacy), ("mert", .mert), ("expanded", .expanded)]
+        return Dictionary(uniqueKeysWithValues: variants.map { name, variant in
+            let metrics = MetalIntelligence.metrics(ranked: replay.rank(variant).map(\.trackID), relevant: relevant, k: 10)
+            return (name, IntelligenceHoldout(recallAt10: metrics.recall, ndcgAt10: metrics.ndcg,
+                relevantTracks: relevant.count, holdoutInteractions: suffix.count))
+        })
+    }
+
     func comparison() -> IntelligenceRankComparison {
         IntelligenceRankComparison(seed: seed, candidates: candidates.count, vibe: vibe.title,
-            legacy: rank(.legacy), mert: rank(.mert), expanded: rank(.expanded))
+            legacy: rank(.legacy), mert: rank(.mert), expanded: rank(.expanded), holdout: holdout())
     }
 }

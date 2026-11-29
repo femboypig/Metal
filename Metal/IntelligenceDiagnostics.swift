@@ -146,7 +146,10 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     private var query = ""
     private var rows: [(String, [(String, String?, (() -> Void)?)])] = []
     private let unavailable = [
-        "Valence/arousal (continuous), nostalgia and mood intensity",
+        "Valence/arousal (continuous) and mood intensity/dynamics",
+        "Melancholy, nostalgia, sadness, euphoria, anxiety, aggression, romance, serenity, tension, darkness and atmosphere as separate labels",
+        "Rap, trap, techno, phonk, alternative, metal, punk, R&B, soul and experimental as separate tags",
+        "Dedicated acoustic guitar, bass guitar, synthesizer, piano, strings, brass, electronic drums and vocal-presence heads",
         "Style labels absent from the validated MTG-Jamendo manifest",
         "Lead/backing-vocal separation, singing technique and vocal processing",
         "Slowed/sped-up, reverb time, compression ratio, live/studio verification",
@@ -355,6 +358,11 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         }
         if !stats.errors.isEmpty { rows.append(("Recent errors", stats.errors.suffix(20).map { (titleFor($0.trackID), $0.error, nil) })) }
         if let comparison {
+            if let holdout = comparison.holdout {
+                rows.append(("Historical holdout (observational)", holdout.sorted { $0.key < $1.key }.map {
+                    ($0.key, "Recall@10 \((format($0.value.recallAt10))) · NDCG@10 \((format($0.value.ndcgAt10))) · \($0.value.relevantTracks) relevant tracks", nil)
+                }))
+            }
             for (heading, results) in [("Legacy", comparison.legacy), ("MERT", comparison.mert), ("MERT + DSP and tags", comparison.expanded)] {
                 rows.append((heading, results.map { item in
                     let parts = item.contributions.sorted { abs($0.value) > abs($1.value) }
@@ -399,6 +407,20 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     }
 
     @objc private func export() {
+        if comparison == nil, let context = owner?.intelligenceRanking, !comparing {
+            comparing = true
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let result = context.comparison()
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.comparison = result
+                    self.comparing = false
+                    self.rebuild()
+                    self.export()
+                }
+            }
+            return
+        }
         let built = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unavailable"
         let report = IntelligenceDiagnosticReport(build: built, collected: Date(),
             models: [

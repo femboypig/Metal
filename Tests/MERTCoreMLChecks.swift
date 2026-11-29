@@ -42,8 +42,41 @@ enum MERTCoreMLChecks {
         print("44.1 kHz stereo PCM decoded to a 72,000-sample mono window")
     }
 
+    struct TagFixture: Decodable {
+        let embedding: [Float]
+        let scores: [Float]
+    }
+
+    static func verifyTags(package: String, fixturePath: String, manifestPath: String) throws {
+        let fixture = try JSONDecoder().decode(TagFixture.self,
+            from: Data(contentsOf: URL(fileURLWithPath: fixturePath)))
+        let manifest = try JSONDecoder().decode(MusicTagManifest.self,
+            from: Data(contentsOf: URL(fileURLWithPath: manifestPath)))
+        expect(fixture.embedding.count == 1536)
+        expect(MusicDSP.descriptorIDs.count + manifest.labels.count > 100)
+        expect(Set(manifest.labels).count == manifest.labels.count)
+        expect(manifest.metrics.count == manifest.labels.count)
+        expect(manifest.trackCounts["test", default: 0] >= 100)
+        let compiled = try MLModel.compileModel(at: URL(fileURLWithPath: package))
+        defer { try? FileManager.default.removeItem(at: compiled) }
+        let config = MLModelConfiguration()
+        config.computeUnits = .cpuOnly
+        let model = try MLModel(contentsOf: compiled, configuration: config)
+        let clock = ProcessInfo.processInfo.systemUptime
+        let actual = try MusicTagModel.scores(model, vector: fixture.embedding)
+        let ms = (ProcessInfo.processInfo.systemUptime - clock) * 1000
+        expect(actual.count == fixture.scores.count && actual.count == manifest.labels.count)
+        let error = zip(actual, fixture.scores).map { abs($0.0 - $0.1) }.max() ?? 1
+        expect(error < 0.003, "Tag probes no longer match PyTorch")
+        print("MTG-Jamendo probe parity: \(actual.count) tags, max error \(error), first CPU prediction \(ms) ms")
+    }
+
     static func main() throws {
         try verifyResampling()
+        if CommandLine.arguments.count == 6 {
+            try verifyTags(package: CommandLine.arguments[3], fixturePath: CommandLine.arguments[4],
+                manifestPath: CommandLine.arguments[5])
+        }
         let package = URL(fileURLWithPath: CommandLine.arguments[1])
         let fixtures = try JSONDecoder().decode([Fixture].self,
             from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
