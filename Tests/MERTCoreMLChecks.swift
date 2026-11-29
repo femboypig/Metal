@@ -2,6 +2,15 @@ import Foundation
 import CoreML
 import AVFoundation
 
+private func expect(_ condition: @autoclosure () -> Bool, _ message: String = "",
+    file: StaticString = #file, line: UInt = #line) {
+    guard condition() else {
+        let diagnostic = "\(file):\(line): Check failed. \(message)\n"
+        FileHandle.standardError.write(Data(diagnostic.utf8))
+        exit(1)
+    }
+}
+
 @main
 enum MERTCoreMLChecks {
     struct Fixture: Decodable {
@@ -26,10 +35,10 @@ enum MERTCoreMLChecks {
         }
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         let window = try IntelligenceIndexer.decode(file, start: 0.5)
-        precondition(window.samples.count == IntelligenceAudio.sampleCount)
-        precondition(window.stereoSideEnergy == 0)
+        expect(window.samples.count == IntelligenceAudio.sampleCount)
+        expect(window.stereoSideEnergy == 0)
         let spectrum = IntelligenceSpectrum.measure(window.samples)!
-        precondition(abs(spectrum.centroidHz - 750) < 10)
+        expect(abs(spectrum.centroidHz - 750) < 10)
         print("44.1 kHz stereo PCM decoded to a 72,000-sample mono window")
     }
 
@@ -62,16 +71,16 @@ enum MERTCoreMLChecks {
             let start = ProcessInfo.processInfo.systemUptime
             let output = try model.prediction(from: features).featureValue(for: "embedding")!.multiArrayValue!
             let repeated = try model.prediction(from: features).featureValue(for: "embedding")!.multiArrayValue!
-            precondition(output.count == 1536)
+            expect(output.count == 1536)
             let vector = (0..<output.count).map { output[$0].floatValue }
             let repeatVector = (0..<repeated.count).map { repeated[$0].floatValue }
-            precondition(zip(vector, repeatVector).allSatisfy { abs($0.0 - $0.1) < 0.0001 })
+            expect(zip(vector, repeatVector).allSatisfy { abs($0.0 - $0.1) < 0.0001 })
             for range in [0..<768, 768..<1536] {
                 let expected = MetalIntelligence.unit(Array(fixture.embedding[range]))
                 let actual = MetalIntelligence.unit(Array(vector[range]))
                 let cosine = MetalIntelligence.dot(expected, actual)
                 print("Fixture \(fixture.index), \(range): cosine \(cosine)")
-                precondition(cosine >= 0.98, "Compression must preserve the upstream embedding")
+                expect(cosine >= 0.98, "Compression must preserve the upstream embedding")
                 referenceVectors.append(expected)
                 actualVectors.append(actual)
             }
@@ -81,7 +90,7 @@ enum MERTCoreMLChecks {
             for j in actualVectors.indices where i % 2 == j % 2 {
                 let error = abs(MetalIntelligence.dot(actualVectors[i], actualVectors[j])
                     - MetalIntelligence.dot(referenceVectors[i], referenceVectors[j]))
-                precondition(error < 0.05, "Compression changed pairwise similarity")
+                expect(error < 0.05, "Compression changed pairwise similarity")
             }
         }
     }
