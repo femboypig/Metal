@@ -276,8 +276,8 @@ final class IntelligenceIndexer {
 
     private func surveyCurrent(_ result: IntelligenceAnalysis) -> Bool {
         guard let duration = result.duration else { return false }
-        return (result.survey?.coveredUntil ?? 0) >= duration - 0.02
-            && result.survey?.loudnessComplete == true && probesCurrent(result)
+        let completed = result.survey?.dspComplete ?? ((result.survey?.coveredUntil ?? 0) >= duration - 0.02)
+        return completed && result.survey?.loudnessComplete == true && probesCurrent(result)
     }
 
     private func detailCurrent(_ result: IntelligenceAnalysis) -> Bool {
@@ -370,21 +370,22 @@ final class IntelligenceIndexer {
         if surveying, previous?.probeRevision != revision {
             for i in segments.indices { segments[i].tags = nil }
         }
-        let checkpoint = (survey.slices.last?.start ?? -3) + 3
-        if surveying, checkpoint < duration - 0.01,
-           (survey.slices.last?.end ?? 0) < duration - 0.02 {
+        if surveying, survey.dspComplete != true {
+            var checkpoint = (survey.slices.last?.start ?? -3) + 3
             for time in stride(from: checkpoint, to: duration - 0.005, by: 3).prefix(12) {
                 guard canAnalyze else { break }
                 let window = try autoreleasepool { try Self.decode(file, start: time) }
-                if let slice = MusicDSP.slice(samples: window.samples, start: time, stereo: window.stereoSideEnergy) {
-                    survey.slices.append(slice)
+                guard let slice = MusicDSP.slice(samples: window.samples, start: time, stereo: window.stereoSideEnergy) else {
+                    throw CocoaError(.fileReadCorruptFile)
                 }
+                survey.slices.append(slice)
+                checkpoint = time + 3
             }
-            if let last = survey.slices.last, last.end >= duration - 0.02 {
-                if last.end != duration {
-                    survey.slices[survey.slices.count - 1] = MusicSlice(start: last.start, end: duration,
-                        values: last.values, onset: last.onset)
-                }
+            // A decoder can legitimately emit fewer samples near EOF (for
+            // example converter priming or a partial codec packet). Completion
+            // follows the processed window grid; coverage stays measured.
+            if checkpoint >= duration - 0.005, !survey.slices.isEmpty {
+                survey.dspComplete = true
                 MusicDSP.complete(&survey)
             }
         }
@@ -403,7 +404,7 @@ final class IntelligenceIndexer {
             if segments.isEmpty {
                 starts += Array(IntelligenceAudio.windows(duration: duration).enumerated().filter { $0.offset % 3 == 0 }.map(\.element))
             }
-            if revision != nil && survey.coveredUntil >= duration - 0.02 {
+            if revision != nil && (survey.dspComplete ?? (survey.coveredUntil >= duration - 0.02)) {
                 for index in segments.indices.filter({ segments[$0].tags == nil }).prefix(12) where canAnalyze {
                     segments[index].tags = tag(segments[index].embedding)
                 }
@@ -413,7 +414,7 @@ final class IntelligenceIndexer {
             }
         }
         segments.sort { $0.start < $1.start }
-        if before < duration && cursor >= duration && survey.coveredUntil >= duration - 0.02 {
+        if before < duration && cursor >= duration && (survey.dspComplete ?? (survey.coveredUntil >= duration - 0.02)) {
             MusicDSP.complete(&survey, neural: segments)
         }
         if survey.loudnessComplete == true, let lufs = survey.loudness?.integrated(),

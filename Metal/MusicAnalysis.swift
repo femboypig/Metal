@@ -34,6 +34,7 @@ struct MusicSurvey: Codable {
     var keyConfidence: Float?
     var loudness: IntegratedLoudness?
     var loudnessComplete: Bool?
+    var dspComplete: Bool?
     var transcription: TranscribedMusic?
     var coveredUntil: Double { slices.last?.end ?? 0 }
 }
@@ -470,9 +471,11 @@ struct IntelligenceCoverage: Codable {
     var pitch: Double?
     let segments: Int
     let characteristics: Int
+    var completedSurvey: Bool?
     init(_ result: IntelligenceAnalysis) {
         let duration = max(0.001, result.duration ?? 0)
         dsp = min(1, (result.survey?.coveredUntil ?? 0) / duration)
+        completedSurvey = result.survey?.dspComplete ?? (dsp >= 0.999)
         mert = result.neuralCoverage ?? 0
         pitch = result.survey?.transcription.map { min(1, Double($0.checkpoint) / MusicNoteDecoder.sampleRate / duration) }
         segments = result.segments.count
@@ -507,9 +510,9 @@ struct IntelligenceIndexStats: Codable {
     var cacheEntries = 0
     var pauseReason: String?
 
-    var completedDSP: Int { coverage.values.filter { $0.dsp >= 0.999 }.count }
+    var completedDSP: Int { coverage.values.filter { $0.completedSurvey ?? ($0.dsp >= 0.999) }.count }
     var averageAnalysisSeconds: Double? {
-        let completed = analysisSeconds.filter { (coverage[$0.key]?.dsp ?? 0) >= 0.999 }
+        let completed = analysisSeconds.filter { coverage[$0.key]?.completedSurvey == true }
         return completed.isEmpty ? nil : completed.values.reduce(0, +) / Double(completed.count)
     }
 
