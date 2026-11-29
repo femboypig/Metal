@@ -62,7 +62,7 @@ def prepare(root):
         candidates = []
         for item in z.infolist():
             filename = Path(item.filename).name
-            stem = filename.split(".")[0]
+            stem = filename.split(maxsplit=1)[0].split(".")[0] if filename else ""
             if stem in keys and stem.isdecimal() and filename.endswith(".mp3") and not item.filename.startswith("__MACOSX/"):
                 candidates.append((stem, item))
     candidates.sort(key=lambda x: x[0])
