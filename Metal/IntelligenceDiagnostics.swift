@@ -164,7 +164,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             return absent.isEmpty ? nil : group + ": " + absent.joined(separator: ", ")
         }
         return missing + [
-        "Intensity, emotional dynamics and independent validation of valence/arousal on a larger corpus",
+        "Emotion labels without qualified models, within-track valence dynamics and lyric–audio emotion alignment",
         "Lead/backing-vocal separation, singing technique and vocal processing",
         "Slowed/sped-up, reverb time, compression ratio, live/studio verification",
         "Multichannel loudness, true peak, lead-melody separation, groove and syncopation",
@@ -366,7 +366,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             ("Index & device", [
                 ("DSP survey", "\(stats.completedDSP)/\(stats.total) · \(progress)%", nil),
                 ("Library / eligible / skipped", "\(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
-                ("MERT fallback", stats.mertUsesCPUFallback ? "CPU-only model load" : "None recorded", nil),
+                ("MERT fallback", stats.mertFallbackReason.map { "CPU-only retry · " + $0 } ?? "None recorded", nil),
                 ("Index activity", stats.pauseReason ?? (fetching ? "Reading snapshot" : "Available"), nil),
                 ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records in cache", nil),
                 ("Average compute per track", format(avg) + " s", nil),

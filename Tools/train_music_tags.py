@@ -117,10 +117,12 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--train-per-task", type=int, default=180)
     parser.add_argument("--evaluation-per-task", type=int, default=90)
+    parser.add_argument("--test-per-task", type=int)
     parser.add_argument("--vectors-only", action="store_true")
     parser.add_argument("--emotion-head", type=Path)
     parser.add_argument("--compare-mlp", action="store_true")
     parser.add_argument("--baseline", type=Path, help="directory containing the previous joint linear probe and manifest")
+    parser.add_argument("--preserve-baseline", action="store_true")
     parser.add_argument("--manifest-revision", default="mtg-merp-mert-probes-3")
     args = parser.parse_args()
     import coremltools as ct
@@ -131,7 +133,7 @@ def main():
     records = catalog(root)
     artists = verify_artist_splits(root, records)
     splits = {split: choose(records, split, cap, 700 + i)
-              for i, (split, cap) in enumerate([("train", args.train_per_task), ("val", args.evaluation_per_task), ("test", args.evaluation_per_task)])}
+              for i, (split, cap) in enumerate([("train", args.train_per_task), ("val", args.evaluation_per_task), ("test", args.test_per_task or args.evaluation_per_task)])}
     print({k: len(v) for k, v in splits.items()}, flush=True)
     torch.manual_seed(71)
     torch.set_num_threads(4)
@@ -182,6 +184,12 @@ def main():
 
     probes, labels, report = [], [], []
     baseline = read_linear_baseline(args.baseline) if args.baseline else {}
+    if args.preserve_baseline and not baseline:
+        raise ValueError("--preserve-baseline requires --baseline")
+    prior_report = {}
+    if args.preserve_baseline:
+        previous_manifest = json.loads((args.baseline / "MusicTags.json").read_text())
+        prior_report = {row["label"]: row for row in previous_manifest["metrics"]}
     validation_artists = sorted({artists[path] for path in splits["val"]})
     shuffled_artists = np.random.default_rng(621).permutation(validation_artists)
     calibration_artists = set(shuffled_artists[::3])
@@ -225,6 +233,20 @@ def main():
         select = ~calibrate
         for tag in sorted(set().union(*train[2])):
             y, yval, ytest = [np.array([tag in tags for tags in data[2]], dtype=int) for data in (train, val, test)]
+            if args.preserve_baseline and tag in baseline:
+                w, b, threshold = baseline[tag]
+                model = torch.nn.Linear(1536, 1).eval()
+                with torch.no_grad():
+                    model.weight[0].copy_(torch.from_numpy(w))
+                    model.bias.fill_(float(b))
+                inherited = dict(prior_report[tag])
+                inherited["test"] = metrics(predict(model, test), ytest, threshold)
+                inherited["architecture"] = "existing linear"
+                inherited["originalRevision"] = previous_manifest["revision"]
+                probes.append(model)
+                labels.append(tag)
+                report.append(inherited)
+                continue
             if y.sum() < 12 or yval[select].sum() < 4 or yval[calibrate].sum() < 3:
                 continue
             if any(np.unique(yval[mask]).size < 2 for mask in (calibrate, select)):
@@ -261,6 +283,16 @@ def main():
             cal_scores = predict(model, val)[calibrate]
             threshold = max(np.quantile(cal_scores, np.linspace(.05, .99, 60)),
                             key=lambda t: metrics(cal_scores, yval[calibrate], t)["F1_at_validation_threshold"])
+            calibration = metrics(cal_scores, yval[calibrate], threshold)
+            heldout = metrics(predict(model, test), ytest, threshold)
+            if args.preserve_baseline:
+                prevalence = float(yval[calibrate].mean())
+                if (selection["AUROC"] < .62 or calibration["F1_at_validation_threshold"] < .25
+                    or calibration["AP"] < max(.12, min(1.25 * prevalence, prevalence + .07))):
+                    continue
+                if heldout is None or ytest.sum() < 8 or heldout["AUROC"] < .65 or (
+                    heldout["AP"] < float(ytest.mean()) + .025 or heldout["F1_at_validation_threshold"] < .20):
+                    continue
             prior = None
             if tag in baseline:
                 w, b, prior_threshold = baseline[tag]
@@ -272,8 +304,8 @@ def main():
             report.append({"label": tag, "validation": selection, "architecture": "mlp-12" if width else "linear",
                            "architecturesCompared": {("mlp-12" if w else "linear"): result
                                                       for _, w, result in choices},
-                           "calibration": metrics(cal_scores, yval[calibrate], threshold),
-                           "test": metrics(predict(model, test), ytest, threshold), "previousProbeOnSameTest": prior,
+                           "calibration": calibration,
+                           "test": heldout, "previousProbeOnSameTest": prior,
                            "validationThreshold": float(threshold)})
     if not labels:
         raise ValueError("No tags passed the selection criteria")
@@ -350,7 +382,11 @@ def main():
         if emotion:
             fixture["emotion"] = export(sample)[1].flatten().tolist()
     manifest = dict(revision=args.manifest_revision, dataset=BASE, labels=labels, metrics=report,
-                    artistMapping=ARTISTS_URL, splitPolicy="Recording and artist disjoint; stratified excerpt sampling",
+                    artistMapping=ARTISTS_URL,
+                    splitPolicy=("Recording and artist disjoint; stratified excerpt sampling. "
+                                 "New labels require a held-out release gate, so selection-adjusted results "
+                                 "still need an external corpus." if args.preserve_baseline else
+                                 "Recording and artist disjoint; stratified excerpt sampling"),
                     artistCounts={k: len({artists[p] for p in v if p in features}) for k, v in splits.items()},
                     emotion=emotion, trackCounts={k: sum(p in features for p in v) for k, v in splits.items()})
     (args.output / "MusicTags.json").write_text(json.dumps(manifest, indent=2) + "\n")

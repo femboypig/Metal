@@ -55,7 +55,10 @@ final class IntelligenceIndexer {
             self.deepJob = 0
             self.richCache.removeAll()
             self.richOrder.removeAll()
+            let fallback = self.diagnostics.mertFallbackReason
             self.diagnostics = IntelligenceIndexStats()
+            self.diagnostics.mertFallbackReason = fallback
+            self.diagnostics.mertUsesCPUFallback = fallback != nil
             self.diagnostics.total = urls.count
             self.neuralUnavailable = false
             self.pitchUnavailable = false
@@ -651,33 +654,43 @@ final class IntelligenceIndexer {
 
     private func encode(_ waveform: [Float]) throws -> [Float] {
         guard #available(iOS 16, *) else { throw CocoaError(.fileReadUnknown) }
-        if model == nil {
-            guard let url = Bundle.main.url(forResource: "MERT95M", withExtension: "mlmodelc") else {
-                throw CocoaError(.fileNoSuchFile)
-            }
+        guard let url = Bundle.main.url(forResource: "MERT95M", withExtension: "mlmodelc") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        func load(_ devices: MLComputeUnits) throws -> MLModel {
             let config = MLModelConfiguration()
-            config.computeUnits = .cpuAndNeuralEngine
-            do {
-                model = try MLModel(contentsOf: url, configuration: config)
-            } catch {
-                config.computeUnits = .cpuOnly
-                model = try MLModel(contentsOf: url, configuration: config)
-                diagnostics.mertUsesCPUFallback = true
-            }
+            config.computeUnits = devices
+            return try MLModel(contentsOf: url, configuration: config)
         }
         let tensor = try MLMultiArray(shape: [1, NSNumber(value: waveform.count)], dataType: .float32)
-        let target = tensor.dataPointer.bindMemory(to: Float.self, capacity: waveform.count)
+        let destination = tensor.dataPointer.bindMemory(to: Float.self, capacity: waveform.count)
         waveform.withUnsafeBufferPointer { input in
-            if let start = input.baseAddress { target.update(from: start, count: input.count) }
+            if let start = input.baseAddress { destination.update(from: start, count: input.count) }
         }
         let features = try MLDictionaryFeatureProvider(dictionary: ["waveform": MLFeatureValue(multiArray: tensor)])
-        guard let output = try model?.prediction(from: features).featureValue(for: "embedding")?.multiArrayValue,
-              output.count == 1536 else { throw CocoaError(.fileReadCorruptFile) }
-        let values = (0..<output.count).map { output[$0].floatValue }
-        let lower = MetalIntelligence.unit(Array(values.prefix(768)))
-        let upper = MetalIntelligence.unit(Array(values.suffix(768)))
-        guard lower.count == 768, upper.count == 768 else { throw CocoaError(.fileReadCorruptFile) }
-        return MetalIntelligence.unit(lower + upper)
+        func predict(_ model: MLModel) throws -> [Float] {
+            guard let output = try model.prediction(from: features).featureValue(for: "embedding")?.multiArrayValue,
+                  output.count == 1536 else { throw CocoaError(.fileReadCorruptFile) }
+            let values = (0..<output.count).map { output[$0].floatValue }
+            let lower = MetalIntelligence.unit(Array(values.prefix(768)))
+            let upper = MetalIntelligence.unit(Array(values.suffix(768)))
+            guard lower.count == 768, upper.count == 768 else { throw CocoaError(.fileReadCorruptFile) }
+            return MetalIntelligence.unit(lower + upper)
+        }
+        let tryCPU = diagnostics.mertUsesCPUFallback
+        do {
+            let current = try model ?? load(tryCPU ? .cpuOnly : .cpuAndNeuralEngine)
+            model = current
+            return try predict(current)
+        } catch {
+            guard !tryCPU else { throw error }
+            model = nil
+            diagnostics.mertUsesCPUFallback = true
+            diagnostics.mertFallbackReason = String(describing: error)
+            let cpu = try load(.cpuOnly)
+            model = cpu
+            return try predict(cpu)
+        }
     }
 }
 
@@ -693,6 +706,7 @@ final class MusicTagModel {
         uniqueKeysWithValues: (manifest?.metrics ?? []).compactMap { entry in
             entry.validation["AUROC"].map { (entry.label, Float(max(0, 2 * $0 - 1))) }
         })
+    private static let emotionSource = manifest?.emotion?.dataset.contains("/DEAM/") == true ? "DEAM / MERT" : "MERP / MERT"
     private static let emotionReliability: [String: Float] = Dictionary(uniqueKeysWithValues:
         (manifest?.emotion?.metrics ?? []).map { ($0.label, Float(max(0, $0.concordance) * 0.75)) })
     private var model: MLModel?
@@ -722,8 +736,9 @@ final class MusicTagModel {
         }
         if let emotion = manifest.emotion {
             let values = Self.values(prediction, key: "emotion")
+            guard values.count == emotion.metrics.count else { throw CocoaError(.fileReadCorruptFile) }
             for (metric, score) in zip(emotion.metrics, values) where score.isFinite {
-                result.append(MusicDescriptor(id: metric.label, value: score, source: "MERP / MERT",
+                result.append(MusicDescriptor(id: metric.label, value: score, source: Self.emotionSource,
                     confidence: Self.emotionReliability[metric.label]))
             }
         }
@@ -754,10 +769,11 @@ final class MusicTagModel {
                 sums[tag.id] = (previous.sum + tag.value, previous.count + 1)
             }
         }
-        return sums.sorted { $0.key < $1.key }.map {
+        let means = sums.sorted { $0.key < $1.key }.map {
             MusicDescriptor(id: $0.key, value: $0.value.sum / Float($0.value.count),
-                source: Self.emotionReliability[$0.key] == nil ? "MTG-Jamendo / MERT" : "MERP / MERT",
+                source: Self.emotionReliability[$0.key] == nil ? "MTG-Jamendo / MERT" : Self.emotionSource,
                 confidence: Self.validationReliability[$0.key] ?? Self.emotionReliability[$0.key])
         }
+        return means + MusicMoodDynamics.summarize(segments, labels: manifest?.temporalEmotionLabels ?? [])
     }
 }

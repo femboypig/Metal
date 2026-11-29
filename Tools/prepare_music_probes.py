@@ -1,6 +1,7 @@
 """Download short excerpts and prepare paths for the macOS Core ML extractor."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from itertools import zip_longest
 import subprocess
 import sys
 
@@ -17,8 +18,9 @@ def main(root, train, evaluation):
         list(executor.map(metadata, files))
     records = catalog(root)
     verify_artist_splits(root, records)
-    paths = list(dict.fromkeys(sum([choose(records, split, size, 700+i)
-        for i, (split, size) in enumerate([("train", train), ("val", evaluation), ("test", evaluation)])], [])))
+    by_split = [choose(records, split, size, 700+i)
+                for i, (split, size) in enumerate([("train", train), ("val", evaluation), ("test", evaluation)])]
+    paths = list(dict.fromkeys(path for batch in zip_longest(*by_split) for path in batch if path))
     def fetch(path):
         target = root / "clips" / Path(path).name
         if target.exists():
@@ -30,8 +32,12 @@ def main(root, train, evaluation):
         clips = [value for value in executor.map(fetch, paths) if value is not None]
     (root / "paths.txt").write_text("".join(f"{item}\n" for item in clips))
     print(f"Obtained {len(clips)}/{len(paths)} annotated excerpts", flush=True)
-    if len(clips) < len(paths) * .75:
-        raise RuntimeError("Too few licensed samples downloaded")
+    available = {p.name for p in clips}
+    for split, chosen in zip(("train", "val", "test"), by_split):
+        retrieved = sum(Path(path).name in available for path in chosen)
+        print(f"{split}: {retrieved}/{len(chosen)} excerpts")
+        if retrieved < len(chosen) * .75:
+            raise RuntimeError(f"Too few licensed samples downloaded for {split}")
 
 
 if __name__ == "__main__":

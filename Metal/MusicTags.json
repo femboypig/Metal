@@ -1,5 +1,5 @@
 {
-  "revision": "mtg-merp-mert-probes-2",
+  "revision": "mtg-deam-mert-probes-3",
   "dataset": "https://huggingface.co/datasets/m-a-p/MTG/resolve/259bf7803a3abc66473811d103d8e916940f1042/",
   "labels": [
     "genre---ambient",
@@ -9,6 +9,7 @@
     "genre---folk",
     "genre---hiphop",
     "genre---jazz",
+    "genre---orchestral",
     "genre---pop",
     "genre---rock",
     "genre---singersongwriter",
@@ -18,16 +19,19 @@
     "mood/theme---action",
     "mood/theme---christmas",
     "mood/theme---epic",
+    "mood/theme---happy",
     "mood/theme---relaxing",
     "mood/theme---soft",
     "instrument---acousticguitar",
     "instrument---bass",
     "instrument---computer",
+    "instrument---drums",
     "instrument---electricguitar",
     "instrument---guitar",
     "instrument---keyboard",
     "instrument---piano",
     "instrument---rhodes",
+    "instrument---synthesizer",
     "instrument---viola"
   ],
   "metrics": [
@@ -43,13 +47,16 @@
       },
       "test": {
         "AP": 0.215127887763251,
-        "AUROC": 0.6837792111663318,
+        "AUROC": 0.6837792111663319,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.26765799256505574,
         "positives": 49,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.09764673856037465
       },
-      "validationThreshold": 0.1413148045539856
+      "validationThreshold": 0.1413148045539856,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---chillout",
@@ -62,14 +69,17 @@
         "samples": 443
       },
       "test": {
-        "AP": 0.20131218013610272,
-        "AUROC": 0.7356608478802993,
+        "AP": 0.2013121801361027,
+        "AUROC": 0.7356608478802992,
         "F1_at_half": 0.0,
-        "F1_at_validation_threshold": 0.2696629213483146,
+        "F1_at_validation_threshold": 0.2727272727272727,
         "positives": 34,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.07032289598657089
       },
-      "validationThreshold": 0.09394075542688367
+      "validationThreshold": 0.09394075542688367,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---classical",
@@ -82,14 +92,17 @@
         "samples": 443
       },
       "test": {
-        "AP": 0.3399881911220463,
+        "AP": 0.33998819112204637,
         "AUROC": 0.8434111992846764,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.26666666666666666,
         "positives": 46,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.08546797357910015
       },
-      "validationThreshold": 0.21474716186523435
+      "validationThreshold": 0.21474716186523435,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---electronic",
@@ -103,13 +116,16 @@
       },
       "test": {
         "AP": 0.3543487077231703,
-        "AUROC": 0.6720433436532508,
+        "AUROC": 0.6720433436532507,
         "F1_at_half": 0.04081632653061224,
         "F1_at_validation_threshold": 0.4163568773234201,
         "positives": 95,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.16167958910586958
       },
-      "validationThreshold": 0.2568517589569092
+      "validationThreshold": 0.2568517589569092,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---folk",
@@ -122,14 +138,17 @@
         "samples": 443
       },
       "test": {
-        "AP": 0.38488523674636377,
-        "AUROC": 0.7713571428571429,
+        "AP": 0.38487852705875886,
+        "AUROC": 0.7713214285714287,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.4,
         "positives": 35,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.0716558347802401
       },
-      "validationThreshold": 0.07926426678895948
+      "validationThreshold": 0.07926426678895948,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---hiphop",
@@ -142,14 +161,17 @@
         "samples": 443
       },
       "test": {
-        "AP": 0.210822334123759,
-        "AUROC": 0.625506329113924,
+        "AP": 0.21081023177244507,
+        "AUROC": 0.6254430379746836,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.20425531914893616,
         "positives": 40,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.08567368210390626
       },
-      "validationThreshold": 0.04276347294449806
+      "validationThreshold": 0.04276347294449806,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---jazz",
@@ -162,14 +184,70 @@
         "samples": 443
       },
       "test": {
-        "AP": 0.09849564901764264,
-        "AUROC": 0.6199040767386091,
+        "AP": 0.09849564901764263,
+        "AUROC": 0.619904076738609,
         "F1_at_half": 0.0,
-        "F1_at_validation_threshold": 0.0851063829787234,
+        "F1_at_validation_threshold": 0.08633093525179857,
         "positives": 18,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.03942861559030514
       },
-      "validationThreshold": 0.04712593480944633
+      "validationThreshold": 0.04712593480944633,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
+    },
+    {
+      "label": "genre---orchestral",
+      "validation": {
+        "AP": 0.2479993693608002,
+        "AUROC": 0.8037422037422037,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.0,
+        "positives": 30,
+        "samples": 511,
+        "Brier": 0.05022639333887994
+      },
+      "architecture": "mlp-12",
+      "architecturesCompared": {
+        "linear": {
+          "AP": 0.16745332620775835,
+          "AUROC": 0.7353430353430355,
+          "F1_at_half": 0.0,
+          "F1_at_validation_threshold": 0.0,
+          "positives": 30,
+          "samples": 511,
+          "Brier": 0.05390112036925564
+        },
+        "mlp-12": {
+          "AP": 0.2479993693608002,
+          "AUROC": 0.8037422037422037,
+          "F1_at_half": 0.0,
+          "F1_at_validation_threshold": 0.0,
+          "positives": 30,
+          "samples": 511,
+          "Brier": 0.05022639333887994
+        }
+      },
+      "calibration": {
+        "AP": 0.30774667765945624,
+        "AUROC": 0.8008701472556894,
+        "F1_at_half": 0.07142857142857142,
+        "F1_at_validation_threshold": 0.3617021276595745,
+        "positives": 27,
+        "samples": 359,
+        "Brier": 0.0611888898374488
+      },
+      "test": {
+        "AP": 0.4001489575182624,
+        "AUROC": 0.8438176638176638,
+        "F1_at_half": 0.0851063829787234,
+        "F1_at_validation_threshold": 0.43410852713178294,
+        "positives": 45,
+        "samples": 435,
+        "Brier": 0.07889746465971534
+      },
+      "previousProbeOnSameTest": null,
+      "validationThreshold": 0.12982498457371183
     },
     {
       "label": "genre---pop",
@@ -182,14 +260,17 @@
         "samples": 443
       },
       "test": {
-        "AP": 0.3079924538502884,
-        "AUROC": 0.6764705882352942,
+        "AP": 0.3080310686219708,
+        "AUROC": 0.676470588235294,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.37433155080213903,
         "positives": 78,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.14152350492181098
       },
-      "validationThreshold": 0.19048488736152647
+      "validationThreshold": 0.19048488736152647,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---rock",
@@ -202,14 +283,17 @@
         "samples": 443
       },
       "test": {
-        "AP": 0.3994388086313414,
-        "AUROC": 0.7553066037735849,
+        "AP": 0.3994137082297349,
+        "AUROC": 0.7552855458221024,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.4580152671755725,
         "positives": 64,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.11911352523420297
       },
-      "validationThreshold": 0.1578239107131958
+      "validationThreshold": 0.1578239107131958,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---singersongwriter",
@@ -223,13 +307,16 @@
       },
       "test": {
         "AP": 0.021261033667489493,
-        "AUROC": 0.5186046511627908,
+        "AUROC": 0.5186046511627906,
         "F1_at_half": 0.0,
-        "F1_at_validation_threshold": 0.07407407407407407,
+        "F1_at_validation_threshold": 0.07142857142857142,
         "positives": 5,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.011401927211744104
       },
-      "validationThreshold": 0.022148703187704087
+      "validationThreshold": 0.022148703187704087,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---soul",
@@ -242,14 +329,17 @@
         "samples": 443
       },
       "test": {
-        "AP": 0.0171200421027392,
-        "AUROC": 0.6577726218097448,
+        "AP": 0.017096237113213397,
+        "AUROC": 0.6571925754060325,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.0,
         "positives": 4,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.00913306401157571
       },
-      "validationThreshold": 0.01660203196108341
+      "validationThreshold": 0.01660203196108341,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---soundtrack",
@@ -262,14 +352,17 @@
         "samples": 443
       },
       "test": {
-        "AP": 0.39658059991124,
+        "AP": 0.39658059991124006,
         "AUROC": 0.6823893698893699,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.40784313725490196,
         "positives": 99,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.16633722104754933
       },
-      "validationThreshold": 0.2045744001865387
+      "validationThreshold": 0.2045744001865387,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "genre---techno",
@@ -287,9 +380,12 @@
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.2222222222222222,
         "positives": 10,
-        "samples": 435
+        "samples": 435,
+        "Brier": 0.022162813610414073
       },
-      "validationThreshold": 0.06401004374027251
+      "validationThreshold": 0.06401004374027251,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "mood/theme---action",
@@ -302,14 +398,17 @@
         "samples": 249
       },
       "test": {
-        "AP": 0.07930091401623078,
+        "AP": 0.07930091401623077,
         "AUROC": 0.7486666666666667,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.13333333333333333,
         "positives": 6,
-        "samples": 256
+        "samples": 256,
+        "Brier": 0.022919914067419785
       },
-      "validationThreshold": 0.09291116058826446
+      "validationThreshold": 0.09291116058826446,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "mood/theme---christmas",
@@ -322,14 +421,17 @@
         "samples": 249
       },
       "test": {
-        "AP": 0.06892699008673452,
+        "AP": 0.0689269900867345,
         "AUROC": 0.6968061178587495,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.13793103448275862,
         "positives": 9,
-        "samples": 256
+        "samples": 256,
+        "Brier": 0.03375137387595189
       },
-      "validationThreshold": 0.03657053172588348
+      "validationThreshold": 0.03657053172588348,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "mood/theme---epic",
@@ -342,14 +444,70 @@
         "samples": 249
       },
       "test": {
-        "AP": 0.32339464042490185,
+        "AP": 0.3233946404249018,
         "AUROC": 0.7748167888074617,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.42857142857142855,
         "positives": 19,
-        "samples": 256
+        "samples": 256,
+        "Brier": 0.06281963377058565
       },
-      "validationThreshold": 0.18794452905654896
+      "validationThreshold": 0.18794452905654896,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
+    },
+    {
+      "label": "mood/theme---happy",
+      "validation": {
+        "AP": 0.20684598242244756,
+        "AUROC": 0.6764672299611785,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.0,
+        "positives": 29,
+        "samples": 331,
+        "Brier": 0.07796560938532024
+      },
+      "architecture": "linear",
+      "architecturesCompared": {
+        "linear": {
+          "AP": 0.20684598242244756,
+          "AUROC": 0.6764672299611785,
+          "F1_at_half": 0.0,
+          "F1_at_validation_threshold": 0.0,
+          "positives": 29,
+          "samples": 331,
+          "Brier": 0.07796560938532024
+        },
+        "mlp-12": {
+          "AP": 0.1347788359972959,
+          "AUROC": 0.6378739438227906,
+          "F1_at_half": 0.0,
+          "F1_at_validation_threshold": 0.0,
+          "positives": 29,
+          "samples": 331,
+          "Brier": 0.08566457171092696
+        }
+      },
+      "calibration": {
+        "AP": 0.12400973464707712,
+        "AUROC": 0.7173913043478262,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.25806451612903225,
+        "positives": 10,
+        "samples": 171,
+        "Brier": 0.05383245734244488
+      },
+      "test": {
+        "AP": 0.295968086300329,
+        "AUROC": 0.7587725960808142,
+        "F1_at_half": 0.0,
+        "F1_at_validation_threshold": 0.37333333333333335,
+        "positives": 29,
+        "samples": 256,
+        "Brier": 0.09796211368491356
+      },
+      "previousProbeOnSameTest": null,
+      "validationThreshold": 0.09610416353759119
     },
     {
       "label": "mood/theme---relaxing",
@@ -367,9 +525,12 @@
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.22818791946308725,
         "positives": 22,
-        "samples": 256
+        "samples": 256,
+        "Brier": 0.07788958417616602
       },
-      "validationThreshold": 0.05864475399255753
+      "validationThreshold": 0.05864475399255753,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "mood/theme---soft",
@@ -383,13 +544,16 @@
       },
       "test": {
         "AP": 0.1551231624802148,
-        "AUROC": 0.6695156695156695,
+        "AUROC": 0.6695156695156694,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.09090909090909091,
         "positives": 13,
-        "samples": 256
+        "samples": 256,
+        "Brier": 0.048439227965492146
       },
-      "validationThreshold": 0.03502939194440841
+      "validationThreshold": 0.03502939194440841,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "instrument---acousticguitar",
@@ -403,13 +567,16 @@
       },
       "test": {
         "AP": 0.2660382728509092,
-        "AUROC": 0.5635518934081346,
+        "AUROC": 0.5635518934081347,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.32098765432098764,
         "positives": 46,
-        "samples": 294
+        "samples": 294,
+        "Brier": 0.13421188916855206
       },
-      "validationThreshold": 0.1249136596918106
+      "validationThreshold": 0.1249136596918106,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "instrument---bass",
@@ -422,14 +589,17 @@
         "samples": 312
       },
       "test": {
-        "AP": 0.5316343430856201,
-        "AUROC": 0.72647515112609,
+        "AP": 0.5316343430856202,
+        "AUROC": 0.7264751511260901,
         "F1_at_half": 0.021052631578947368,
         "F1_at_validation_threshold": 0.5849802371541502,
         "positives": 93,
-        "samples": 294
+        "samples": 294,
+        "Brier": 0.1965575373436001
       },
-      "validationThreshold": 0.2350688010454178
+      "validationThreshold": 0.2350688010454178,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "instrument---computer",
@@ -442,14 +612,70 @@
         "samples": 312
       },
       "test": {
-        "AP": 0.1961884932972859,
+        "AP": 0.19618849329728594,
         "AUROC": 0.5936254980079682,
         "F1_at_half": 0.0,
-        "F1_at_validation_threshold": 0.27835051546391754,
+        "F1_at_validation_threshold": 0.28125,
         "positives": 43,
-        "samples": 294
+        "samples": 294,
+        "Brier": 0.13230912541441012
       },
-      "validationThreshold": 0.054107438176870346
+      "validationThreshold": 0.054107438176870346,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
+    },
+    {
+      "label": "instrument---drums",
+      "validation": {
+        "AP": 0.4142313667632835,
+        "AUROC": 0.6632378472222222,
+        "F1_at_half": 0.2903225806451613,
+        "F1_at_validation_threshold": 0.2903225806451613,
+        "positives": 90,
+        "samples": 346,
+        "Brier": 0.18257084205049376
+      },
+      "architecture": "mlp-12",
+      "architecturesCompared": {
+        "linear": {
+          "AP": 0.3815173554510728,
+          "AUROC": 0.6554253472222222,
+          "F1_at_half": 0.0,
+          "F1_at_validation_threshold": 0.0,
+          "positives": 90,
+          "samples": 346,
+          "Brier": 0.18330857833173134
+        },
+        "mlp-12": {
+          "AP": 0.4142313667632835,
+          "AUROC": 0.6632378472222222,
+          "F1_at_half": 0.2903225806451613,
+          "F1_at_validation_threshold": 0.2903225806451613,
+          "positives": 90,
+          "samples": 346,
+          "Brier": 0.18257084205049376
+        }
+      },
+      "calibration": {
+        "AP": 0.6830359106900163,
+        "AUROC": 0.6260355029585798,
+        "F1_at_half": 0.7403598971722365,
+        "F1_at_validation_threshold": 0.7482352941176471,
+        "positives": 169,
+        "samples": 284,
+        "Brier": 0.23115289521660662
+      },
+      "test": {
+        "AP": 0.6225996864820453,
+        "AUROC": 0.7102840545463497,
+        "F1_at_half": 0.5878787878787879,
+        "F1_at_validation_threshold": 0.5567567567567567,
+        "positives": 111,
+        "samples": 294,
+        "Brier": 0.2507426210308185
+      },
+      "previousProbeOnSameTest": null,
+      "validationThreshold": 0.4487280406941802
     },
     {
       "label": "instrument---electricguitar",
@@ -467,9 +693,12 @@
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.4784688995215311,
         "positives": 73,
-        "samples": 294
+        "samples": 294,
+        "Brier": 0.18007713626517577
       },
-      "validationThreshold": 0.18434149026870728
+      "validationThreshold": 0.18434149026870728,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "instrument---guitar",
@@ -482,14 +711,17 @@
         "samples": 312
       },
       "test": {
-        "AP": 0.21182428346899593,
+        "AP": 0.21182428346899596,
         "AUROC": 0.6600393700787401,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.28440366972477066,
         "positives": 40,
-        "samples": 294
+        "samples": 294,
+        "Brier": 0.11559485489134161
       },
-      "validationThreshold": 0.16316648721694946
+      "validationThreshold": 0.16316648721694946,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "instrument---keyboard",
@@ -502,14 +734,17 @@
         "samples": 312
       },
       "test": {
-        "AP": 0.26132784719771157,
+        "AP": 0.2613278471977115,
         "AUROC": 0.6534426229508197,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.35,
         "positives": 50,
-        "samples": 294
+        "samples": 294,
+        "Brier": 0.1407479050775798
       },
-      "validationThreshold": 0.10490200832486153
+      "validationThreshold": 0.10490200832486153,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "instrument---piano",
@@ -522,14 +757,17 @@
         "samples": 312
       },
       "test": {
-        "AP": 0.6327319016219556,
-        "AUROC": 0.691156462585034,
+        "AP": 0.6327319016219555,
+        "AUROC": 0.6911564625850339,
         "F1_at_half": 0.037383177570093455,
         "F1_at_validation_threshold": 0.5523012552301255,
         "positives": 105,
-        "samples": 294
+        "samples": 294,
+        "Brier": 0.21721226025281554
       },
-      "validationThreshold": 0.24132925629615787
+      "validationThreshold": 0.24132925629615787,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     },
     {
       "label": "instrument---rhodes",
@@ -542,14 +780,70 @@
         "samples": 312
       },
       "test": {
-        "AP": 0.0512664415028082,
+        "AP": 0.051266441502808194,
         "AUROC": 0.6116959064327485,
         "F1_at_half": 0.0,
-        "F1_at_validation_threshold": 0.07874015748031496,
+        "F1_at_validation_threshold": 0.078125,
         "positives": 9,
-        "samples": 294
+        "samples": 294,
+        "Brier": 0.02962204709467935
       },
-      "validationThreshold": 0.028903420567512512
+      "validationThreshold": 0.028903420567512512,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
+    },
+    {
+      "label": "instrument---synthesizer",
+      "validation": {
+        "AP": 0.40730449192367574,
+        "AUROC": 0.626750700280112,
+        "F1_at_half": 0.017857142857142856,
+        "F1_at_validation_threshold": 0.017857142857142856,
+        "positives": 108,
+        "samples": 346,
+        "Brier": 0.2070162403906033
+      },
+      "architecture": "linear",
+      "architecturesCompared": {
+        "linear": {
+          "AP": 0.40730449192367574,
+          "AUROC": 0.626750700280112,
+          "F1_at_half": 0.017857142857142856,
+          "F1_at_validation_threshold": 0.017857142857142856,
+          "positives": 108,
+          "samples": 346,
+          "Brier": 0.2070162403906033
+        },
+        "mlp-12": {
+          "AP": 0.40152091405937795,
+          "AUROC": 0.6119670090258325,
+          "F1_at_half": 0.2857142857142857,
+          "F1_at_validation_threshold": 0.2857142857142857,
+          "positives": 108,
+          "samples": 346,
+          "Brier": 0.22992985730975504
+        }
+      },
+      "calibration": {
+        "AP": 0.5891640604718937,
+        "AUROC": 0.6047250347429025,
+        "F1_at_half": 0.5301204819277109,
+        "F1_at_validation_threshold": 0.6701298701298701,
+        "positives": 138,
+        "samples": 284,
+        "Brier": 0.24089796366275315
+      },
+      "test": {
+        "AP": 0.5539689171143224,
+        "AUROC": 0.7033588997619679,
+        "F1_at_half": 0.5225225225225225,
+        "F1_at_validation_threshold": 0.5405405405405406,
+        "positives": 95,
+        "samples": 294,
+        "Brier": 0.22278096749902454
+      },
+      "previousProbeOnSameTest": null,
+      "validationThreshold": 0.38713676838551536
     },
     {
       "label": "instrument---viola",
@@ -562,42 +856,405 @@
         "samples": 312
       },
       "test": {
-        "AP": 0.1787258113643152,
+        "AP": 0.17872581136431523,
         "AUROC": 0.6018356643356644,
         "F1_at_half": 0.0,
         "F1_at_validation_threshold": 0.08450704225352113,
         "positives": 8,
-        "samples": 294
+        "samples": 294,
+        "Brier": 0.02637841379811936
       },
-      "validationThreshold": 0.030393697321414948
+      "validationThreshold": 0.030393697321414948,
+      "architecture": "existing linear",
+      "originalRevision": "mtg-merp-mert-probes-2"
     }
   ],
+  "artistMapping": "https://raw.githubusercontent.com/MTG/mtg-jamendo-dataset/cafd8e20c265ed84f1e61f1c875327971f43a62f/data/raw_30s_cleantags_50artists.tsv",
+  "splitPolicy": "Recording and artist disjoint; stratified excerpt sampling. New labels require a held-out release gate, so selection-adjusted results still need an external corpus.",
+  "artistCounts": {
+    "train": 693,
+    "val": 242,
+    "test": 182
+  },
   "emotion": {
-    "dataset": "https://huggingface.co/datasets/amaai-lab/MERP",
-    "revision": "04d90b60d92f079f2e25759e48f233094f7af84a",
-    "tracks": 43,
-    "evaluation": "Nested five-fold validation by recording, one aligned window per recording",
-    "source": "7-10 s annotation medians; DEAM anchor recordings excluded",
+    "dataset": "https://cvml.unige.ch/databases/DEAM/",
+    "revision": "deam-mediaeval-dataset-v1",
+    "tracks": 1802,
+    "evaluation": "Exact recording duplicates removed; split by known artist or by recording if artist tags unavailable",
+    "source": "Mean human ratings over 3 s, aligned to the shipped two-layer Core ML MERT representation",
+    "splitCounts": {
+      "train": 1080,
+      "validation": 361,
+      "test": 361
+    },
+    "artistMetadataCount": 0,
+    "windowsPerRecording": 4,
     "metrics": [
       {
         "label": "mood/theme---valence",
-        "mae": 0.20471727644213833,
-        "baselineMAE": 0.25682714534876966,
-        "improvement": 0.2028986026218781,
-        "concordance": 0.34372716841194795
+        "architecture": "ridge-0.2",
+        "validationArchitectures": {
+          "ridge-0.03": {
+            "window": {
+              "mae": 0.14885864921097028,
+              "concordance": 0.6063451545719766,
+              "pearson": 0.6313302310586912
+            },
+            "recording": {
+              "mae": 0.13400178484925104,
+              "concordance": 0.6529965328191569,
+              "pearson": 0.6985557294232472
+            },
+            "withinRecording": {
+              "mae": 0.06349915508107035,
+              "concordance": 0.08705958332855131,
+              "pearson": 0.10822895745745191
+            }
+          },
+          "ridge-0.2": {
+            "window": {
+              "mae": 0.14251601224146332,
+              "concordance": 0.6151530634308818,
+              "pearson": 0.6565174814346445
+            },
+            "recording": {
+              "mae": 0.13214679633660198,
+              "concordance": 0.6497329518138621,
+              "pearson": 0.7095091265772342
+            },
+            "withinRecording": {
+              "mae": 0.052657578031437724,
+              "concordance": 0.10309911126312345,
+              "pearson": 0.11492544045222713
+            }
+          },
+          "ridge-1": {
+            "window": {
+              "mae": 0.14318664681880375,
+              "concordance": 0.5927339880362533,
+              "pearson": 0.6542090115291204
+            },
+            "recording": {
+              "mae": 0.13504909390518915,
+              "concordance": 0.6205681044261508,
+              "pearson": 0.7011227786535623
+            },
+            "withinRecording": {
+              "mae": 0.04655396338860957,
+              "concordance": 0.1110305565568251,
+              "pearson": 0.1170997887313699
+            }
+          },
+          "ridge-3": {
+            "window": {
+              "mae": 0.14632593777605363,
+              "concordance": 0.5570892271895589,
+              "pearson": 0.6434192794680961
+            },
+            "recording": {
+              "mae": 0.13942296141010113,
+              "concordance": 0.5804430383749156,
+              "pearson": 0.6881705557835108
+            },
+            "withinRecording": {
+              "mae": 0.042660733533034415,
+              "concordance": 0.11167141650875034,
+              "pearson": 0.11424630555020013
+            }
+          },
+          "ridge-10": {
+            "window": {
+              "mae": 0.15276218154746846,
+              "concordance": 0.4840786228443074,
+              "pearson": 0.6207241771953786
+            },
+            "recording": {
+              "mae": 0.14747267111980736,
+              "concordance": 0.5009409100542399,
+              "pearson": 0.6621997654769777
+            },
+            "withinRecording": {
+              "mae": 0.037703633134163535,
+              "concordance": 0.1077008600214809,
+              "pearson": 0.1077035343947472
+            }
+          },
+          "mlp-12": {
+            "window": {
+              "mae": 0.14435371101144642,
+              "concordance": 0.6069829793952892,
+              "pearson": 0.6477400844044038
+            },
+            "recording": {
+              "mae": 0.13325704315619818,
+              "concordance": 0.642885362830249,
+              "pearson": 0.7029336054266236
+            },
+            "withinRecording": {
+              "mae": 0.05449614713626664,
+              "concordance": 0.0968410161982584,
+              "pearson": 0.10949966690408812
+            }
+          },
+          "mlp-32": {
+            "window": {
+              "mae": 0.14330325842939584,
+              "concordance": 0.622111106058187,
+              "pearson": 0.6554425175587829
+            },
+            "recording": {
+              "mae": 0.1326719998225642,
+              "concordance": 0.6576473923229325,
+              "pearson": 0.7064366692726493
+            },
+            "withinRecording": {
+              "mae": 0.05387173690420953,
+              "concordance": 0.10261499687942166,
+              "pearson": 0.11628401184691739
+            }
+          }
+        },
+        "holdout": {
+          "window": {
+            "mae": 0.13888297785778558,
+            "concordance": 0.6015308653321074,
+            "pearson": 0.6321734563890274
+          },
+          "recording": {
+            "mae": 0.1259043061832559,
+            "concordance": 0.643552321172549,
+            "pearson": 0.6912342652976392
+          },
+          "withinRecording": {
+            "mae": 0.055836867737710426,
+            "concordance": 0.061739708912795434,
+            "pearson": 0.06856352386204474
+          }
+        },
+        "merpBaseline": {
+          "window": {
+            "mae": 0.19054966491989692,
+            "concordance": 0.25081700910258264,
+            "pearson": 0.3050608869349905
+          },
+          "recording": {
+            "mae": 0.17813057448746336,
+            "concordance": 0.27115040535353535,
+            "pearson": 0.3582527609908417
+          },
+          "withinRecording": {
+            "mae": 0.061328028007241575,
+            "concordance": 0.04705251334391331,
+            "pearson": 0.05580429627976033
+          }
+        },
+        "meanBaseline": {
+          "window": {
+            "mae": 0.1858491002661145,
+            "concordance": -6.049421270939644e-33,
+            "pearson": 1.091698747588268e-17
+          },
+          "recording": {
+            "mae": 0.18290028161661326,
+            "concordance": -6.938625198257599e-33,
+            "pearson": -3.050264878023165e-17
+          },
+          "withinRecording": {
+            "mae": 0.029238844709237995,
+            "concordance": 0.0,
+            "pearson": 0.0
+          }
+        },
+        "mae": 0.13888297785778558,
+        "baselineMAE": 0.1858491002661145,
+        "concordance": 0.6015308653321074,
+        "improvement": 0.2527110561260659
       },
       {
         "label": "mood/theme---arousal",
-        "mae": 0.20471478812322208,
-        "baselineMAE": 0.3003825313520961,
-        "improvement": 0.31848637401865487,
-        "concordance": 0.5870829724328002
+        "architecture": "ridge-0.2",
+        "validationArchitectures": {
+          "ridge-0.03": {
+            "window": {
+              "mae": 0.14505469606453225,
+              "concordance": 0.7589536703438394,
+              "pearson": 0.7720369300411785
+            },
+            "recording": {
+              "mae": 0.12931473906882004,
+              "concordance": 0.7992292301980725,
+              "pearson": 0.8222033000118679
+            },
+            "withinRecording": {
+              "mae": 0.06724948637506116,
+              "concordance": 0.18809692767791625,
+              "pearson": 0.2251936110133082
+            }
+          },
+          "ridge-0.2": {
+            "window": {
+              "mae": 0.13879453493491245,
+              "concordance": 0.7746886801863652,
+              "pearson": 0.7964554635476396
+            },
+            "recording": {
+              "mae": 0.1267362045180613,
+              "concordance": 0.8054293531039834,
+              "pearson": 0.8363174900780113
+            },
+            "withinRecording": {
+              "mae": 0.05772230729596592,
+              "concordance": 0.23352788204558148,
+              "pearson": 0.25808286751389165
+            }
+          },
+          "ridge-1": {
+            "window": {
+              "mae": 0.14008193127179377,
+              "concordance": 0.7647495138318606,
+              "pearson": 0.7973220736100697
+            },
+            "recording": {
+              "mae": 0.1298856331497792,
+              "concordance": 0.7910040588442603,
+              "pearson": 0.8335578117572594
+            },
+            "withinRecording": {
+              "mae": 0.05283378059820211,
+              "concordance": 0.2591708321726729,
+              "pearson": 0.2766198014489457
+            }
+          },
+          "ridge-3": {
+            "window": {
+              "mae": 0.14406991524630444,
+              "concordance": 0.741941229787936,
+              "pearson": 0.7895199475805417
+            },
+            "recording": {
+              "mae": 0.13447891561995973,
+              "concordance": 0.7658175470252389,
+              "pearson": 0.8256619717594655
+            },
+            "withinRecording": {
+              "mae": 0.04986815984827742,
+              "concordance": 0.267094249585482,
+              "pearson": 0.27991250466359063
+            }
+          },
+          "ridge-10": {
+            "window": {
+              "mae": 0.15325008487612868,
+              "concordance": 0.687636917295903,
+              "pearson": 0.7731859094244121
+            },
+            "recording": {
+              "mae": 0.14498255457635154,
+              "concordance": 0.7071459933531872,
+              "pearson": 0.809748508075908
+            },
+            "withinRecording": {
+              "mae": 0.045476001072085034,
+              "concordance": 0.27226200599681455,
+              "pearson": 0.2772838953659742
+            }
+          },
+          "mlp-12": {
+            "window": {
+              "mae": 0.14133335938529684,
+              "concordance": 0.7774197953619497,
+              "pearson": 0.7921358043863028
+            },
+            "recording": {
+              "mae": 0.1282375270934862,
+              "concordance": 0.8105262049648635,
+              "pearson": 0.8329642118048155
+            },
+            "withinRecording": {
+              "mae": 0.06055315100466916,
+              "concordance": 0.2195129780873208,
+              "pearson": 0.24826643423908992
+            }
+          },
+          "mlp-32": {
+            "window": {
+              "mae": 0.14201669924979513,
+              "concordance": 0.7642952324056582,
+              "pearson": 0.7872075189303608
+            },
+            "recording": {
+              "mae": 0.12996820765343836,
+              "concordance": 0.7964110733800925,
+              "pearson": 0.8294182083637065
+            },
+            "withinRecording": {
+              "mae": 0.059164991125942784,
+              "concordance": 0.21775007247526426,
+              "pearson": 0.24246364398149986
+            }
+          }
+        },
+        "holdout": {
+          "window": {
+            "mae": 0.1364529504151209,
+            "concordance": 0.7751979202941299,
+            "pearson": 0.7881102724148878
+          },
+          "recording": {
+            "mae": 0.12326603094958001,
+            "concordance": 0.8073946361604699,
+            "pearson": 0.8267081802413724
+          },
+          "withinRecording": {
+            "mae": 0.05769193964844018,
+            "concordance": 0.26214368531677923,
+            "pearson": 0.29007036368318545
+          }
+        },
+        "merpBaseline": {
+          "window": {
+            "mae": 0.17498031958205462,
+            "concordance": 0.5423232892422403,
+            "pearson": 0.6085108031015382
+          },
+          "recording": {
+            "mae": 0.16198490787768405,
+            "concordance": 0.5751763842170131,
+            "pearson": 0.6758973822676256
+          },
+          "withinRecording": {
+            "mae": 0.06179055049799365,
+            "concordance": 0.14268154445570264,
+            "pearson": 0.15995968977624778
+          }
+        },
+        "meanBaseline": {
+          "window": {
+            "mae": 0.23035330450801259,
+            "concordance": 0.0,
+            "pearson": 0.0
+          },
+          "recording": {
+            "mae": 0.22802045915199148,
+            "concordance": 0.0,
+            "pearson": 0.0
+          },
+          "withinRecording": {
+            "mae": 0.03310321327592451,
+            "concordance": 0.0,
+            "pearson": 0.0
+          }
+        },
+        "mae": 0.1364529504151209,
+        "baselineMAE": 0.23035330450801259,
+        "concordance": 0.7751979202941299,
+        "improvement": 0.40763623640409063
       }
     ]
   },
   "trackCounts": {
-    "train": 1066,
-    "val": 443,
+    "train": 1991,
+    "val": 873,
     "test": 439
   }
 }

@@ -13,7 +13,7 @@ SOURCE = "https://cvml.unige.ch/databases/DEAM/"
 
 
 def metrics(expected, predicted):
-    expected, predicted = np.asarray(expected), np.clip(predicted, -1, 1)
+    expected, predicted = np.asarray(expected), np.asarray(predicted)
     x = expected.flatten()
     y = predicted.flatten()
     variance = x.var() + y.var() + (x.mean() - y.mean()) ** 2
@@ -24,8 +24,11 @@ def metrics(expected, predicted):
 
 
 def inspect(expected, predicted):
+    predicted = np.clip(predicted, -1, 1)
     return dict(window=metrics(expected, predicted),
-                recording=metrics(expected.mean(axis=1), predicted.mean(axis=1)))
+        recording=metrics(expected.mean(axis=1), predicted.mean(axis=1)),
+        withinRecording=metrics(expected - expected.mean(axis=1, keepdims=True),
+                                predicted - predicted.mean(axis=1, keepdims=True)))
 
 
 def main():

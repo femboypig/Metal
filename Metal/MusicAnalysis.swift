@@ -421,6 +421,37 @@ enum MusicDSP {
     }
 }
 
+enum MusicMoodDynamics {
+    static let suffix = "_temporal_sd"
+
+    static func summarize(_ segments: [IntelligenceSegment], labels: [String]) -> [MusicDescriptor] {
+        let ordered = segments.sorted { $0.start < $1.start }
+        return labels.compactMap { label in
+            var samples: [(MusicDescriptor, Double)] = []
+            var usedUntil = -Double.infinity
+            var duration = 0.0
+            for segment in ordered {
+                guard let tag = segment.tags?.first(where: { $0.id == label && $0.value.isFinite }) else { continue }
+                let fresh = segment.end - max(segment.start, usedUntil)
+                guard fresh >= 1 else { continue }
+                samples.append((tag, fresh))
+                usedUntil = segment.end
+                duration += fresh
+            }
+            guard samples.count >= 5, duration >= 12,
+                  let first = samples.first?.0, let beginning = ordered.first?.start,
+                  duration >= (usedUntil - beginning) * 0.6 else { return nil }
+            let average = samples.reduce(0.0) { $0 + Double($1.0.value) * $1.1 } / duration
+            let variance = samples.reduce(0.0) { partial, sample in
+                let residual = Double(sample.0.value) - average
+                return partial + residual * residual * sample.1
+            } / duration
+            return MusicDescriptor(id: label + suffix, value: Float(sqrt(variance)),
+                source: first.source + " / temporal spread", confidence: first.confidence)
+        }
+    }
+}
+
 struct MusicTagManifest: Codable {
     struct TagMetric: Codable {
         let label: String
@@ -430,6 +461,8 @@ struct MusicTagManifest: Codable {
         var architecture: String?
         var architecturesCompared: [String: [String: Double]]?
         var calibration: [String: Double]?
+        var previousProbeOnSameTest: [String: Double]?
+        var originalRevision: String?
     }
     struct Emotion: Codable {
         struct Metric: Codable {
@@ -438,6 +471,11 @@ struct MusicTagManifest: Codable {
             let baselineMAE: Double
             let improvement: Double
             let concordance: Double
+            var architecture: String?
+            var holdout: [String: [String: Double]]?
+            var merpBaseline: [String: [String: Double]]?
+            var meanBaseline: [String: [String: Double]]?
+            var validationArchitectures: [String: [String: [String: Double]]]?
         }
         let dataset: String
         let revision: String
@@ -445,8 +483,16 @@ struct MusicTagManifest: Codable {
         let evaluation: String
         let source: String
         let metrics: [Metric]
+        var splitCounts: [String: Int]?
+        var artistMetadataCount: Int?
+        var windowsPerRecording: Int?
     }
-    var descriptorIDs: [String] { labels + (emotion?.metrics.map(\.label) ?? []) }
+    var temporalEmotionLabels: [String] {
+        emotion?.metrics.filter { ($0.holdout?["withinRecording"]?["pearson"] ?? 0) >= 0.20 }.map(\.label) ?? []
+    }
+    var descriptorIDs: [String] {
+        labels + (emotion?.metrics.map(\.label) ?? []) + temporalEmotionLabels.map { $0 + MusicMoodDynamics.suffix }
+    }
     var emotion: Emotion?
     let revision: String
     let dataset: String
@@ -494,6 +540,7 @@ struct IntelligenceIndexStats: Codable {
     var skipped: [String: String] = [:]
     var mertStatus = "Idle"
     var mertUsesCPUFallback = false
+    var mertFallbackReason: String?
     var tagStatus = "Idle"
     var coverage: [String: IntelligenceCoverage] = [:]
     var errors: [IntelligenceIndexError] = []

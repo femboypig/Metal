@@ -49,3 +49,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+The DEAM valence and arousal regressors use time-aligned musical emotion ratings.
+Anna Aljanaki, Yi-Hsuan Yang, and Mohammad Soleymani, "Developing a benchmark
+for emotional analysis of music," PLOS ONE 12(3), 2017.
+https://doi.org/10.1371/journal.pone.0173392
+https://cvml.unige.ch/databases/DEAM/
+DEAM terms: Creative Commons Attribution–NonCommercial, as stated in the
+dataset manual. The IPA contains trained weights and aggregate evaluation
+metrics. MediaEval recordings and annotations are excluded from the IPA.

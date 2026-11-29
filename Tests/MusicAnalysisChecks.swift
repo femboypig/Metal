@@ -6,6 +6,15 @@ enum MusicAnalysisChecks {
         let ids = MusicDSP.descriptorIDs
         guard ids.count == 84, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
 
+        let valence = "mood/theme---valence"
+        let samples = (0..<6).map { i in
+            IntelligenceSegment(start: Double(i * 3), end: Double(i * 3 + 3), embedding: [],
+                rmsDBFS: -12, peakDBFS: -2, zeroCrossingRate: 0.01, crestFactorDB: 10,
+                tags: [MusicDescriptor(id: valence, value: i.isMultiple(of: 2) ? 1 : -1, source: "fixture")])
+        }
+        let spread = MusicMoodDynamics.summarize(samples, labels: [valence])
+        precondition(spread.count == 1 && abs(spread[0].value - 1) < 1e-5)
+        precondition(MusicMoodDynamics.summarize(Array(samples.prefix(4)), labels: [valence]).isEmpty)
         // Same four-second fixtures measured with FFmpeg's ebur128 filter.
         for (rate, channels, reference) in [(48_000.0, 1, -15.4), (44_100.0, 2, -12.4)] {
             var meter = IntegratedLoudness(rate: rate, channels: channels)!
