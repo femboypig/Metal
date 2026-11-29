@@ -1,0 +1,25 @@
+name: Benchmark music DSP on annotated recordings
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare GiantSteps+ previews
+        run: python3 Tools/prepare_giantsteps_benchmark.py "$RUNNER_TEMP/dsp-benchmark"
+      - name: Analyze the recordings and score against references
+        run: |
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/EvaluateMusicDSP.swift -o "$RUNNER_TEMP/evaluate-music-dsp"
+          "$RUNNER_TEMP/evaluate-music-dsp" "$RUNNER_TEMP/dsp-benchmark"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: giantsteps-dsp-results
+          path: ${{ runner.temp }}/dsp-benchmark/dsp-results.json
+          if-no-files-found: error
