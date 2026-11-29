@@ -42,10 +42,11 @@ def read_json_zip(root, name):
         return rows
 
 
-def prepare(root):
+def prepare(root, seed):
     root.mkdir(parents=True, exist_ok=True)
     keys = {str(d["id"]): d for d in read_json_zip(root, "annotations.zip")
-            if len(d.get("key") or []) == 1 and " " in d["key"][0]}
+            if len(d.get("key") or []) == 1 and "|" not in d["key"][0]
+            and len(d["key"][0].split()) >= 2 and d["key"][0].split()[1] in {"major", "minor"}}
     bpms = {str(d["id"]): d.get("bpm") for d in read_json_zip(root, "original_metadata.zip") if "id" in d}
     url = BASE + "audio.zip?download=1"
     tail = fetch(url, SIZE - 100000, SIZE - 1)
@@ -66,7 +67,7 @@ def prepare(root):
             if stem in keys and stem.isdecimal() and filename.endswith(".mp3") and not item.filename.startswith("__MACOSX/"):
                 candidates.append((stem, item))
     candidates.sort(key=lambda x: x[0])
-    sample = random.Random(1703).sample(candidates, min(24, len(candidates)))
+    sample = random.Random(seed).sample(candidates, min(24, len(candidates)))
     def extract(entry):
         stem, item = entry
         try:
@@ -96,4 +97,4 @@ def prepare(root):
 
 
 if __name__ == "__main__":
-    prepare(Path(sys.argv[1]))
+    prepare(Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 1703)

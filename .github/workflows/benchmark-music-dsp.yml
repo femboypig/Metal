@@ -7,6 +7,9 @@ on:
         type: choice
         options: [giantsteps, salami]
         default: giantsteps
+      sample_seed:
+        type: number
+        default: 1703
 
 permissions:
   contents: read
@@ -20,11 +23,12 @@ jobs:
       - name: Prepare annotated previews
         env:
           CORPUS: ${{ inputs.corpus }}
+          SAMPLE_SEED: ${{ inputs.sample_seed }}
         run: |
           if [[ "$CORPUS" == "salami" ]]; then
             python3 Tools/prepare_salami_benchmark.py "$RUNNER_TEMP/dsp-benchmark"
           else
-            python3 Tools/prepare_giantsteps_benchmark.py "$RUNNER_TEMP/dsp-benchmark"
+            python3 Tools/prepare_giantsteps_benchmark.py "$RUNNER_TEMP/dsp-benchmark" "$SAMPLE_SEED"
           fi
       - name: Analyze the recordings and score against references
         run: |

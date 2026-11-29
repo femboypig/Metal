@@ -19,7 +19,7 @@ enum EvaluateMusicDSP {
 
     static func normalized(_ key: String) -> String {
         let parts = key.lowercased().split(separator: " ")
-        guard parts.count == 2 else { return key.lowercased() }
+        guard parts.count >= 2 else { return key.lowercased() }
         let aliases = ["cb":"b", "db":"c#", "eb":"d#", "fb":"e", "gb":"f#", "ab":"g#", "bb":"a#", "e#":"f","b#":"c"]
         let note = String(parts[0])
         return (aliases[note] ?? note) + " " + String(parts[1])
@@ -93,7 +93,7 @@ enum EvaluateMusicDSP {
                 bpmError: bpm.flatMap { estimated in ref.bpm.map { abs($0 - estimated) } }))
         }
         let errors = results.compactMap(\.bpmError)
-        print("GiantSteps+: \(results.count) previews, key available \(results.compactMap(\.key).count), exact key \(results.filter(\.correctKey).count)")
+        print("GiantSteps+: \(results.count) previews, key available \(results.compactMap(\.key).count), exact tonic + major/minor \(results.filter(\.correctKey).count)")
         if !errors.isEmpty {
             print("Tempo vs Beatport metadata: coverage \(errors.count)/\(results.filter { $0.reference.bpm != nil }.count), MAE \(errors.reduce(0,+)/Double(errors.count)) BPM, within 4 BPM \(errors.filter { $0 <= 4 }.count)")
         }

@@ -14,6 +14,7 @@ struct MusicSection: Codable {
     let repeatedSection: Int?
     let descriptors: [MusicDescriptor]
     var embedding: [Float]?
+    var boundarySource: String?
 }
 
 struct MusicSlice: Codable {
@@ -117,6 +118,7 @@ enum MusicDSP {
         var contrast = Array(repeating: [Double](), count: 6)
         var first = 0.0, second = 0.0, integral = 0.0, lowRolloff = 0.0, highRolloff = 0.0
         var logarithm = 0.0, entropy = 0.0, flux = 0.0
+        let tonalFloor = max(0.00004, (power.max() ?? 0) * 0.003)
         var band = 0, melBand = 0
         for (i, value) in power.enumerated() {
             let hz = Double(i) * resolution
@@ -138,14 +140,15 @@ enum MusicDSP {
                 if (1...26).contains(melBand) { mel[melBand - 1] += value * (1 - mix) }
                 if melBand < 26 { mel[melBand] += value * mix }
             }
-            if hz >= 55, hz <= 3000, i > 0, i + 1 < power.count,
+            if hz >= 36, hz <= 3000, i > 0, i + 1 < power.count, value >= tonalFloor,
                value > power[i - 1], value >= power[i + 1] {
                 let left = log(max(1e-12, power[i - 1]))
                 let right = log(max(1e-12, power[i + 1]))
                 let divisor = left - 2 * logValue + right
                 let delta = abs(divisor) > 1e-8 ? min(0.5, max(-0.5, 0.5 * (left - right) / divisor)) : 0
                 let midi = Int((69 + 12 * log2((Double(i) + delta) * resolution / 440)).rounded())
-                chroma[(midi % 12 + 12) % 12] += sqrt(value)
+                let emphasis = hz < 200 ? 1.4 : hz > 1100 ? 0.65 : 1
+                chroma[(midi % 12 + 12) % 12] += sqrt(value) * emphasis
             }
         }
         let chromaSum = max(1e-9, chroma.reduce(0, +))
@@ -206,7 +209,13 @@ enum MusicDSP {
             let score = zip(centered, centered.dropFirst(lag)).reduce(Float(0)) { $0 + $1.0 * $1.1 } / power
             return (lag, score)
         }
-        guard let best = lags.max(by: { $0.1 < $1.1 }), best.1 >= 0.18 else { return nil }
+        guard var best = lags.max(by: { $0.1 < $1.1 }), best.1 >= 0.18 else { return nil }
+        // An accent alternating between strong/weak often puts the largest
+        // autocorrelation peak at two beats. Require an observed subdivision.
+        if best.0 >= 34, let faster = lags.filter({ abs(2 * $0.0 - best.0) <= 2 })
+            .max(by: { $0.1 < $1.1 }), faster.1 >= max(0.16, best.1 * 0.34) {
+            best = faster
+        }
         return (3000 / Float(best.0), best.1, best.0)
     }
 
@@ -222,7 +231,7 @@ enum MusicDSP {
         return MetalIntelligence.unit(x)
     }
 
-    static func complete(_ survey: inout MusicSurvey) {
+    static func complete(_ survey: inout MusicSurvey, neural: [IntelligenceSegment] = []) {
         let slices = survey.slices
         guard !slices.isEmpty else { return }
         survey.descriptors = descriptors(slices[...], variation: true)
@@ -304,12 +313,24 @@ enum MusicDSP {
             guard scores[best] >= 0.66, scores[best] - scores[sorted[1]] >= 0.055 else { return nil }
             return notes[best % 12] + (best >= 12 ? "m" : "")
         }
-        survey.sections = sections(slices)
+        survey.sections = sections(slices, neural: neural)
         add("section_boundaries_per_minute", Float(Double(max(0, survey.sections.count - 1)) * 60 / max(1, duration)))
     }
 
-    private static func sections(_ slices: [MusicSlice]) -> [MusicSection] {
+    private static func sections(_ slices: [MusicSlice], neural: [IntelligenceSegment]) -> [MusicSection] {
+        func embedding(start: Double, end: Double) -> [Float] {
+            guard !neural.isEmpty else { return [] }
+            var sum = Array(repeating: Float(0), count: 1536)
+            var found = false
+            for vector in neural where (start..<end).contains((vector.start + vector.end) / 2)
+                && vector.embedding.count == sum.count {
+                found = true
+                for i in sum.indices { sum[i] += vector.embedding[i] }
+            }
+            return found ? MetalIntelligence.unit(sum) : []
+        }
         var novelty: [Float] = Array(repeating: 0, count: slices.count)
+        var hybrid = Set<Int>()
         if slices.count >= 6 {
             for i in 2..<(slices.count - 2) {
                 let before = normalizedChroma(slices[(i - 2)..<i])
@@ -317,7 +338,13 @@ enum MusicDSP {
                 let chromaDelta = before.isEmpty || after.isEmpty ? 0 : 1 - MetalIntelligence.dot(before, after)
                 let energy = abs(slices[i].values[0] - slices[i - 1].values[0]) / 35
                 let timbre = abs(slices[i].values[8] - slices[i - 1].values[8]) / 3000
-                novelty[i] = chromaDelta * 0.52 + min(0.6, energy) * 0.30 + (timbre.isFinite ? min(1, timbre) : 0) * 0.18
+                let acoustic = chromaDelta * 0.52 + min(0.6, energy) * 0.30 + (timbre.isFinite ? min(1, timbre) : 0) * 0.18
+                let left = embedding(start: slices[i - 2].start, end: slices[i].start)
+                let right = embedding(start: slices[i].start, end: slices[i + 1].end)
+                if !left.isEmpty, !right.isEmpty {
+                    hybrid.insert(i)
+                    novelty[i] = acoustic * 0.76 + (1 - MetalIntelligence.dot(left, right)) * 0.24
+                } else { novelty[i] = acoustic }
             }
         }
         let average = novelty.reduce(0, +) / Float(slices.count)
@@ -331,15 +358,23 @@ enum MusicDSP {
         bounds.append(slices.count)
         var result: [MusicSection] = []
         var prior: [[Float]] = []
+        var priorEmbeddings: [[Float]] = []
         for (left, right) in zip(bounds, bounds.dropFirst()) {
             let group = slices[left..<right]
             let feature = normalizedChroma(group)
-            let match = prior.indices.filter { $0 < prior.count - 1 && MetalIntelligence.dot(prior[$0], feature) > 0.94 }
+            let sectionEmbedding = embedding(start: group.first!.start, end: group.last!.end)
+            let match = prior.indices.filter {
+                guard $0 < prior.count - 1, MetalIntelligence.dot(prior[$0], feature) > 0.94 else { return false }
+                return sectionEmbedding.isEmpty || priorEmbeddings[$0].isEmpty
+                    || MetalIntelligence.dot(priorEmbeddings[$0], sectionEmbedding) > 0.82
+            }
                 .max { MetalIntelligence.dot(prior[$0], feature) < MetalIntelligence.dot(prior[$1], feature) }
             result.append(MusicSection(start: group.first!.start, end: group.last!.end,
                 boundaryStrength: left == 0 ? nil : novelty[left], repeatedSection: match,
-                descriptors: descriptors(group, variation: false)))
+                descriptors: descriptors(group, variation: false),
+                embedding: sectionEmbedding.isEmpty ? nil : sectionEmbedding, boundarySource: hybrid.contains(left) ? "DSP + MERT" : "DSP"))
             prior.append(feature)
+            priorEmbeddings.append(sectionEmbedding)
         }
         return result
     }
@@ -352,6 +387,23 @@ struct MusicTagManifest: Codable {
         let test: [String: Double]?
         var validationThreshold: Double?
     }
+    struct Emotion: Codable {
+        struct Metric: Codable {
+            let label: String
+            let mae: Double
+            let baselineMAE: Double
+            let improvement: Double
+            let concordance: Double
+        }
+        let dataset: String
+        let revision: String
+        let tracks: Int
+        let evaluation: String
+        let source: String
+        let metrics: [Metric]
+    }
+    var descriptorIDs: [String] { labels + (emotion?.metrics.map(\.label) ?? []) }
+    var emotion: Emotion?
     let revision: String
     let dataset: String
     let labels: [String]
