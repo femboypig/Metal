@@ -30,6 +30,7 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           xcodebuild -showsdks
+          plutil -lint Metal.xcodeproj/project.pbxproj
           xcodebuild -version | grep -E '^Xcode 27([.[:space:]]|$)'
           xcrun --sdk iphoneos --show-sdk-version | grep -E '^27([.]|$)'
 
@@ -87,9 +88,6 @@ jobs:
           "$RUNNER_TEMP/lyrics-audio-checks"
           xcrun swiftc -parse-as-library -framework CoreText Tests/LyricsFontChecks.swift -o "$RUNNER_TEMP/lyrics-font-checks"
           "$RUNNER_TEMP/lyrics-font-checks"
-
-      - name: Verify generated lyrics viewport in iOS Simulator
-        run: bash Tests/RunLyricsViewportChecks.sh
 
       - name: Verify Metal shader pipelines
         run: |
@@ -158,6 +156,9 @@ jobs:
           print("Verified icon family: MetalStarAppIcon; build:", info["CFBundleVersion"])
           print("Compatibility icons:", ", ".join(icon.name for icon in icons))
           PY
+
+      - name: Verify generated lyrics viewport in iOS Simulator
+        run: bash Tests/RunLyricsViewportChecks.sh
 
       - name: Embed entitlements for sideload resigners
         run: |

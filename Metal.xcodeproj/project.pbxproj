@@ -149,7 +149,7 @@
 		F10000000000000000000002 /* DrukWideBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = DrukWideBold.ttf; sourceTree = "<group>"; };
 		CA1200000000000000000101 /* MetalIntelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalIntelligence.swift; sourceTree = "<group>"; };
 		CA1200000000000000000102 /* IntelligenceIndexer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntelligenceIndexer.swift; sourceTree = "<group>"; };
-		CA1200000000000000000103 /* ViewController+Intelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController+Intelligence.swift; sourceTree = "<group>"; };
+		CA1200000000000000000103 /* ViewController+Intelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Intelligence.swift"; sourceTree = "<group>"; };
 		CA1200000000000000000104 /* MERT95M.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = MERT95M.mlpackage; sourceTree = "<group>"; };
 		CA1200000000000000000105 /* MERT-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = MERT-NOTICE.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
