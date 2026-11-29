@@ -85,6 +85,31 @@ def metrics(scores, labels, threshold=.5):
             "positives": count, "samples": len(hits), "Brier": float(np.mean((scores-labels)**2))}
 
 
+def read_linear_baseline(directory):
+    from coremltools.libmilstoragepython import _BlobStorageReader
+    from coremltools.models.utils import load_spec
+    manifest = json.loads((directory / "MusicTags.json").read_text())
+    package = directory / "MusicTags.mlpackage"
+    model = load_spec(str(package))
+    reader = _BlobStorageReader(str(package / "Data/com.apple.CoreML/weights/weight.bin"))
+    weight = bias = None
+    for block in model.mlProgram.functions["main"].block_specializations.values():
+        for operation in block.operations:
+            value = operation.attributes.get("val")
+            if operation.type != "const" or not value or value.WhichOneof("value") != "blobFileValue":
+                continue
+            shape = tuple(d.constant.size for d in value.type.tensorType.dimensions)
+            name = operation.outputs[0].name
+            if name == "tags_0_weight_to_fp16" and shape == (len(manifest["labels"]), 1536):
+                weight = reader.read_fp16_data(value.blobFileValue.offset).view(np.float16).reshape(shape).astype(np.float32)
+            elif name == "tags_0_bias_to_fp16" and shape == (len(manifest["labels"]),):
+                bias = reader.read_fp16_data(value.blobFileValue.offset).view(np.float16).astype(np.float32)
+    if weight is None or bias is None:
+        raise ValueError("Baseline must be the shipped joint linear probe (mtg-merp-mert-probes-2)")
+    thresholds = {row["label"]: row.get("validationThreshold", .5) for row in manifest["metrics"]}
+    return {label: (weight[i], bias[i], thresholds[label]) for i, label in enumerate(manifest["labels"])}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
@@ -95,6 +120,7 @@ def main():
     parser.add_argument("--vectors-only", action="store_true")
     parser.add_argument("--emotion-head", type=Path)
     parser.add_argument("--compare-mlp", action="store_true")
+    parser.add_argument("--baseline", type=Path, help="directory containing the previous joint linear probe and manifest")
     parser.add_argument("--manifest-revision", default="mtg-merp-mert-probes-3")
     args = parser.parse_args()
     import coremltools as ct
@@ -155,6 +181,7 @@ def main():
                 print("audio", i, "of", len(paths), "usable", len(features), flush=True)
 
     probes, labels, report = [], [], []
+    baseline = read_linear_baseline(args.baseline) if args.baseline else {}
     validation_artists = sorted({artists[path] for path in splits["val"]})
     shuffled_artists = np.random.default_rng(621).permutation(validation_artists)
     calibration_artists = set(shuffled_artists[::3])
@@ -234,13 +261,19 @@ def main():
             cal_scores = predict(model, val)[calibrate]
             threshold = max(np.quantile(cal_scores, np.linspace(.05, .99, 60)),
                             key=lambda t: metrics(cal_scores, yval[calibrate], t)["F1_at_validation_threshold"])
+            prior = None
+            if tag in baseline:
+                w, b, prior_threshold = baseline[tag]
+                sample_scores = 1 / (1 + np.exp(-np.clip(test[0].numpy() @ w + b, -20, 20)))
+                scores = np.add.reduceat(sample_scores, np.r_[0, np.cumsum(test[1])[:-1]]) / test[1]
+                prior = metrics(scores, ytest, prior_threshold)
             labels.append(tag)
             probes.append(model)
             report.append({"label": tag, "validation": selection, "architecture": "mlp-12" if width else "linear",
                            "architecturesCompared": {("mlp-12" if w else "linear"): result
                                                       for _, w, result in choices},
                            "calibration": metrics(cal_scores, yval[calibrate], threshold),
-                           "test": metrics(predict(model, test), ytest, threshold),
+                           "test": metrics(predict(model, test), ytest, threshold), "previousProbeOnSameTest": prior,
                            "validationThreshold": float(threshold)})
     if not labels:
         raise ValueError("No tags passed the selection criteria")
