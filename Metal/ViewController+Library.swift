@@ -403,6 +403,11 @@ extension ViewController {
         } else {
             favoriteTracks.insert(filename)
         }
+        var changes = listeningTelemetry.favoriteChanges ?? []
+        changes.append(ListeningFavoriteChange(filename: filename,
+            timestamp: Date().timeIntervalSince1970, added: favoriteTracks.contains(filename)))
+        listeningTelemetry.favoriteChanges = Array(changes.suffix(500))
+        saveListeningTelemetry()
         UserDefaults.standard.set(Array(favoriteTracks), forKey: "Metal_Favorites")
         saveSettings()
         publishWidgetRecommendations()
@@ -569,6 +574,7 @@ extension ViewController {
                 playbackQueue = tracks
             }
             prepareDailyMixVibes()
+            refreshIntelligenceIndex()
             Track.preheatArtwork(for: tracks.map(\.url))
             rebuildFiltersRow()
             saveSettings()

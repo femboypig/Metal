@@ -26,7 +26,15 @@ extension ViewController {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(listeningTelemetry) else { return }
-        try? data.write(to: telemetryFileURL, options: .atomic)
+        var url = telemetryFileURL
+        do {
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try url.setResourceValues(values)
+        } catch {
+            print("Could not save local listening history")
+        }
     }
 
     func recordManualSelection(for track: Track) {
@@ -63,7 +71,12 @@ extension ViewController {
         }
         telemetrySessionSource = playbackSource
         telemetrySessionStartedAt = Date()
-        telemetrySessionDuration = track.duration
+        telemetrySessionDuration = audioPlayer?.duration ?? track.duration
+        intelligenceCoverage = ListeningCoverage()
+        intelligenceSeeks.removeAll()
+        intelligenceReplayedRanges.removeAll()
+        intelligenceReplayTarget = nil
+        intelligenceSessionVibe = playbackSource == .pulseVibe ? pulseVibe.rawValue : nil
         telemetrySessionWasManual = pendingManualSelection == filename
         telemetrySessionFavoriteAtStart = favoriteTracks.contains(filename)
         pendingManualSelection = nil
@@ -72,6 +85,7 @@ extension ViewController {
         telemetryLastUptime = ProcessInfo.processInfo.systemUptime
         telemetrySessionFilename = filename
         telemetryLastPlaybackTime = audioPlayer?.currentTime ?? 0
+        intelligenceContinuousPlaybackStart = telemetryLastPlaybackTime
         telemetrySessionListeningSeconds = 0
         saveListeningTelemetry()
     }
@@ -92,6 +106,18 @@ extension ViewController {
               abs(delta - elapsed) < max(0.75, elapsed * 0.15) else { return }
         let listened = min(delta, elapsed)
         telemetrySessionListeningSeconds += listened
+        intelligenceCoverage.record(from: currentTime - listened, to: currentTime)
+        if let target = intelligenceReplayTarget {
+            let end = min(currentTime, target.end)
+            if end > target.start {
+                intelligenceReplayTarget = currentTime >= target.end ? nil : target
+                if let range = intelligenceReplayedRanges.last, range.start == target.start {
+                    intelligenceReplayedRanges[intelligenceReplayedRanges.count - 1] = ListeningRange(start: range.start, end: max(range.end, end))
+                } else if intelligenceReplayedRanges.count < 24 {
+                    intelligenceReplayedRanges.append(ListeningRange(start: target.start, end: end))
+                }
+            }
+        }
         var stats = listeningTelemetry.tracks[filename] ?? TrackListeningTelemetry()
         stats.totalListeningSeconds += listened
         stats.longestListeningSession = max(stats.longestListeningSession, telemetrySessionListeningSeconds)
@@ -104,9 +130,9 @@ extension ViewController {
 
         let endReason = reason ?? (completed ? .completed : pendingListeningEndReason)
         let engagement = telemetrySessionDuration > 0
-            ? min(1, telemetrySessionListeningSeconds / telemetrySessionDuration) : 0
+            ? min(1, intelligenceCoverage.uniqueSeconds / telemetrySessionDuration) : 0
         let rejected = endReason == .dislike || (endReason == .next && engagement < 0.35)
-        if engagement >= 0.85, endReason != .dislike, endReason != .sleepTimer, endReason != .failure {
+        if engagement >= 0.85, endReason != .dislike, endReason != .sleepTimer, endReason != .failure, endReason != .interruption {
             stats.completedPlays += 1
             stats.lastCompletedAt = Date().timeIntervalSince1970
             stats.consecutiveEarlySkips = 0
@@ -123,7 +149,7 @@ extension ViewController {
         listeningTelemetry.tracks[filename] = stats
         let date = Date()
         let started = telemetrySessionStartedAt
-        let event = ListeningSessionEvent(
+        var event = ListeningSessionEvent(
             filename: filename, timestamp: date.timeIntervalSince1970,
             hour: Calendar.current.component(.hour, from: started),
             weekday: Calendar.current.component(.weekday, from: started),
@@ -134,6 +160,10 @@ extension ViewController {
             manuallySelected: telemetrySessionWasManual,
             favorited: favoriteTracks.contains(filename) && !telemetrySessionFavoriteAtStart
         )
+        event.uniqueListenedSeconds = intelligenceCoverage.uniqueSeconds
+        event.seeks = intelligenceSeeks.isEmpty ? nil : intelligenceSeeks
+        event.replayedRanges = intelligenceReplayedRanges.isEmpty ? nil : intelligenceReplayedRanges
+        event.vibe = intelligenceSessionVibe
         var sessions = listeningTelemetry.sessions ?? []
         sessions.append(event)
         listeningTelemetry.sessions = Array(sessions.filter {

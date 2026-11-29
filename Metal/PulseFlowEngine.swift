@@ -5,7 +5,8 @@ import Foundation
 enum PulseFlowEngine {
     static func nextTracks(from candidates: [DailyMixCandidate], vibe: PulseVibe,
         previousTrackID: String?, recentTrackIDs: [String], reservedTrackIDs: Set<String>,
-        previousUpcoming: [String] = [], seed: UInt64, limit: Int = 10) -> [String] {
+        previousUpcoming: [String] = [], seed: UInt64, limit: Int = 10,
+        personalization: [String: Double] = [:], embeddings: [String: [Float]] = [:]) -> [String] {
         guard limit > 0 else { return [] }
         let safe = candidates.filter { $0.recentRejection < 0.7 && $0.fatiguePenalty < 0.6 }
         let trusted = safe.filter { $0.taste >= 0.45 }
@@ -62,7 +63,7 @@ enum PulseFlowEngine {
         }
         while !pool.isEmpty && selected.count < limit {
             let previous = selected.last ?? previousTrackID.flatMap { byID[$0] }
-            let ranked = pool.map { candidate -> (DailyMixCandidate, Double) in
+            let ranked = pool.lazy.map { candidate -> (DailyMixCandidate, Double) in
                 let distance = abs(candidate.vibe.bpm - target.bpm) / 100 * 0.25
                     + abs(candidate.vibe.energy - target.energy) * 0.43
                     + abs(candidate.vibe.brightness - target.brightness) * 0.17
@@ -80,15 +81,21 @@ enum PulseFlowEngine {
                 case .forYou: familiarity = 0
                 }
                 let repeatingArtist = previous.map { artist($0) == artist(candidate) } == true
+                let acousticFlow: Double
+                if let previous, let left = embeddings[previous.id], let right = embeddings[candidate.id] {
+                    let similarity = Double(MetalIntelligence.dot(left, right))
+                    acousticFlow = max(0, similarity) * 0.10 - max(0, similarity - 0.88) * 0.9
+                } else { acousticFlow = 0 }
                 let score = moodFit * 0.48 + candidate.taste * 0.32
+                    + personalization[candidate.id, default: 0] + acousticFlow
                     + flowFit * 0.10 + candidate.contextAffinity * 0.04 + candidate.sessionAffinity * 0.12
                     + familiarity - candidate.recentRejection * 0.65 - candidate.fatiguePenalty * 0.6
                     - (oldUpcoming.contains(candidate.id) ? 0.16 : 0)
                     - (repeatingArtist ? 0.1 : 0) - Double(artists[artist(candidate), default: 0]) * 0.045
                     + noise(candidate.id, step: selected.count) * 0.045
                 return (candidate, score)
-            }.sorted { abs($0.1 - $1.1) > 0.000001 ? $0.1 > $1.1 : $0.0.id < $1.0.id }
-            guard let best = ranked.first?.0 else { break }
+            }.max { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.id > $1.0.id }
+            guard let best = ranked?.0 else { break }
             selected.append(best)
             artists[artist(best), default: 0] += 1
             pool.removeAll { $0.id == best.id }

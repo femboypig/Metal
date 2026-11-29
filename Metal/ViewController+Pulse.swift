@@ -97,7 +97,11 @@ extension ViewController {
             else { action.title = "\(vibe.title) · \(vibe.subtitle)" }
             return action
         }
-        pulseCustomizeButton.menu = UIMenu(title: "Your vibe", children: choices)
+        let reset = UIAction(title: "Reset Music Personalization", attributes: .destructive) { [weak self] _ in
+            self?.confirmIntelligenceReset()
+        }
+        let management = UIMenu(title: "", options: .displayInline, children: [reset])
+        pulseCustomizeButton.menu = UIMenu(title: "Your vibe", children: choices + [management])
         pulseCustomizeButton.accessibilityValue = "\(pulseVibe.title), \(pulseVibe.subtitle)"
     }
 
@@ -108,7 +112,11 @@ extension ViewController {
     }
 
     var pulseHeroState: PulseHeroState {
-        PulseHeroState(hasPlayer: audioPlayer != nil, isVibe: playbackSource == .pulseVibe,
+        let queue = currentQueue
+        let restorableTrack = currentTrackIndex.map {
+            queue.indices.contains($0) && queue[$0].url.lastPathComponent == persistedSettings.lastTrackFile
+        } ?? false
+        return PulseHeroState(hasPlayer: audioPlayer != nil || restorableTrack, isVibe: playbackSource == .pulseVibe,
             isPlaying: audioPlayer?.isPlaying == true, hasTracks: !tracks.isEmpty)
     }
 
@@ -250,7 +258,10 @@ extension ViewController {
         }
     }
 
-    @objc func pulseDidBecomeActive() { updatePulseVisibility() }
+    @objc func pulseDidBecomeActive() {
+        updatePulseVisibility()
+        updateIntelligenceActivity()
+    }
 
     func updatePulseVisibility() {
         guard isViewLoaded, let wave = myWaveView else { return }
@@ -373,6 +384,7 @@ private enum PulseControlArtwork {
 extension ViewController {
     @discardableResult
     func activatePulseVibe() -> Bool {
+        updateIntelligenceActivity()
         let current = currentPlaybackTrack()
         let snapshot = playbackQueueSnapshot()
         let wasPulse = playbackSource == .pulseVibe
@@ -380,7 +392,7 @@ extension ViewController {
             : Array(snapshot.trackIDs.dropFirst((snapshot.currentIndex ?? -1) + 1))
         let recent = wasPulse ? mixSessionRecentIDs : Array((listeningTelemetry.sessions ?? [])
             .filter { $0.source == .pulseVibe }.suffix(64).map(\.filename))
-        let ids = PulseFlowEngine.nextTracks(from: dailyMixCandidates(), vibe: pulseVibe,
+        let ids = intelligentPulseTracks(from: dailyMixCandidates(),
             previousTrackID: current?.url.lastPathComponent, recentTrackIDs: recent,
             reservedTrackIDs: tracks.count > 1 ? Set(current.map { [$0.url.lastPathComponent] } ?? []) : [],
             previousUpcoming: oldUpcoming, seed: UInt64.random(in: .min ... .max))

@@ -89,11 +89,51 @@ struct TrackListeningTelemetry: Codable {
     }
 }
 
+struct ListeningFavoriteChange: Codable {
+    let filename: String
+    let timestamp: TimeInterval
+    let added: Bool
+}
+
 struct ListeningTelemetryDocument: Codable {
     var version = 2
     var tracks: [String: TrackListeningTelemetry] = [:]
     var sessions: [ListeningSessionEvent]?
     var dailyMixQuality: ListeningQuality?
+    var favoriteChanges: [ListeningFavoriteChange]?
+}
+
+struct ListeningRange: Codable {
+    let start: Double
+    let end: Double
+}
+
+struct ListeningCoverage {
+    private(set) var ranges: [ListeningRange] = []
+
+    mutating func record(from: Double, to: Double) {
+        guard from.isFinite, to.isFinite, from >= 0, to > from else { return }
+        if let last = ranges.last, from >= last.start && from <= last.end + 0.05 {
+            ranges[ranges.count - 1] = ListeningRange(start: last.start, end: max(last.end, to))
+        } else if ranges.count < 256 {
+            ranges.append(ListeningRange(start: from, end: to))
+        }
+    }
+
+    var uniqueSeconds: Double {
+        var total = 0.0
+        var end = 0.0
+        for range in ranges.sorted(by: { $0.start < $1.start }) {
+            total += max(0, range.end - max(end, range.start))
+            end = max(end, range.end)
+        }
+        return total
+    }
+}
+
+struct ListeningSeek: Codable {
+    let from: Double
+    let to: Double
 }
 
 struct ListeningSessionEvent: Codable {
@@ -111,11 +151,15 @@ struct ListeningSessionEvent: Codable {
     var mixID: String?
     var manuallySelected: Bool?
     var favorited: Bool?
+    var uniqueListenedSeconds: Double?
+    var seeks: [ListeningSeek]?
+    var replayedRanges: [ListeningRange]?
+    var vibe: String?
 
     // Media position alone is misleading after seeking or resuming.
     var engagement: Double {
         guard let duration, duration > 0 else { return min(1, max(0, progress)) }
-        return min(1, max(0, listenedSeconds / duration))
+        return min(1, max(0, (uniqueListenedSeconds ?? listenedSeconds) / duration))
     }
     var isRejection: Bool {
         if reason == .dislike { return true }
@@ -124,7 +168,7 @@ struct ListeningSessionEvent: Codable {
     var reward: Double {
         if reason == .dislike { return -1 }
         if isRejection { return -0.7 * (1 - engagement) }
-        if reason == .sleepTimer || reason == .failure { return 0 }
+        if reason == .sleepTimer || reason == .failure || reason == .interruption { return 0 }
         return engagement >= 0.65 ? engagement : 0
     }
 }
@@ -134,7 +178,7 @@ enum ListeningSource: String, Codable {
 }
 
 enum ListeningEndReason: String, Codable {
-    case completed, next, previous, selection, dislike, sleepTimer, failure
+    case completed, next, previous, selection, dislike, sleepTimer, failure, interruption
 }
 
 struct ListeningQuality: Codable {

@@ -552,6 +552,9 @@ extension ViewController {
             stopPlaybackDueToSleepTimer()
         }
         guard let player = audioPlayer, player.duration > 0 else { return }
+        if telemetrySessionFilename == nil, player.isPlaying, let track = currentPlaybackTrack() {
+            startListeningTelemetry(for: track, resumed: true)
+        }
 
         updateListeningTelemetry(with: player)
 
@@ -593,6 +596,18 @@ extension ViewController {
         updateListeningTelemetry(with: player)
 
         let position = min(max(0, requestedTime), player.duration)
+        let previous = player.currentTime
+        if telemetrySessionFilename != nil, abs(position - previous) >= 1 {
+            if intelligenceSeeks.count < 48 {
+                intelligenceSeeks.append(ListeningSeek(from: previous, to: position))
+            }
+            // Only count material recently heard in this session. Seeking over
+            // an interval and jumping back must not create positive evidence.
+            let heardFrom = max(intelligenceContinuousPlaybackStart, previous - 45)
+            intelligenceReplayTarget = position < previous - 2 && position >= heardFrom
+                ? ListeningRange(start: position, end: previous) : nil
+            intelligenceContinuousPlaybackStart = position
+        }
         player.currentTime = position
         updateLyrics()
         telemetryLastPlaybackTime = position

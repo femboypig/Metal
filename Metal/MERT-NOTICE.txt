@@ -1,0 +1,11 @@
+MERT-v1-95M by Music Audio Pre-training (M-A-P)
+https://huggingface.co/m-a-p/MERT-v1-95M
+Checkpoint revision 12af15fef9d0ac838c3f475bfbbf26d2060dd4f5
+MERT: Acoustic Music Understanding Model with Large-Scale Self-supervised Training
+https://arxiv.org/abs/2306.00107
+
+Model weights licensed under Creative Commons Attribution-NonCommercial 4.0 International.
+https://creativecommons.org/licenses/by-nc/4.0/legalcode
+
+Metal changes: Core ML conversion, a fixed three-second waveform input and mean
+pooling of layers 6 and 12, with INT8 weight compression and FP16 computation.

@@ -184,6 +184,18 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pendingListeningEndReason: ListeningEndReason = .selection
     var pendingManualSelection: String?
     var telemetrySessionSource: ListeningSource = .library
+    let intelligenceIndexer = IntelligenceIndexer()
+    #if DEBUG
+    var intelligenceDebug: IntelligenceDebug?
+    #endif
+    var intelligenceAnalyses: [String: IntelligenceAnalysis] = [:]
+    var intelligenceIndexGeneration = 0
+    var intelligenceCoverage = ListeningCoverage()
+    var intelligenceSeeks: [ListeningSeek] = []
+    var intelligenceReplayedRanges: [ListeningRange] = []
+    var intelligenceReplayTarget: ListeningRange?
+    var intelligenceContinuousPlaybackStart = 0.0
+    var intelligenceSessionVibe: String?
     var telemetrySessionStartedAt = Date()
     var telemetrySessionDuration: TimeInterval = 0
     var telemetrySessionWasManual = false
@@ -264,6 +276,16 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     override var canBecomeFirstResponder: Bool { true }
 
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        intelligenceIndexer.setEnabled(false)
+        // Drop the largest transient buffers. Global vectors still rank tracks.
+        intelligenceAnalyses = intelligenceAnalyses.mapValues { cached in
+            IntelligenceAnalysis(revision: cached.revision, size: cached.size,
+                modified: cached.modified, embedding: cached.embedding, segments: [])
+        }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
@@ -286,6 +308,8 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         loadDailyMixVibeCache()
         setupUI()
         configureAudioSession()
+        NotificationCenter.default.addObserver(self, selector: #selector(trackIntelligenceInterruption(_:)),
+            name: AVAudioSession.interruptionNotification, object: nil)
         setupRemoteCommands()
         isRestoringPersistentState = true
         loadLocalTracks()
@@ -370,6 +394,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     }
 
     @objc func appWillResignActive() {
+        intelligenceIndexer.setEnabled(false)
         if libraryDisplayLink != nil { setLibraryCollapsed(libraryMotionTarget > 0.5, animated: false) }
         myWaveView?.setRenderingActive(false)
         if let player = audioPlayer {
@@ -384,6 +409,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     @objc func powerStateDidChange() {
         if audioPlayer?.isPlaying == true { startTimer() }
         prepareDailyMixVibes()
+        updateIntelligenceActivity()
         prepareUpcomingTrack()
     }
 

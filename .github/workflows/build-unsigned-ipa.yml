@@ -56,8 +56,16 @@ jobs:
           set -euo pipefail
           xcrun swiftc Metal/PulseExperience.swift Metal/PulseAudioSampler.swift Tests/PulseExperienceChecks.swift -o "$RUNNER_TEMP/pulse-experience-checks"
           "$RUNNER_TEMP/pulse-experience-checks"
-          xcrun swiftc Metal/DailyMixEngine.swift Metal/PulseExperience.swift Metal/PulseFlowEngine.swift Tests/PulseFlowChecks.swift -o "$RUNNER_TEMP/pulse-flow-checks"
+          xcrun swiftc Metal/DailyMixEngine.swift Metal/PulseExperience.swift Metal/ListeningHistory.swift Metal/MetalIntelligence.swift Metal/PulseFlowEngine.swift Tests/PulseFlowChecks.swift -o "$RUNNER_TEMP/pulse-flow-checks"
           "$RUNNER_TEMP/pulse-flow-checks"
+
+      - name: Verify Metal Intelligence and checkpoint parity
+        run: |
+          set -euo pipefail
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/PulseFlowEngine.swift Tests/IntelligenceChecks.swift -o "$RUNNER_TEMP/intelligence-checks"
+          "$RUNNER_TEMP/intelligence-checks"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/MERTCoreMLChecks.swift -o "$RUNNER_TEMP/mert-checks"
+          /usr/bin/time -l "$RUNNER_TEMP/mert-checks" Metal/MERT95M.mlpackage Tests/MERTReference.json
 
       - name: Verify player motion and gestures
         run: |
@@ -125,6 +133,8 @@ jobs:
           with (app / "Info.plist").open("rb") as stream:
               info = plistlib.load(stream)
           assert info["CFBundleVersion"] == os.environ["EXPECTED_BUILD_VERSION"], info["CFBundleVersion"]
+          assert (app / "MERT95M.mlmodelc").is_dir(), "missing offline music encoder"
+          assert (app / "MERT-NOTICE.txt").is_file(), "missing model attribution"
           assert (app / "Fonts/Fraunces72pt-Bold.ttf").is_file(), "missing Fraunces font"
           assert "Fonts/Fraunces72pt-Bold.ttf" in info.get("UIAppFonts", []), "Fraunces is not registered"
           assert (app / "Fonts/Literata72pt-ExtraBold.ttf").is_file(), "missing Cyrillic lyrics font"
