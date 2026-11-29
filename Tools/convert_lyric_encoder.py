@@ -25,7 +25,12 @@ class Encoder(torch.nn.Module):
         self.model = model
 
     def forward(self, tokens, attention):
-        return self.model(input_ids=tokens, attention_mask=attention).last_hidden_state[:, 0, :]
+        states = self.model.embeddings(input_ids=tokens)
+        # BERT's default FP32 minimum becomes -infinity after Core ML's
+        # FP16 cast. In the padding mask this can turn zero * -inf into NaN.
+        mask = (1.0 - attention[:, None, None, :].to(states.dtype)) * -10_000.0
+        encoded = self.model.encoder(states, attention_mask=mask, return_dict=False)
+        return encoded[0][:, 0, :]
 
 
 def main():
@@ -35,7 +40,7 @@ def main():
     p.add_argument("fixture", type=Path)
     args = p.parse_args()
     torch.set_num_threads(3)
-    model, loading = AutoModel.from_pretrained(args.snapshot, local_files_only=True,
+    model, loading = AutoModel.from_pretrained(args.snapshot, local_files_only=True, attn_implementation="eager",
                                              output_loading_info=True)
     if any(name.startswith(("encoder.", "embeddings.")) for name in loading["missing_keys"]):
         raise ValueError(loading)
@@ -46,7 +51,9 @@ def main():
         for text in SAMPLES:
             item = tokenizer(text, padding="max_length", max_length=TOKEN_COUNT, truncation=True, return_tensors="pt")
             tokens, attention = item["input_ids"].int(), item["attention_mask"].int()
-            vector = torch.nn.functional.normalize(encoder(tokens, attention))
+            vector = torch.nn.functional.normalize(model(input_ids=tokens, attention_mask=attention).last_hidden_state[:, 0, :])
+            torch.testing.assert_close(torch.nn.functional.normalize(encoder(tokens, attention)), vector,
+                                       rtol=1e-5, atol=1e-6)
             fixtures.append(dict(text=text, tokens=tokens.flatten().tolist(),
                 mask=attention.flatten().tolist(), vector=vector.flatten().tolist()))
         traced = torch.jit.trace(encoder, (tokens, attention))

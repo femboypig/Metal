@@ -1,6 +1,7 @@
 """Fit reproducible compact probes on real, held-out MTG-Jamendo recordings."""
 import argparse
 from collections import Counter, defaultdict
+import csv
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
@@ -10,6 +11,8 @@ import numpy as np
 
 REV = "259bf7803a3abc66473811d103d8e916940f1042"
 BASE = f"https://huggingface.co/datasets/m-a-p/MTG/resolve/{REV}/"
+JAMENDO_REV = "cafd8e20c265ed84f1e61f1c875327971f43a62f"
+ARTISTS_URL = f"https://raw.githubusercontent.com/MTG/mtg-jamendo-dataset/{JAMENDO_REV}/data/raw_30s_cleantags_50artists.tsv"
 TASKS = {"Genre": "genre", "Mood": "mood/theme", "Instrument": "instrument"}
 
 
@@ -22,6 +25,24 @@ def catalog(root):
                     path = row["audio_path"].removeprefix("data/MTG/")
                     splits[path][group] = (split, set(row["label"]), row["duration"])
     return splits
+
+
+def verify_artist_splits(root, records):
+    manifest = root / "metadata" / "jamendo-artists.tsv"
+    if not manifest.exists():
+        subprocess.run(["curl", "-fsSL", "--retry", "2", ARTISTS_URL, "-o", manifest], check=True)
+    with manifest.open() as rows:
+        id_to_artist = {str(int(row["TRACK_ID"].split("_")[1])): row["ARTIST_ID"]
+                        for row in csv.DictReader(rows, delimiter="\t")}
+    artists, assigned = {}, {}
+    for path, tasks in records.items():
+        track = Path(path).name.split(".")[0]
+        artist = id_to_artist[track]
+        artists[path] = artist
+        for split, _, _ in tasks.values():
+            if assigned.setdefault(artist, split) != split:
+                raise ValueError(f"Jamendo artist appears in more than one split: {artist}")
+    return artists
 
 
 def choose(records, split, cap, seed):
@@ -48,16 +69,20 @@ def metrics(scores, labels, threshold=.5):
     count = int(hits.sum())
     if count == 0 or count == len(hits):
         return None
-    ranks = np.arange(1, len(hits) + 1)
-    ap = float((np.cumsum(hits) / ranks * hits).sum() / count)
-    negatives_after = np.cumsum((1 - hits)[::-1])[::-1]
-    auc = float((negatives_after * hits).sum() / (count * (len(hits) - count)))
+    # Take cumulative points at score boundaries so ties cannot inflate AP or AUROC.
+    ends = np.r_[np.flatnonzero(np.diff(scores[order])), len(hits)-1]
+    positives = np.cumsum(hits)[ends]
+    precision = positives / (ends + 1)
+    recall = positives / count
+    fpr = (ends + 1 - positives) / (len(hits) - count)
+    ap = float(np.dot(precision, np.diff(np.r_[0, recall])))
+    auc = float(np.trapz(np.r_[0, recall], np.r_[0, fpr]))
     tp = int(((scores >= .5) & (labels == 1)).sum())
     f1 = 2 * tp / (count + int((scores >= .5).sum()))
     decisions = scores >= threshold
     threshold_f1 = 2 * int((decisions & (labels == 1)).sum()) / (count + int(decisions.sum()))
     return {"AP": ap, "AUROC": auc, "F1_at_half": f1, "F1_at_validation_threshold": threshold_f1,
-            "positives": count, "samples": len(hits)}
+            "positives": count, "samples": len(hits), "Brier": float(np.mean((scores-labels)**2))}
 
 
 def main():
@@ -69,12 +94,16 @@ def main():
     parser.add_argument("--evaluation-per-task", type=int, default=90)
     parser.add_argument("--vectors-only", action="store_true")
     parser.add_argument("--emotion-head", type=Path)
+    parser.add_argument("--compare-mlp", action="store_true")
+    parser.add_argument("--manifest-revision", default="mtg-merp-mert-probes-3")
     args = parser.parse_args()
     import coremltools as ct
     import torch
-    from convert_mert import load_encoder
+    if not args.vectors_only:
+        from convert_mert import load_encoder
     root = args.root
     records = catalog(root)
+    artists = verify_artist_splits(root, records)
     splits = {split: choose(records, split, cap, 700 + i)
               for i, (split, cap) in enumerate([("train", args.train_per_task), ("val", args.evaluation_per_task), ("test", args.evaluation_per_task)])}
     print({k: len(v) for k, v in splits.items()}, flush=True)
@@ -125,53 +154,106 @@ def main():
             if i % 25 == 0:
                 print("audio", i, "of", len(paths), "usable", len(features), flush=True)
 
-    weights, biases, labels, report = [], [], [], []
-    for group in TASKS:
-        def data(split):
-            usable = [p for p in splits[split] if p in features and group in records[p]]
-            return [features[p] for p in usable], [records[p][group][1] for p in usable]
+    probes, labels, report = [], [], []
+    validation_artists = sorted({artists[path] for path in splits["val"]})
+    shuffled_artists = np.random.default_rng(621).permutation(validation_artists)
+    calibration_artists = set(shuffled_artists[::3])
 
-        train, train_labels = data("train")
-        val, val_labels = data("val")
-        test, test_labels = data("test")
-        for tag in sorted(set().union(*train_labels)):
-            y = [tag in tags for tags in train_labels]
-            yval = np.array([tag in tags for tags in val_labels], dtype=int)
-            ytest = np.array([tag in tags for tags in test_labels], dtype=int)
-            if sum(y) < 12 or yval.sum() < 4 or ytest.sum() < 3:
+    def dataset(group, split):
+        usable = [p for p in splits[split] if p in features and group in records[p]]
+        tracks = [features[p] for p in usable]
+        counts = np.array([len(track) for track in tracks])
+        return (torch.from_numpy(np.concatenate(tracks)), counts,
+                [records[p][group][1] for p in usable], usable)
+
+    def predict(model, data, logits=False):
+        x, counts, _, _ = data
+        with torch.no_grad():
+            values = model(x).flatten()
+            if not logits:
+                values = values.sigmoid()
+            values = values.numpy()
+        return np.add.reduceat(values, np.r_[0, np.cumsum(counts)[:-1]]) / counts
+
+    def fit(train, y, hidden):
+        x, counts, _, _ = train
+        target = torch.tensor(np.repeat(y, counts), dtype=torch.float32)
+        weight = torch.tensor(np.repeat(1 / counts, counts), dtype=torch.float32)
+        model = (torch.nn.Sequential(torch.nn.Linear(1536, hidden), torch.nn.Tanh(), torch.nn.Linear(hidden, 1))
+                 if hidden else torch.nn.Linear(1536, 1))
+        optimizer = torch.optim.LBFGS(model.parameters(), max_iter=55, line_search_fn="strong_wolfe")
+        def objective():
+            optimizer.zero_grad()
+            logits = model(x).flatten()
+            loss = torch.nn.functional.binary_cross_entropy_with_logits(logits, target, weight=weight, reduction="sum")
+            loss = loss / len(y) + .0007 * sum(p.square().sum() for n, p in model.named_parameters() if n.endswith("weight"))
+            loss.backward()
+            return loss
+        optimizer.step(objective)
+        return model.eval()
+
+    for group in TASKS:
+        train, val, test = [dataset(group, split) for split in ("train", "val", "test")]
+        calibrate = np.array([artists[path] in calibration_artists for path in val[3]])
+        select = ~calibrate
+        for tag in sorted(set().union(*train[2])):
+            y, yval, ytest = [np.array([tag in tags for tags in data[2]], dtype=int) for data in (train, val, test)]
+            if y.sum() < 12 or yval[select].sum() < 4 or yval[calibrate].sum() < 3:
                 continue
-            x = torch.from_numpy(np.concatenate(train))
-            target = torch.tensor(np.repeat(y, [len(a) for a in train]), dtype=torch.float32)
-            head = torch.nn.Linear(1536, 1)
-            opt = torch.optim.LBFGS(head.parameters(), max_iter=45, line_search_fn="strong_wolfe")
-            def objective():
-                opt.zero_grad()
-                logits = head(x).flatten()
-                loss = torch.nn.functional.binary_cross_entropy_with_logits(logits, target)
-                loss += .0007 * head.weight.square().sum()
+            if any(np.unique(yval[mask]).size < 2 for mask in (calibrate, select)):
+                continue
+            choices = []
+            for hidden in (0, 12) if args.compare_mlp else (0,):
+                model = fit(train, y, hidden)
+                scores = predict(model, val)
+                score = metrics(scores[select], yval[select])
+                if score:
+                    choices.append((model, hidden, score))
+            if not choices:
+                continue
+            model, width, selection = max(choices, key=lambda x: x[2]["AP"] - (0.01 if x[1] else 0))
+            if selection["AP"] < max(.16, 1.25 * float(yval[select].mean())) or selection["AUROC"] < .60:
+                continue
+            # Fit calibration with artists disjoint from both probe training and architecture selection.
+            logits = torch.tensor(predict(model, val, logits=True)[calibrate], dtype=torch.float32)
+            target = torch.tensor(yval[calibrate], dtype=torch.float32)
+            log_scale = torch.nn.Parameter(torch.zeros(()))
+            intercept = torch.nn.Parameter(torch.zeros(()))
+            optimizer = torch.optim.LBFGS([log_scale, intercept], max_iter=30, line_search_fn="strong_wolfe")
+            def calibration_objective():
+                optimizer.zero_grad()
+                loss = torch.nn.functional.binary_cross_entropy_with_logits(logits * log_scale.exp() + intercept, target)
+                loss += .005 * (log_scale.square() + intercept.square())
                 loss.backward()
                 return loss
-            opt.step(objective)
-            def predict(segments):
-                with torch.no_grad():
-                    return np.array([head(torch.from_numpy(a)).sigmoid().mean().item() for a in segments])
-            val_scores = predict(val)
-            threshold = max(np.quantile(val_scores, np.linspace(.4, .96, 29)),
-                            key=lambda t: metrics(val_scores, yval, t)["F1_at_validation_threshold"])
-            valid = metrics(val_scores, yval, threshold)
-            if not valid or valid["AP"] < max(.16, 1.25 * float(yval.mean())) or valid["AUROC"] < .60:
-                continue
+            optimizer.step(calibration_objective)
+            last = model[-1] if width else model
+            with torch.no_grad():
+                last.weight.mul_(log_scale.exp())
+                last.bias.mul_(log_scale.exp()).add_(intercept)
+            cal_scores = predict(model, val)[calibrate]
+            threshold = max(np.quantile(cal_scores, np.linspace(.05, .99, 60)),
+                            key=lambda t: metrics(cal_scores, yval[calibrate], t)["F1_at_validation_threshold"])
             labels.append(tag)
-            weights.append(head.weight.detach()[0])
-            biases.append(head.bias.detach()[0])
-            report.append({"label": tag, "validation": valid, "test": metrics(predict(test), ytest, threshold),
+            probes.append(model)
+            report.append({"label": tag, "validation": selection, "architecture": "mlp-12" if width else "linear",
+                           "architecturesCompared": {("mlp-12" if w else "linear"): result
+                                                      for _, w, result in choices},
+                           "calibration": metrics(cal_scores, yval[calibrate], threshold),
+                           "test": metrics(predict(model, test), ytest, threshold),
                            "validationThreshold": float(threshold)})
     if not labels:
-        raise ValueError("No tags passed the validation criteria")
-    head = torch.nn.Sequential(torch.nn.Linear(1536, len(labels)), torch.nn.Sigmoid()).eval()
-    with torch.no_grad():
-        head[0].weight.copy_(torch.stack(weights))
-        head[0].bias.copy_(torch.stack(biases))
+        raise ValueError("No tags passed the selection criteria")
+
+    class Classifier(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.probes = torch.nn.ModuleList(probes)
+
+        def forward(self, embedding):
+            return torch.cat([probe(embedding) for probe in self.probes], dim=1).sigmoid()
+
+    head = Classifier().eval()
     output_names = ["scores"]
     emotion = None
     export = head
@@ -205,10 +287,12 @@ def main():
         fixture = {"embedding": sample.flatten().tolist(), "scores": head(sample).flatten().tolist()}
         if emotion:
             fixture["emotion"] = export(sample)[1].flatten().tolist()
-    manifest = dict(revision="mtg-merp-mert-probes-2", dataset=BASE, labels=labels, metrics=report,
+    manifest = dict(revision=args.manifest_revision, dataset=BASE, labels=labels, metrics=report,
+                    artistMapping=ARTISTS_URL, splitPolicy="Recording and artist disjoint; stratified excerpt sampling",
+                    artistCounts={k: len({artists[p] for p in v if p in features}) for k, v in splits.items()},
                     emotion=emotion, trackCounts={k: sum(p in features for p in v) for k, v in splits.items()})
     (args.output / "MusicTags.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    Path("Tests/MusicTagsReference.json").write_text(json.dumps(fixture) + "\n")
+    (args.output / "MusicTagsReference.json").write_text(json.dumps(fixture) + "\n")
     print("Exported", len(labels), "validated tags", flush=True)
 
 

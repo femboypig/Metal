@@ -132,6 +132,13 @@ actor LyricSemanticsIndex {
 
     func details(_ track: URL) -> LyricSemanticProfile? { Self.read(track) }
 
+    func reset() throws {
+        let directory = Self.directory
+        if FileManager.default.fileExists(atPath: directory.path) {
+            try FileManager.default.removeItem(at: directory)
+        }
+    }
+
     func cached(_ tracks: [URL]) -> [String: LyricSemanticProfile] {
         var result: [String: LyricSemanticProfile] = [:]
         for track in tracks {
@@ -176,7 +183,7 @@ actor LyricSemanticsIndex {
                     start: limited[range.lowerBound].start, embedding: vector))
             }
         }
-        guard !passages.isEmpty else { return nil }
+        guard !passages.isEmpty, !Task.isCancelled else { return nil }
         var average = Array(repeating: Float(0), count: 312)
         for passage in passages {
             for i in average.indices { average[i] += passage.embedding[i] }

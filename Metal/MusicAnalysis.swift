@@ -425,6 +425,9 @@ struct MusicTagManifest: Codable {
         let validation: [String: Double]
         let test: [String: Double]?
         var validationThreshold: Double?
+        var architecture: String?
+        var architecturesCompared: [String: [String: Double]]?
+        var calibration: [String: Double]?
     }
     struct Emotion: Codable {
         struct Metric: Codable {
@@ -448,6 +451,9 @@ struct MusicTagManifest: Codable {
     let labels: [String]
     let metrics: [TagMetric]
     let trackCounts: [String: Int]
+    var artistMapping: String?
+    var splitPolicy: String?
+    var artistCounts: [String: Int]?
 }
 
 struct IntelligenceFragmentMatch: Codable {

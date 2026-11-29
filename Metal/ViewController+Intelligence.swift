@@ -32,7 +32,9 @@ extension ViewController {
     func indexIntelligenceLyrics(track: Track, document: LyricsDocument? = nil) {
         let id = track.url.lastPathComponent
         if document == nil && intelligenceLyricProfiles[id] != nil { return }
-        guard UIApplication.shared.applicationState == .active else { return }
+        let active = viewIfLoaded?.window?.windowScene.map { $0.activationState == .foregroundActive }
+            ?? (UIApplication.shared.applicationState == .active)
+        guard active else { return }
         intelligenceLyricTask?.cancel()
         intelligenceLyricTask = Task { [weak self] in
             let base: LyricsDocument?
@@ -150,15 +152,17 @@ extension ViewController {
 
     func confirmIntelligenceReset() {
         let alert = UIAlertController(title: "Reset Music Personalization?",
-            message: "This clears your listening history and saved audio analysis. Your music and Favorites stay on this device.",
+            message: "This clears your listening history and saved music and lyric analysis. Your music, lyrics, and Favorites stay on this device.",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Reset", style: .destructive) { [weak self] _ in
             guard let self else { return }
             self.intelligenceIndexGeneration += 1
             self.intelligenceAnalyses.removeAll()
+            self.intelligenceLyricRestore?.cancel()
+            self.intelligenceLyricTask?.cancel()
+            self.intelligenceLyricProfiles.removeAll()
             self.intelligenceIndexer.reset()
-            self.refreshIntelligenceIndex()
             self.listeningTelemetry = ListeningTelemetryDocument()
             self.telemetrySessionFilename = nil
             self.intelligenceReplayTarget = nil
@@ -171,9 +175,14 @@ extension ViewController {
             self.intelligenceDetails.removeAll()
             self.intelligenceDetailOrder.removeAll()
             self.saveListeningTelemetry()
-            // A later library scan or explicit Vibe launch can rebuild analysis.
             if let track = self.currentPlaybackTrack(), self.audioPlayer?.isPlaying == true {
                 self.startListeningTelemetry(for: track, resumed: true)
+            }
+            self.intelligenceLyricTask?.cancel()
+            Task { [weak self] in
+                do { try await LyricSemanticsIndex.shared.reset() }
+                catch { self?.intelligenceLyricError = error.localizedDescription }
+                self?.refreshIntelligenceIndex()
             }
         })
         present(alert, animated: true)

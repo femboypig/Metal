@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from train_music_tags import BASE, TASKS, catalog, choose
+from train_music_tags import BASE, TASKS, catalog, choose, verify_artist_splits
 
 
 def main(root, train, evaluation):
@@ -16,6 +16,7 @@ def main(root, train, evaluation):
     with ThreadPoolExecutor(9) as executor:
         list(executor.map(metadata, files))
     records = catalog(root)
+    verify_artist_splits(root, records)
     paths = list(dict.fromkeys(sum([choose(records, split, size, 700+i)
         for i, (split, size) in enumerate([("train", train), ("val", evaluation), ("test", evaluation)])], [])))
     def fetch(path):
