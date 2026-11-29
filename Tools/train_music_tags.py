@@ -261,10 +261,39 @@ def main():
         data = np.load(args.emotion_head)
         emotion = json.loads(str(data["metadata"]))
         names = [item["label"] for item in emotion["metrics"]]
-        regressor = torch.nn.Linear(1536, len(names)).eval()
-        with torch.no_grad():
-            regressor.weight.copy_(torch.from_numpy(data["weights"]))
-            regressor.bias.copy_(torch.from_numpy(data["biases"]))
+        if "weights" in data:
+            regressor = torch.nn.Linear(1536, len(names)).eval()
+            with torch.no_grad():
+                regressor.weight.copy_(torch.from_numpy(data["weights"]))
+                regressor.bias.copy_(torch.from_numpy(data["biases"]))
+        else:
+            class Regressors(torch.nn.Module):
+                def __init__(self):
+                    super().__init__()
+                    self.heads = torch.nn.ModuleList()
+                    for index in range(len(names)):
+                        layers = []
+                        for layer in range(2):
+                            key = f"weights_{index}_{layer}"
+                            if key not in data:
+                                break
+                            weights = torch.from_numpy(data[key])
+                            bias = torch.from_numpy(data[f"biases_{index}_{layer}"])
+                            linear = torch.nn.Linear(weights.shape[1], weights.shape[0])
+                            with torch.no_grad():
+                                linear.weight.copy_(weights)
+                                linear.bias.copy_(bias)
+                            if layers:
+                                layers.append(torch.nn.Tanh())
+                            layers.append(linear)
+                        if not layers:
+                            raise ValueError(f"Missing weights for {names[index]}")
+                        self.heads.append(torch.nn.Sequential(*layers))
+
+                def forward(self, embedding):
+                    return torch.cat([head(embedding) for head in self.heads], dim=1)
+
+            regressor = Regressors().eval()
 
         class Probes(torch.nn.Module):
             def __init__(self):
