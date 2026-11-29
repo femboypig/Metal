@@ -1,0 +1,33 @@
+name: Extract DEAM emotion windows
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: xcode-27
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare licensed excerpts and aligned annotations
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/deam.zip"
+          curl -fSL --retry 2 --max-time 480 'https://www.kaggle.com/api/v1/datasets/download/imsparsh/deam-mediaeval-dataset-emotional-analysis-in-music?datasetVersionNumber=1' -o "$archive"
+          python3 Tools/prepare_deam_emotion.py "$archive" "$RUNNER_TEMP/deam"
+      - name: Extract four windows with the bundled MERT checkpoint
+        run: |
+          set -euo pipefail
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/ExtractMusicProbes.swift -o "$RUNNER_TEMP/extract"
+          "$RUNNER_TEMP/extract" Metal/MERT95M.mlpackage "$RUNNER_TEMP/deam" 15,23,31,41
+          test "$(find "$RUNNER_TEMP/deam/vectors-raw" -name '*.f32' | wc -l)" -ge 1000
+      - uses: actions/upload-artifact@v6
+        with:
+          name: deam-annotated-mert-windows
+          path: |
+            ${{ runner.temp }}/deam/vectors-raw
+            ${{ runner.temp }}/deam/targets.json
+          if-no-files-found: error

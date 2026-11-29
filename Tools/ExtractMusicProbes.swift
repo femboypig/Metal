@@ -7,6 +7,10 @@ enum ExtractMusicProbes {
     static func main() throws {
         let args = CommandLine.arguments
         let root = URL(fileURLWithPath: args[2])
+        let starts = args.count > 3 ? args[3].split(separator: ",").compactMap { Double($0) } : [1.5, 5.0]
+        guard !starts.isEmpty && starts.allSatisfy({ $0.isFinite && $0 >= 0 }) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
         let compiled = try MLModel.compileModel(at: URL(fileURLWithPath: args[1]))
         let config = MLModelConfiguration()
         config.computeUnits = .cpuOnly
@@ -23,7 +27,7 @@ enum ExtractMusicProbes {
                 let url = URL(fileURLWithPath: String(path))
                 let vectors: [[Float]] = try autoreleasepool {
                     let source = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-                    return try [1.5, 5.0].compactMap { start in
+                    return try starts.compactMap { start in
                         guard start * source.processingFormat.sampleRate < Double(source.length) else { return nil }
                         let samples = try IntelligenceIndexer.decode(source, start: start).samples
                         guard samples.count >= 71_976 else { return nil }
