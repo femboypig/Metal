@@ -558,7 +558,9 @@ final class IntelligenceIndexer {
             return
         }
         let surveyNeeded = cached.map { !surveyCurrent($0) } ?? true
-        let surveying = special == nil ? isSurvey : surveyNeeded
+        // A replay batch owns its window even if the normal DSP survey has
+        // not reached this track yet.
+        let surveying = replay == nil && (special == nil ? isSurvey : surveyNeeded)
         diagnostics.phase = surveying ? "DSP survey" : "Detailed analysis"
         log(job.id, "Checkpoint", cached == nil ? "Starting with an empty cache" : "Resuming saved windows")
         let queuedReplays = replay == nil ? [] : replayWindows[job.id] ?? []
