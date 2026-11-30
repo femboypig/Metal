@@ -80,6 +80,9 @@
 		CA1400000000000000000003 /* YAMNet-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1400000000000000000103; };
 		CA1400000000000000000004 /* YAMNet-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1400000000000000000104; };
 		CA1400000000000000000005 /* MusicSources.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1400000000000000000105; };
+		CA1500000000000000000001 /* FragmentRetrieval.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1500000000000000000101; };
+		CA1500000000000000000002 /* FragmentProjection.bin in Resources */ = {isa = PBXBuildFile; fileRef = CA1500000000000000000102; };
+		CA1500000000000000000003 /* FragmentProjection.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1500000000000000000103; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -184,6 +187,9 @@
 		CA1400000000000000000103 /* YAMNet-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = YAMNet-LICENSE.txt; sourceTree = "<group>"; };
 		CA1400000000000000000104 /* YAMNet-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = YAMNet-NOTICE.txt; sourceTree = "<group>"; };
 		CA1400000000000000000105 /* MusicSources.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MusicSources.json; sourceTree = "<group>"; };
+		CA1500000000000000000101 /* FragmentRetrieval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FragmentRetrieval.swift; sourceTree = "<group>"; };
+		CA1500000000000000000102 /* FragmentProjection.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = FragmentProjection.bin; sourceTree = "<group>"; };
+		CA1500000000000000000103 /* FragmentProjection.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = FragmentProjection.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -264,6 +270,9 @@
 				CA1400000000000000000103 /* YAMNet-LICENSE.txt */,
 				CA1400000000000000000102 /* YAMNet.mlpackage */,
 				CA1400000000000000000101 /* MusicSources.swift */,
+				CA1500000000000000000103 /* FragmentProjection.json */,
+				CA1500000000000000000102 /* FragmentProjection.bin */,
+				CA1500000000000000000101 /* FragmentRetrieval.swift */,
 				CA1200000000000000000108 /* MusicTags.mlpackage */,
 				CA1200000000000000000104 /* MERT95M.mlpackage */,
 				CA1200000000000000000105 /* MERT-NOTICE.txt */,
@@ -407,6 +416,8 @@
 				CA130000000000000000000A /* BasicPitch-LICENSE.txt in Resources */,
 				CA130000000000000000000F /* BasicPitch-NOTICE.txt in Resources */,
 				CA1400000000000000000005 /* MusicSources.json in Resources */,
+				CA1500000000000000000003 /* FragmentProjection.json in Resources */,
+				CA1500000000000000000002 /* FragmentProjection.bin in Resources */,
 				CA1400000000000000000004 /* YAMNet-NOTICE.txt in Resources */,
 				CA1400000000000000000003 /* YAMNet-LICENSE.txt in Resources */,
 				04C7492F2FEFF60E00B62262 /* LaunchScreen.storyboard in Resources */,
@@ -464,6 +475,7 @@
 				CA130000000000000000000D /* MusicTranscription.swift in Sources */,
 				CA1400000000000000000002 /* YAMNet.mlpackage in Sources */,
 				CA1400000000000000000001 /* MusicSources.swift in Sources */,
+				CA1500000000000000000001 /* FragmentRetrieval.swift in Sources */,
 				F40000000000000000000002 /* ViewController+Collections.swift in Sources */,
 				F40000000000000000000001 /* LibraryCollectionEngine.swift in Sources */,
 				F30000000000000000000002 /* ViewController+MixSession.swift in Sources */,

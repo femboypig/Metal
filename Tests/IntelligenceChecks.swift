@@ -94,6 +94,14 @@ enum IntelligenceChecks {
         let result = MetalIntelligence.evaluate(candidates: candidates, analyses: heldOutCatalog,
             events: heldOut, splitAt: now - 10, vibe: .discover, k: 1)
         expect(result?.recall == 1 && result?.ndcg == 1)
+        let signature = Data([127] + Array(repeating: 0, count: FragmentRetrieval.dimensions - 1))
+        var compressedFragment = analysis([0, 0, 1])
+        compressedFragment.fragmentAnchors = [FragmentAnchor(start: 18, end: 21, signature: signature)]
+        var queryProfile = profile
+        queryProfile.fragmentQueries = [(signature, 1.1)]
+        let compressedEvidence = MetalIntelligence.evidence(for: compressedFragment.globalOnly,
+            id: "compressed-fragment", profile: queryProfile)
+        expect(compressedEvidence.fragment > 0.98 && compressedEvidence.preference == 0)
         var instruments = MusicTaste()
         let yamnet = MusicDescriptor(id: "instrument---synthesizer", value: 0.8, source: "YAMNet", confidence: 0.8)
         let probe = MusicDescriptor(id: yamnet.id, value: 0.8, source: "MERT probe", confidence: 0.8)

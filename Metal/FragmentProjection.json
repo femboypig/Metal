@@ -1,0 +1,13 @@
+{
+  "revision": "mert-l6l12-mtg-fragment-svd-int8-v1",
+  "dimensions": 256,
+  "sourceDimensions": 1536,
+  "trainWindows": 4658,
+  "trainRecordings": 2573,
+  "testWindows": 815,
+  "testRecordings": 440,
+  "recallAt10": 0.9257668711656443,
+  "cosineMAE": 0.016107963398098946,
+  "procedure": "MTG-Jamendo artist-disjoint split; exact raw MERT cosine neighbors excluding the query recording",
+  "weights": "Row-major little-endian FP16; individual search vectors quantized to signed INT8"
+}

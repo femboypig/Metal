@@ -14,6 +14,7 @@ struct IntelligenceSegment: Codable {
     var spectrum: IntelligenceSpectrum?
     var stereoSideEnergy: Float?
     var tags: [MusicDescriptor]?
+    var fragmentSignature: Data?
 }
 
 struct IntelligenceAnalysis: Codable {
@@ -29,6 +30,8 @@ struct IntelligenceAnalysis: Codable {
     var probeRevision: String?
     var lyricEmbedding: [Float]?
     var tags: [MusicDescriptor]?
+    var fragmentRevision: String?
+    var fragmentAnchors: [FragmentAnchor]?
 
     var acousticDescriptors: [MusicDescriptor] { survey?.descriptors ?? [] }
     var descriptorCount: Int { acousticDescriptors.count + (tags?.count ?? 0) }
@@ -52,7 +55,8 @@ struct IntelligenceAnalysis: Codable {
         compactSurvey?.transcription?.notes = []
         compactSurvey?.soundSources?.frames = []
         return IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding,
-            segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision, lyricEmbedding: lyricEmbedding, tags: tags)
+            segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision, lyricEmbedding: lyricEmbedding, tags: tags,
+            fragmentRevision: fragmentRevision, fragmentAnchors: fragmentAnchors)
     }
 }
 
@@ -242,6 +246,7 @@ enum MetalIntelligence {
         var context: [Cluster] = []
         var negative: [Cluster] = []
         var fragments: [Cluster] = []
+        var fragmentQueries: [(signature: Data, weight: Float)] = []
         var semantic: [Cluster] = []
         var semanticNegative: [Cluster] = []
         var session: [Cluster] = []
@@ -397,6 +402,11 @@ enum MetalIntelligence {
                     reward: 0.8, currentSession: false)
             }
         }
+        if !profile.fragments.isEmpty, let projection = FragmentRetrieval.matrix {
+            profile.fragmentQueries = profile.fragments.compactMap { cluster in
+                FragmentRetrieval.signature(cluster.center, matrix: projection).map { ($0, cluster.weight) }
+            }
+        }
         profile.completion = completion.mapValues { ($0.0 + 1) / ($0.1 + 2) }
         profile.skip = skips.mapValues { ($0.0 + 0.5) / ($0.1 + 2) }
         profile.noveltyAcceptance = (novelty.success + 2) / (novelty.total + 4)
@@ -432,8 +442,18 @@ enum MetalIntelligence {
             evidence.context = affinity(analysis.embedding, profile.context)
             evidence.avoidance = affinity(analysis.embedding, profile.negative)
             if !profile.fragments.isEmpty {
-                evidence.fragment = analysis.segments.map { affinity($0.embedding, profile.fragments) }.max()
-                    ?? (affinity(analysis.embedding, profile.fragments) * 0.6)
+                if !analysis.segments.isEmpty {
+                    evidence.fragment = analysis.segments.map { affinity($0.embedding, profile.fragments) }.max() ?? 0
+                } else if let anchors = analysis.fragmentAnchors, !anchors.isEmpty, !profile.fragmentQueries.isEmpty {
+                    evidence.fragment = anchors.map { anchor in
+                        profile.fragmentQueries.map { query in
+                            let similarity = FragmentRetrieval.cosine(anchor.signature, query.signature)
+                            return max(0, (similarity - 0.45) / 0.55) * Double(min(1, query.weight / 1.1))
+                        }.max() ?? 0
+                    }.max() ?? 0
+                } else {
+                    evidence.fragment = affinity(analysis.embedding, profile.fragments) * 0.6
+                }
             }
         }
         return evidence

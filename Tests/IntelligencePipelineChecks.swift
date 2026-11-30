@@ -63,6 +63,12 @@ enum IntelligencePipelineChecks {
         wait("No persisted YAMNet voice and instrument scores") {
             records[id]?.tags?.contains(where: { $0.id == "instrument---voice" && $0.source.contains("YAMNet") }) == true
         }
+        guard let anchors = records[id]?.fragmentAnchors, let anchor = anchors.first else {
+            fatalError("No compact fragment search anchors in the index")
+        }
+        precondition(anchors.count <= FragmentRetrieval.maximumAnchors
+            && anchor.signature.count == FragmentRetrieval.dimensions
+            && abs(FragmentRetrieval.cosine(anchor.signature, anchor.signature) - 1) < 1e-6)
         var details: IntelligenceAnalysis?
         indexer.loadDetails(id: id) { details = $0 }
         wait("No persisted segment details") { !(details?.segments ?? []).isEmpty }
@@ -96,6 +102,7 @@ enum IntelligencePipelineChecks {
         reopened.update(urls: [audio], root: cache) { _, result in restored = result }
         wait("A fresh worker failed to publish disk state before activation") { restored != nil }
         precondition(restored?.embedding.count == 1536)
+        precondition(restored?.fragmentAnchors?.first?.signature == anchors.first?.signature)
         var reopenedStatus: IntelligenceIndexStats?
         reopened.snapshot { reopenedStatus = $0 }
         wait("No reopened index status") { reopenedStatus != nil }

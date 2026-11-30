@@ -58,3 +58,8 @@ https://cvml.unige.ch/databases/DEAM/
 DEAM terms: Creative Commons Attribution–NonCommercial, as stated in the
 dataset manual. The IPA contains trained weights and aggregate evaluation
 metrics. MediaEval recordings and annotations are excluded from the IPA.
+
+FragmentProjection derives a low-dimensional search transform from frozen
+MERT embeddings of the artist-disjoint MTG-Jamendo sample corpus. It uses
+the same noncommercial terms as the bundled MERT and MTG-Jamendo components.
+The transform and aggregate retrieval evaluation exclude the audio excerpts.

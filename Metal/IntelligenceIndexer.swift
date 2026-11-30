@@ -286,11 +286,15 @@ final class IntelligenceIndexer {
         return result.probeRevision == revision && result.segments.allSatisfy { $0.tags != nil }
     }
 
+    private func fragmentsCurrent(_ result: IntelligenceAnalysis) -> Bool {
+        result.segments.isEmpty || result.fragmentRevision == FragmentRetrieval.revision || FragmentRetrieval.matrix == nil
+    }
+
     private func surveyCurrent(_ result: IntelligenceAnalysis) -> Bool {
         guard let duration = result.duration else { return false }
         let completed = result.survey?.dspComplete ?? ((result.survey?.coveredUntil ?? 0) >= duration - 0.02)
         return completed && result.survey?.rhythmRevision == MusicDSP.rhythmRevision
-            && result.survey?.loudnessComplete == true && probesCurrent(result)
+            && result.survey?.loudnessComplete == true && probesCurrent(result) && fragmentsCurrent(result)
     }
 
     private func detailCurrent(_ result: IntelligenceAnalysis) -> Bool {
@@ -472,10 +476,28 @@ final class IntelligenceIndexer {
                 descriptors: section.descriptors.filter { $0.source == "DSP" } + tags + notes,
                 embedding: survey.sections[index].embedding, boundarySource: section.boundarySource)
         }
+        var anchors = previous?.fragmentAnchors
+        var fragmentRevision = previous?.fragmentRevision
+        if !segments.isEmpty, let projection = FragmentRetrieval.matrix {
+            let changed = fragmentRevision != FragmentRetrieval.revision || segments.count != (previous?.segments.count ?? 0)
+            if changed {
+                if fragmentRevision != FragmentRetrieval.revision {
+                    for i in segments.indices { segments[i].fragmentSignature = nil }
+                }
+                for i in segments.indices where segments[i].fragmentSignature == nil {
+                    segments[i].fragmentSignature = FragmentRetrieval.signature(segments[i].embedding, matrix: projection)
+                }
+                anchors = FragmentRetrieval.anchors(segments.compactMap { segment in
+                    segment.fragmentSignature.map { FragmentAnchor(start: segment.start, end: segment.end, signature: $0) }
+                })
+                fragmentRevision = FragmentRetrieval.revision
+            }
+        }
         return IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: job.size, modified: job.modified,
             embedding: aggregate(segments) ?? [], segments: segments, survey: survey,
             detailCursor: cursor, duration: duration, probeRevision: revision,
-            tags: MusicSourceTimeline.merge(MusicTagModel.average(segments), detected))
+            tags: MusicSourceTimeline.merge(MusicTagModel.average(segments), detected),
+            fragmentRevision: fragmentRevision, fragmentAnchors: anchors)
     }
 
     private func advanceSources(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey,

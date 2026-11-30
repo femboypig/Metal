@@ -135,6 +135,7 @@ private struct IntelligenceDiagnosticReport: Codable {
     let unavailable: [String]
     let training: MusicTagManifest?
     let soundSourceTraining: MusicSourceManifest?
+    let fragmentProjection: FragmentProjectionReport?
     let device: IntelligenceDeviceReport
     let index: IntelligenceIndexStats
     let profile: IntelligenceProfileReport
@@ -276,13 +277,37 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         current.similarFragments = []
         inspection = current
         let id = current.trackID
-        owner?.intelligenceIndexer.inspect(ids: current.similarTracks.map(\.trackID), embedding: segment.embedding) { [weak self] matches in
-            guard let self, self.inspection?.trackID == id,
-                  self.inspection?.comparedSegment?.start == segment.start else { return }
-            self.inspection?.similarFragments = matches
-            self.rebuild()
+        guard let owner else { return }
+        let fallback = current.similarTracks.map(\.trackID)
+        let summaries = owner.intelligenceAnalyses
+        let indexer = owner.intelligenceIndexer
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var ids: [String] = []
+            if let projection = FragmentRetrieval.matrix,
+               let query = segment.fragmentSignature ?? FragmentRetrieval.signature(segment.embedding, matrix: projection) {
+                ids = Self.fragmentShortlist(summaries, query: query, excluding: id)
+            }
+            var seen = Set<String>()
+            ids = Array((ids + fallback).filter { seen.insert($0).inserted }.prefix(16))
+            indexer.inspect(ids: ids, embedding: segment.embedding) { [weak self] matches in
+                guard let self, self.inspection?.trackID == id,
+                      self.inspection?.comparedSegment?.start == segment.start else { return }
+                self.inspection?.similarFragments = matches
+                self.rebuild()
+            }
         }
         rebuild()
+    }
+
+    nonisolated private static func fragmentShortlist(_ analyses: [String: IntelligenceAnalysis],
+                                          query: Data, excluding: String) -> [String] {
+        let matches: [(String, Double)] = analyses.compactMap { id, analysis in
+            guard id != excluding, analysis.fragmentRevision == FragmentRetrieval.revision,
+                  let anchors = analysis.fragmentAnchors,
+                  let score = anchors.map({ FragmentRetrieval.cosine(query, $0.signature) }).max() else { return nil }
+            return (id, score)
+        }
+        return matches.sorted { a, b in a.1 == b.1 ? a.0 < b.0 : a.1 > b.1 }.prefix(12).map(\.0)
     }
 
     private func compare() {
@@ -366,6 +391,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("YAMNet instruments and vocals",
                     "\(stats.soundSourceStatus ?? "Queued") · \(MusicSourceModel.manifest?.labels.count ?? 0) labels · \(size("YAMNet").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
                 ("Basic Pitch", "\(stats.pitchStatus ?? "Queued") · \(TranscribedMusic.revision) · \(size("BasicPitch").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
+                ("Fragment retrieval", FragmentRetrieval.report.map { "MTG-Jamendo · Recall@10 " + format($0.recallAt10) } ?? "Unavailable", nil),
                 ("Lyric semantics", owner?.intelligenceLyricError ?? "\(owner?.intelligenceLyricProfiles.count ?? 0) indexed texts · CPU · \(LyricSemanticProfile.revision)", nil),
                 ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(TranscribedMusic.descriptorIDs.count) note-derived + \(model?.descriptorIDs.count ?? 0) MERT tags and emotion · \(MusicSourceModel.manifest?.labels.count ?? 0) instrument/voice labels before deduplication", nil)
             ]),
@@ -489,7 +515,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         rows.append(("Similar tracks · MERT", inspection.similarTracks.map {
             (titleFor($0.trackID), "Cosine \(format(Double($0.similarity)))", nil)
         }))
-        rows.append(("Similar fragments · MERT shortlist", inspection.similarFragments.map {
+        rows.append(("Similar fragments · full MERT reranking", inspection.similarFragments.map {
             (titleFor($0.trackID), "\(format($0.start))–\(format($0.end)) s · cosine \(format(Double($0.similarity)))", nil)
         }))
     }
@@ -543,7 +569,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 .init(model: "MTG-Jamendo MERT probes", revision: MusicTagModel.manifest?.revision ?? "Unavailable",
                     compiledBytes: size("MusicTags"), computeUnits: "cpuOnly", measuredDevices: nil)
             ], supported: repertoire, unavailable: unavailable, training: MusicTagModel.manifest,
-            soundSourceTraining: MusicSourceModel.manifest, device: IntelligenceDeviceReport(),
+            soundSourceTraining: MusicSourceModel.manifest, fragmentProjection: FragmentRetrieval.report, device: IntelligenceDeviceReport(),
             index: stats, profile: profile(), recommendations: comparison, track: inspection)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
