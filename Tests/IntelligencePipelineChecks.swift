@@ -60,9 +60,13 @@ enum IntelligencePipelineChecks {
             wait("Missing failed-index detail") { clues.count == 8 }
             fatalError("Note analysis did not complete: \(clues.joined(separator: " | "))")
         }
+        wait("No persisted YAMNet voice and instrument scores") {
+            records[id]?.tags?.contains(where: { $0.id == "instrument---voice" && $0.source.contains("YAMNet") }) == true
+        }
         var details: IntelligenceAnalysis?
         indexer.loadDetails(id: id) { details = $0 }
         wait("No persisted segment details") { !(details?.segments ?? []).isEmpty }
+        precondition(details?.survey?.soundSources?.frames.isEmpty == false)
 
         let now = Date().timeIntervalSince1970
         let history = (0..<18).map { i -> ListeningSessionEvent in

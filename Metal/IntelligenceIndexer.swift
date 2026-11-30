@@ -44,6 +44,8 @@ final class IntelligenceIndexer {
     private var pitchModel: MLModel?
     private let pitchURL = Bundle.main.url(forResource: "BasicPitch", withExtension: "mlmodelc")
     private var pitchUnavailable = false
+    private let soundSources = Bundle.main.url(forResource: "YAMNet", withExtension: "mlmodelc").map { MusicSourceModel(url: $0) }
+    private var sourceUnavailable = false
     private var root: URL?
     private var report: ((String, IntelligenceAnalysis) -> Void)?
 
@@ -62,6 +64,7 @@ final class IntelligenceIndexer {
             self.diagnostics.total = urls.count
             self.neuralUnavailable = false
             self.pitchUnavailable = false
+            self.sourceUnavailable = false
             self.jobs = urls.compactMap { url in
                 guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
                       let size = values.fileSize, let modified = values.contentModificationDate else {
@@ -118,6 +121,7 @@ final class IntelligenceIndexer {
             self.priorityIDs.removeAll()
             self.neuralUnavailable = false
             self.pitchUnavailable = false
+            self.sourceUnavailable = false
             let total = self.diagnostics.total
             let skipped = self.diagnostics.skipped
             self.diagnostics = IntelligenceIndexStats()
@@ -214,6 +218,10 @@ final class IntelligenceIndexer {
                 result.tagStatus = "Missing compiled model or manifest"
             }
             if self.pitchURL == nil { result.pitchStatus = "Missing compiled model" }
+            result.soundSourceLoaded = self.soundSources?.loaded
+            if self.soundSources == nil || MusicSourceModel.manifest == nil {
+                result.soundSourceStatus = "Missing compiled model or manifest"
+            }
             result.cacheEntries = self.richCache.count
             result.pauseReason = self.pauseReason
             if let root = self.root, let files = try? FileManager.default.contentsOfDirectory(
@@ -235,6 +243,7 @@ final class IntelligenceIndexer {
         model = nil
         models.release()
         pitchModel = nil
+        soundSources?.release()
     }
 
     private func remember(_ result: IntelligenceAnalysis, id: String) {
@@ -291,7 +300,15 @@ final class IntelligenceIndexer {
         let pitchComplete = pitchUnavailable || pitchURL == nil || audioDuration <= 0.001
             || (pitch?.revision == TranscribedMusic.revision
                 && Double(pitch?.checkpoint ?? 0) / MusicNoteDecoder.sampleRate >= audioDuration - 0.0001)
-        return mertComplete && pitchComplete
+        let sourcesComplete: Bool
+        if let manifest = MusicSourceModel.manifest, soundSources != nil, !sourceUnavailable {
+            let sources = result.survey?.soundSources
+            sourcesComplete = audioDuration <= 0.001 || (sources?.revision == manifest.revision
+                && (sources?.cursor ?? 0) >= audioDuration - 0.0001)
+        } else {
+            sourcesComplete = true
+        }
+        return mertComplete && pitchComplete && sourcesComplete
     }
 
     private func runOne() {
@@ -436,11 +453,19 @@ final class IntelligenceIndexer {
             survey.descriptors.removeAll { $0.source == "Basic Pitch" }
             survey.descriptors += transcription.descriptors()
         }
+        if !surveying && starts.isEmpty, !sourceUnavailable, let soundSources, let manifest = MusicSourceModel.manifest {
+            advanceSources(file, duration: duration, survey: &survey, classifier: soundSources, manifest: manifest)
+        }
+        let manifest = MusicSourceModel.manifest
+        let detected = manifest.flatMap { survey.soundSources?.descriptors($0) } ?? []
         for index in survey.sections.indices {
             let section = survey.sections[index]
             let inside = segments.filter { $0.start < section.end && $0.end > section.start }
             survey.sections[index].embedding = aggregate(inside)
-            let tags = MusicTagModel.average(inside)
+            let observed = manifest.flatMap {
+                survey.soundSources?.descriptors($0, from: section.start, through: section.end)
+            } ?? []
+            let tags = MusicSourceTimeline.merge(MusicTagModel.average(inside), observed)
             let notes = survey.transcription?.descriptors(from: section.start, through: section.end) ?? []
             survey.sections[index] = MusicSection(start: section.start, end: section.end,
                 boundaryStrength: section.boundaryStrength, repeatedSection: section.repeatedSection,
@@ -449,7 +474,53 @@ final class IntelligenceIndexer {
         }
         return IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: job.size, modified: job.modified,
             embedding: aggregate(segments) ?? [], segments: segments, survey: survey,
-            detailCursor: cursor, duration: duration, probeRevision: revision, tags: MusicTagModel.average(segments))
+            detailCursor: cursor, duration: duration, probeRevision: revision,
+            tags: MusicSourceTimeline.merge(MusicTagModel.average(segments), detected))
+    }
+
+    private func advanceSources(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey,
+                                classifier: MusicSourceModel, manifest: MusicSourceManifest) {
+        guard #available(iOS 16, *) else {
+            sourceUnavailable = true
+            diagnostics.soundSourceStatus = "Requires iOS 16"
+            return
+        }
+        var state = survey.soundSources.flatMap { $0.revision == manifest.revision ? $0 : nil }
+            ?? MusicSourceTimeline(revision: manifest.revision)
+        for _ in 0..<12 where canAnalyze && state.cursor < duration - 0.0001 {
+            let from = state.cursor
+            let to = min(duration, from + MusicSourceModel.seconds)
+            let wave: [Float]
+            do {
+                wave = try Self.decode(file, start: from, sampleRate: MusicSourceModel.sampleRate,
+                    sampleCount: MusicSourceModel.samples).samples
+            } catch {
+                diagnostics.soundSourceStatus = "PCM window unavailable: " + error.localizedDescription
+                state.cursor = to
+                continue
+            }
+            do {
+                try autoreleasepool {
+                    guard wave.count >= 4_000 else { return }
+                    let started = ProcessInfo.processInfo.systemUptime
+                    let activations = try classifier.predict(wave, labels: manifest.labels)
+                    let elapsed = ProcessInfo.processInfo.systemUptime - started
+                    state.frames.append(.init(start: from, end: min(to, from + Double(wave.count) / MusicSourceModel.sampleRate),
+                                               activations: activations))
+                    var measurements = diagnostics.soundSourceInferenceSeconds ?? []
+                    measurements.append(elapsed)
+                    if measurements.count > 512 { measurements.removeFirst(128) }
+                    diagnostics.soundSourceInferenceSeconds = measurements
+                    diagnostics.soundSourceStatus = "Inference completed"
+                }
+            } catch {
+                sourceUnavailable = true
+                diagnostics.soundSourceStatus = "Inference failed: " + error.localizedDescription
+                break
+            }
+            state.cursor = to
+        }
+        survey.soundSources = state
     }
 
     private func advancePitch(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey, modelURL: URL) {

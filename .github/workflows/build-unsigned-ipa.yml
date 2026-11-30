@@ -57,17 +57,17 @@ jobs:
           set -euo pipefail
           xcrun swiftc Metal/PulseExperience.swift Metal/PulseAudioSampler.swift Tests/PulseExperienceChecks.swift -o "$RUNNER_TEMP/pulse-experience-checks"
           "$RUNNER_TEMP/pulse-experience-checks"
-          xcrun swiftc Metal/DailyMixEngine.swift Metal/PulseExperience.swift Metal/ListeningHistory.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Tests/PulseFlowChecks.swift -o "$RUNNER_TEMP/pulse-flow-checks"
+          xcrun swiftc Metal/DailyMixEngine.swift Metal/PulseExperience.swift Metal/ListeningHistory.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Tests/PulseFlowChecks.swift -o "$RUNNER_TEMP/pulse-flow-checks"
           "$RUNNER_TEMP/pulse-flow-checks"
 
       - name: Verify Metal Intelligence and checkpoint parity
         run: |
           set -euo pipefail
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Tests/IntelligenceChecks.swift -o "$RUNNER_TEMP/intelligence-checks"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Tests/IntelligenceChecks.swift -o "$RUNNER_TEMP/intelligence-checks"
           "$RUNNER_TEMP/intelligence-checks"
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Tests/MusicAnalysisChecks.swift -o "$RUNNER_TEMP/music-analysis-checks"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Tests/MusicAnalysisChecks.swift -o "$RUNNER_TEMP/music-analysis-checks"
           "$RUNNER_TEMP/music-analysis-checks"
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/MERTCoreMLChecks.swift -o "$RUNNER_TEMP/mert-checks"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/MERTCoreMLChecks.swift -o "$RUNNER_TEMP/mert-checks"
           /usr/bin/time -l "$RUNNER_TEMP/mert-checks" Metal/MERT95M.mlpackage Tests/MERTReference.json Metal/MusicTags.mlpackage Tests/MusicTagsReference.json Metal/MusicTags.json
 
       - name: Verify intelligence indexing and history integration
@@ -84,21 +84,28 @@ jobs:
           xcrun coremlcompiler compile Metal/MERT95M.mlpackage "$app/Resources"
           xcrun coremlcompiler compile Metal/MusicTags.mlpackage "$app/Resources"
           xcrun coremlcompiler compile Metal/BasicPitch.mlpackage "$app/Resources"
-          cp Metal/MusicTags.json "$app/Resources/"
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/IntelligencePipelineChecks.swift -o "$app/MacOS/IntelligenceChecks"
+          xcrun coremlcompiler compile Metal/YAMNet.mlpackage "$app/Resources"
+          cp Metal/MusicTags.json Metal/MusicSources.json "$app/Resources/"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/IntelligencePipelineChecks.swift -o "$app/MacOS/IntelligenceChecks"
           "$app/MacOS/IntelligenceChecks"
 
       - name: Verify bilingual lyric semantics and tokenizer parity
         run: |
           set -euo pipefail
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Metal/LyricSemantics.swift Tests/LyricEncoderChecks.swift -o "$RUNNER_TEMP/lyric-encoder-checks"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Metal/LyricSemantics.swift Tests/LyricEncoderChecks.swift -o "$RUNNER_TEMP/lyric-encoder-checks"
           "$RUNNER_TEMP/lyric-encoder-checks" Metal/LyricEncoder.mlpackage Metal/LyricVocabulary.txt Tests/LyricEncoderReference.json
 
       - name: Verify Basic Pitch on human vocal recordings
         run: |
           set -euo pipefail
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/BasicPitchChecks.swift -o "$RUNNER_TEMP/basic-pitch-checks"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/BasicPitchChecks.swift -o "$RUNNER_TEMP/basic-pitch-checks"
           "$RUNNER_TEMP/basic-pitch-checks" Metal/BasicPitch.mlpackage Tests/BasicPitchFixtures
+
+      - name: Verify on-device instrument and voice classifier
+        run: |
+          set -euo pipefail
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/YAMNetChecks.swift -o "$RUNNER_TEMP/source-model-checks"
+          "$RUNNER_TEMP/source-model-checks" Metal/YAMNet.mlpackage Tests/YAMNetFixtures
 
       - name: Verify player motion and gestures
         run: |
@@ -172,6 +179,10 @@ jobs:
           assert (app / "BasicPitch.mlmodelc").is_dir(), "missing transcription model"
           assert (app / "BasicPitch-LICENSE.txt").is_file(), "missing transcription model license"
           assert (app / "BasicPitch-NOTICE.txt").is_file(), "missing transcription model attribution"
+          assert (app / "YAMNet.mlmodelc").is_dir(), "missing instrument and voice classifier"
+          assert (app / "MusicSources.json").is_file(), "missing instrument and voice metrics"
+          assert (app / "YAMNet-LICENSE.txt").is_file(), "missing YAMNet license"
+          assert (app / "YAMNet-NOTICE.txt").is_file(), "missing YAMNet attribution"
           assert (app / "Fonts/Fraunces72pt-Bold.ttf").is_file(), "missing Fraunces font"
           assert "Fonts/Fraunces72pt-Bold.ttf" in info.get("UIAppFonts", []), "Fraunces is not registered"
           assert (app / "Fonts/Literata72pt-ExtraBold.ttf").is_file(), "missing Cyrillic lyrics font"

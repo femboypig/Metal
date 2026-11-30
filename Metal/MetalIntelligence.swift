@@ -50,6 +50,7 @@ struct IntelligenceAnalysis: Codable {
         compactSurvey?.chords = []
         compactSurvey?.loudness = nil
         compactSurvey?.transcription?.notes = []
+        compactSurvey?.soundSources?.frames = []
         return IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding,
             segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision, lyricEmbedding: lyricEmbedding, tags: tags)
     }

@@ -1,0 +1,15 @@
+YAMNet audio event classifier, developed by Google LLC.
+Copyright 2019 The TensorFlow Authors.
+https://github.com/tensorflow/models/tree/8f3b2e48fff92a7fa8d504908b51a6eb51e868a0/research/audioset/yamnet
+https://storage.googleapis.com/audioset/yamnet.h5
+Original code and weights: Apache License, Version 2.0.
+Metal ports the original weights and signal preprocessing to Core ML FP16.
+AudioSet sound category names are from the AudioSet ontology, CC BY-SA 4.0.
+https://github.com/audioset/ontology
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Validation uses excerpts from OpenMIC-2018, CC BY 4.0.
+Eric J. Humphrey, Simon Durand, and Brian McFee.
+https://doi.org/10.5281/zenodo.1432913
+Individual audio recording licenses are assigned by their rights holders.
+OpenMIC recordings and ground-truth labels are excluded from the IPA.

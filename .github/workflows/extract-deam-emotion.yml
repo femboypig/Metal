@@ -21,7 +21,7 @@ jobs:
       - name: Extract four windows with the bundled MERT checkpoint
         run: |
           set -euo pipefail
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/ExtractMusicProbes.swift -o "$RUNNER_TEMP/extract"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/ExtractMusicProbes.swift -o "$RUNNER_TEMP/extract"
           "$RUNNER_TEMP/extract" Metal/MERT95M.mlpackage "$RUNNER_TEMP/deam" 15,23,31,41
           test "$(find "$RUNNER_TEMP/deam/vectors-raw" -name '*.f32' | wc -l)" -ge 1000
       - uses: actions/upload-artifact@v6

@@ -31,7 +31,7 @@ jobs:
           python Tools/prepare_music_probes.py "$RUNNER_TEMP/music-probes" "$TRAIN_PER_TASK" "$EVALUATION_PER_TASK"
       - name: Extract shipped Core ML embeddings
         run: |
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/ExtractMusicProbes.swift -o "$RUNNER_TEMP/extract"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/ExtractMusicProbes.swift -o "$RUNNER_TEMP/extract"
           "$RUNNER_TEMP/extract" Metal/MERT95M.mlpackage "$RUNNER_TEMP/music-probes"
           python - "$RUNNER_TEMP/music-probes" <<'PY'
           from pathlib import Path

@@ -1,0 +1,91 @@
+"""Evaluate audio-source activations on the labelled OpenMIC-2018 test split."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import numpy as np
+import pyarrow.parquet as pq
+import torch
+from convert_yamnet import Yamnet
+
+VOCAB = ["accordion", "banjo", "bass", "cello", "clarinet", "cymbals", "drums", "flute", "guitar",
+         "mallet_percussion", "mandolin", "organ", "piano", "saxophone", "synthesizer", "trombone",
+         "trumpet", "ukulele", "violin", "voice"]
+SOURCES = [[204], [142], [137], [188], [193], [166], [157, 159], [191], [135], [174], [144],
+           [150], [148], [192], [153], [183], [182], [146], [186], [24, 25, 31, 32, 249]]
+FRAMES = 15600
+
+
+def scores(y_true, predicted, threshold):
+    order = np.argsort(-predicted)
+    y = y_true[order].astype(int)
+    change = np.r_[np.flatnonzero(np.diff(predicted[order])), len(y)-1]
+    positives, negatives = sum(y), len(y)-sum(y)
+    if min(positives, negatives) < 1:
+        return None
+    tp = np.cumsum(y)[change]
+    recall = tp / positives
+    precision = tp / (change+1)
+    fpr = (change+1-tp)/negatives
+    decision = predicted >= threshold
+    return dict(AP=float(precision @ np.diff(np.r_[0,recall])),
+                AUROC=float(np.trapz(np.r_[0,recall], np.r_[0,fpr])),
+                F1=float(2 * np.sum(decision & y_true) / max(1,np.sum(decision)+positives)),
+                samples=len(y), positives=int(positives))
+
+def main():
+    torch.set_num_threads(2)
+    torch.backends.nnpack.set_flags(False)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("weights", type=Path)
+    parser.add_argument("audio_parquet", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    model = Yamnet(args.weights).eval()
+    dataset = pq.ParquetFile(args.audio_parquet)
+    selected = set(np.random.default_rng(171).choice(dataset.metadata.num_rows, 950, replace=False))
+    # Include all known vocal labels. Sparse unlabelled rows never become negatives.
+    masks = dataset.read(columns=["mask"]).column("mask").to_pylist()
+    selected |= {i for i, mask in enumerate(masks) if mask[19] > 0}
+    labels, masks, probs, ids = [], [], [], []
+    offset = 0
+    with torch.inference_mode():
+        for batch in dataset.iter_batches(batch_size=32):
+            for local in range(len(batch)):
+                if (offset+local) not in selected:
+                    continue
+                row = {name: batch.column(i)[local].as_py() for i,name in enumerate(batch.schema.names)}
+                data = subprocess.run(["ffmpeg","-v","error","-i","pipe:0","-ac","1","-ar","16000",
+                    "-f","f32le","-"], input=row["mp3_bytes"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                signal = np.frombuffer(data.stdout,dtype="<f4")
+                if signal.size < FRAMES: continue
+                positions = np.linspace(0,signal.size-FRAMES,5,dtype=int)
+                samples = np.stack([signal[p:p+FRAMES] for p in positions])
+                prediction = model(torch.from_numpy(samples)).numpy()
+                probs.append([prediction[:, source].max(axis=1).mean() for source in SOURCES])
+                labels.append(row["true"])
+                masks.append(row["mask"])
+                ids.append(row["filename"])
+                if len(labels)%100==0: print("Audio excerpts:",len(labels),flush=True)
+            offset += len(batch)
+    labels, masks, probs = np.asarray(labels), np.asarray(masks), np.asarray(probs)
+    val = np.arange(len(labels)) % 3 == 0
+    result = {}
+    for i,name in enumerate(VOCAB):
+        a,b = val & (masks[:,i]>0), (~val) & (masks[:,i]>0)
+        inputs = probs[a,i]
+        test = labels[b,i]>=0.5
+        if min(len(inputs),np.sum(test)) < 5:
+            continue
+        y = labels[a,i]>=.5
+        candidates = [(cut, scores(y,inputs,cut)) for cut in np.quantile(inputs,np.linspace(.1,.98,60))]
+        candidates = [(c,v) for c,v in candidates if v]
+        if not candidates: continue
+        threshold, validation = max(candidates, key=lambda item: item[1]["F1"])
+        holdout = scores(test, probs[b,i], threshold)
+        if holdout:
+            result[name] = dict(indices=SOURCES[i], threshold=float(threshold), validation=validation, test=holdout)
+    args.output.write_text(json.dumps(dict(metrics=result, count=len(labels), usedIDs=ids),indent=2))
+    for k,v in result.items():
+        print(k,v["test"],flush=True)
+if __name__ == "__main__": main()
