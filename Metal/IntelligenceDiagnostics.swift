@@ -419,8 +419,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         if !stats.errors.isEmpty { rows.append(("Recent errors", stats.errors.suffix(20).map { (titleFor($0.trackID), $0.error, nil) })) }
         if let comparison {
             if let holdout = comparison.holdout {
-                rows.append(("Historical holdout (observational)", holdout.sorted { $0.key < $1.key }.map {
-                    ($0.key, "Recall@10 \((format($0.value.recallAt10))) · NDCG@10 \((format($0.value.ndcgAt10))) · \($0.value.relevantTracks) relevant tracks", nil)
+                rows.append(("Rolling holdout · local history", holdout.sorted { $0.key < $1.key }.map {
+                    ($0.key, "Recall@10 \((format($0.value.recallAt10))) · NDCG@10 \((format($0.value.ndcgAt10))) · \($0.value.relevantTracks) relevant tracks across \($0.value.windows ?? 1) windows", nil)
                 }))
             }
             for (heading, results) in [("Legacy", comparison.legacy), ("MERT", comparison.mert), ("MERT + DSP and tags", comparison.expanded)] {

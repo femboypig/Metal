@@ -690,16 +690,30 @@ struct MusicTaste: Codable {
         return "acoustic"
     }
 
+    private static func measurementKey(_ descriptor: MusicDescriptor) -> String {
+        // Models that estimate the same instrument can have different score
+        // distributions. Keep their learned scales separate during migration.
+        if group(descriptor.id) == "instrument" {
+            return descriptor.id + " · " + descriptor.source
+        }
+        return descriptor.id
+    }
+
+    private static func reliability(_ descriptor: MusicDescriptor) -> Double {
+        descriptor.confidence.map { max(0.10, min(1, Double($0))) } ?? 1
+    }
+
     mutating func observe(_ descriptors: [MusicDescriptor], reward: Double, currentSession: Bool) {
         guard reward.isFinite, abs(reward) > 0.02 else { return }
         for descriptor in descriptors where descriptor.value.isFinite {
-            let weight = abs(reward)
+            let key = Self.measurementKey(descriptor)
+            let weight = abs(reward) * Self.reliability(descriptor)
             let value = Double(descriptor.value)
             if reward > 0 {
-                measurements[descriptor.id, default: Evidence()].positive.add(value, weight)
-                if currentSession { measurements[descriptor.id, default: Evidence()].session.add(value, weight) }
+                measurements[key, default: Evidence()].positive.add(value, weight)
+                if currentSession { measurements[key, default: Evidence()].session.add(value, weight) }
             } else {
-                measurements[descriptor.id, default: Evidence()].negative.add(value, weight)
+                measurements[key, default: Evidence()].negative.add(value, weight)
             }
         }
     }
@@ -707,7 +721,7 @@ struct MusicTaste: Codable {
     func contributions(_ descriptors: [MusicDescriptor]) -> [String: Double] {
         var scores: [String: (Double, Double)] = [:]
         for descriptor in descriptors {
-            guard let learned = measurements[descriptor.id], descriptor.value.isFinite else { continue }
+            guard let learned = measurements[Self.measurementKey(descriptor)], descriptor.value.isFinite else { continue }
             let group = Self.group(descriptor.id)
             let scaleFloor: Double
             if descriptor.id.contains("hz") { scaleFloor = 180 }
@@ -720,7 +734,7 @@ struct MusicTaste: Codable {
             func match(_ moment: Moment) -> Double {
                 min(1, moment.weight / 4) * exp(-abs(value - moment.mean) / scale)
             }
-            let reliability = descriptor.confidence.map { max(0.10, min(1, Double($0))) } ?? 1
+            let reliability = Self.reliability(descriptor)
             let signed = match(learned.positive) - 0.75 * match(learned.negative)
             let old = scores[group] ?? (0, 0)
             scores[group] = (old.0 + signed * reliability, old.1 + 1)
@@ -756,6 +770,7 @@ struct IntelligenceHoldout: Codable {
     let ndcgAt10: Double
     let relevantTracks: Int
     let holdoutInteractions: Int
+    var windows: Int?
 }
 
 struct IntelligenceRankingContext {
@@ -803,35 +818,52 @@ struct IntelligenceRankingContext {
         let ordered = events.sorted { $0.timestamp < $1.timestamp }
         guard ordered.count >= 24 else { return nil }
         let cutoff = ordered.count * 4 / 5
-        let prefix = Array(ordered.prefix(cutoff))
-        let suffix = ordered.dropFirst(cutoff)
-        guard let first = suffix.first else { return nil }
-        let date = first.timestamp - 0.001
+        let windowSize = max(5, (ordered.count - cutoff + 5) / 6)
         let known = Set(candidates.map(\.id))
-        let relevant = Set(suffix.filter { known.contains($0.filename) && MetalIntelligence.reward($0) >= 0.5 }.map(\.filename))
-        guard !relevant.isEmpty else { return nil }
-        let history = Dictionary(grouping: prefix, by: \.filename)
-        let historicalCandidates = candidates.map { candidate -> DailyMixCandidate in
-            let events = history[candidate.id] ?? []
-            let reward = events.reduce(0) { $0 + MetalIntelligence.reward($1) }
-            let taste = max(0, min(1, 0.55 + 0.35 * reward / Double(events.count + 2)))
-            return DailyMixCandidate(id: candidate.id, artist: candidate.artist, duration: candidate.duration,
-                taste: taste, isUnheard: events.isEmpty, lastPlayedAt: events.last?.timestamp, vibe: candidate.vibe,
-                hasAnalyzedVibe: candidate.hasAnalyzedVibe,
-                equivalentPlays: events.reduce(0) { $0 + $1.engagement })
-        }
-        let prior = prefix.last?.filename
-        let learned = MetalIntelligence.fit(events: prefix, analyses: analyses, favorites: [],
-            previous: prior, now: date, hour: first.hour, weekday: first.weekday)
-        let replay = IntelligenceRankingContext(candidates: historicalCandidates, profile: learned, analyses: analyses,
-            vibe: vibe, now: date, previous: prior, recent: prefix.suffix(12).map(\.filename),
-            reserved: Set(prior.map { [$0] } ?? []), upcoming: [], seed: seed)
         let variants: [(String, Variant)] = [("legacy", .legacy), ("mert", .mert), ("expanded", .expanded)]
-        return Dictionary(uniqueKeysWithValues: variants.map { name, variant in
-            let metrics = MetalIntelligence.metrics(ranked: replay.rank(variant).map(\.trackID), relevant: relevant, k: 10)
-            return (name, IntelligenceHoldout(recallAt10: metrics.recall, ndcgAt10: metrics.ndcg,
-                relevantTracks: relevant.count, holdoutInteractions: suffix.count))
-        })
+        var totals: [String: (recall: Double, ndcg: Double)] = [:]
+        var relevantTracks = Set<String>()
+        var interactions = 0
+        var windows = 0
+        for start in stride(from: cutoff, to: ordered.count, by: windowSize) {
+            let first = ordered[start]
+            let date = min(first.startedAt ?? first.timestamp, first.timestamp) - 0.001
+            let prefix = ordered[..<start].filter { $0.timestamp <= date }
+            let suffix = ordered[start..<min(ordered.count, start + windowSize)]
+            let prior = prefix.last?.filename
+            let relevant = Set(suffix.filter {
+                known.contains($0.filename) && $0.filename != prior && MetalIntelligence.reward($0) >= 0.5
+            }.map(\.filename))
+            guard !relevant.isEmpty, !prefix.isEmpty else { continue }
+            windows += 1
+            interactions += suffix.count
+            relevantTracks.formUnion(relevant)
+            let history = Dictionary(grouping: prefix, by: \.filename)
+            let historicalCandidates = candidates.map { candidate -> DailyMixCandidate in
+                let events = history[candidate.id] ?? []
+                let reward = events.reduce(0) { $0 + MetalIntelligence.reward($1) }
+                let taste = max(0, min(1, 0.55 + 0.35 * reward / Double(events.count + 2)))
+                return DailyMixCandidate(id: candidate.id, artist: candidate.artist, duration: candidate.duration,
+                    taste: taste, isUnheard: events.isEmpty, lastPlayedAt: events.last?.timestamp, vibe: candidate.vibe,
+                    hasAnalyzedVibe: candidate.hasAnalyzedVibe,
+                    equivalentPlays: events.reduce(0) { $0 + $1.engagement })
+            }
+            let learned = MetalIntelligence.fit(events: prefix, analyses: analyses, favorites: [],
+                previous: prior, now: date, hour: first.hour, weekday: first.weekday)
+            let replay = IntelligenceRankingContext(candidates: historicalCandidates, profile: learned, analyses: analyses,
+                vibe: vibe, now: date, previous: prior, recent: prefix.suffix(12).map(\.filename),
+                reserved: Set(prior.map { [$0] } ?? []), upcoming: [], seed: seed ^ UInt64(start))
+            for (name, variant) in variants {
+                let metrics = MetalIntelligence.metrics(ranked: replay.rank(variant).map(\.trackID), relevant: relevant, k: 10)
+                let previous = totals[name] ?? (0, 0)
+                totals[name] = (previous.recall + metrics.recall, previous.ndcg + metrics.ndcg)
+            }
+        }
+        guard windows > 0 else { return nil }
+        return totals.mapValues {
+            IntelligenceHoldout(recallAt10: $0.recall / Double(windows), ndcgAt10: $0.ndcg / Double(windows),
+                relevantTracks: relevantTracks.count, holdoutInteractions: interactions, windows: windows)
+        }
     }
 
     func comparison() -> IntelligenceRankComparison {

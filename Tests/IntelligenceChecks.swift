@@ -94,6 +94,20 @@ enum IntelligenceChecks {
         let result = MetalIntelligence.evaluate(candidates: candidates, analyses: heldOutCatalog,
             events: heldOut, splitAt: now - 10, vibe: .discover, k: 1)
         expect(result?.recall == 1 && result?.ndcg == 1)
+        var instruments = MusicTaste()
+        let yamnet = MusicDescriptor(id: "instrument---synthesizer", value: 0.8, source: "YAMNet", confidence: 0.8)
+        let probe = MusicDescriptor(id: yamnet.id, value: 0.8, source: "MERT probe", confidence: 0.8)
+        instruments.observe([yamnet], reward: 2, currentSession: true)
+        expect(instruments.contributions([yamnet])["instrument"] ?? 0 > 0)
+        expect(instruments.contributions([probe]).isEmpty)
+        let replayEvents = (0..<55).map { i in
+            event(candidates[i % candidates.count].id, days: Double(55 - i) / 48)
+        }
+        let context = IntelligenceRankingContext(candidates: candidates, profile: profile, analyses: heldOutCatalog,
+            vibe: .discover, now: now, previous: "a", recent: [], reserved: [], upcoming: [], seed: 17, events: replayEvents)
+        let rolling = context.comparison().holdout
+        expect(rolling?.count == 3 && (rolling?["expanded"]?.windows ?? 0) > 1)
+        expect(rolling?.values.allSatisfy { (0...1).contains($0.recallAt10) && (0...1).contains($0.ndcgAt10) } == true)
         var lyricA = analysis([1, 0, 0])
         var lyricB = analysis([1, 0, 0])
         lyricA.lyricEmbedding = [1, 0, 0]

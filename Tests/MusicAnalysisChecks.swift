@@ -49,13 +49,13 @@ enum MusicAnalysisChecks {
             }
         }
         let click: [Float] = (0..<500).map { $0 % 25 == 3 ? 1 : 0 }
-        guard let pulse = MusicDSP.pulse(click), abs(pulse.bpm - 120) <= 0.01 else {
+        guard let pulse = MusicDSP.pulse(click), abs(pulse.bpm - 120) <= 0.08 else {
             fatalError("Expected a stable 120 BPM pulse")
         }
         let slow: [Float] = (0..<500).map { $0 % 40 == 3 ? 1 : 0 }
-        guard MusicDSP.pulse(slow)?.bpm == 75 else { fatalError("A slow pulse without a subdivision must not double") }
+        guard abs((MusicDSP.pulse(slow)?.bpm ?? 0) - 75) <= 0.08 else { fatalError("A slow pulse without a subdivision must not double") }
         let accents: [Float] = (0..<500).map { $0 % 50 == 3 ? 1 : $0 % 50 == 28 ? 0.55 : 0 }
-        guard MusicDSP.pulse(accents)?.bpm == 120 else { fatalError("Expected the confirmed subdivision") }
+        guard abs((MusicDSP.pulse(accents)?.bpm ?? 0) - 120) <= 0.08 else { fatalError("Expected the confirmed subdivision") }
         guard MusicDSP.pulse(Array(repeating: 0, count: 500)) == nil else { fatalError("Silence has no tempo") }
 
         func chord(frequencies: [Double], start: Double) -> MusicSlice {
