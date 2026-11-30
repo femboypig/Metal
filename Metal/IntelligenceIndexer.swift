@@ -280,7 +280,8 @@ final class IntelligenceIndexer {
     private func surveyCurrent(_ result: IntelligenceAnalysis) -> Bool {
         guard let duration = result.duration else { return false }
         let completed = result.survey?.dspComplete ?? ((result.survey?.coveredUntil ?? 0) >= duration - 0.02)
-        return completed && result.survey?.loudnessComplete == true && probesCurrent(result)
+        return completed && result.survey?.rhythmRevision == MusicDSP.rhythmRevision
+            && result.survey?.loudnessComplete == true && probesCurrent(result)
     }
 
     private func detailCurrent(_ result: IntelligenceAnalysis) -> Bool {
@@ -391,6 +392,9 @@ final class IntelligenceIndexer {
                 survey.dspComplete = true
                 MusicDSP.complete(&survey)
             }
+        }
+        if surveying, survey.dspComplete == true, survey.rhythmRevision != MusicDSP.rhythmRevision {
+            MusicDSP.complete(&survey, neural: segments)
         }
         if surveying, survey.loudnessComplete != true {
             try advanceLoudness(file, survey: &survey)

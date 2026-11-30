@@ -15,6 +15,22 @@ enum MusicAnalysisChecks {
         let spread = MusicMoodDynamics.summarize(samples, labels: [valence])
         precondition(spread.count == 1 && abs(spread[0].value - 1) < 1e-5)
         precondition(MusicMoodDynamics.summarize(Array(samples.prefix(4)), labels: [valence]).isEmpty)
+        let period = 3000.0 / 123
+        var clickEnvelope = Array(repeating: Float(0), count: 9_000)
+        let beatPositions = stride(from: 0.0, to: Double(clickEnvelope.count), by: period)
+        for beat in beatPositions {
+            let index = Int(beat.rounded())
+            if index < clickEnvelope.count { clickEnvelope[index] = 1 }
+        }
+        let pulse = MusicDSP.pulse(clickEnvelope)
+        precondition(abs((pulse?.bpm ?? 0) - 123) < 0.7)
+        let withOffbeats = clickEnvelope.indices.filter { clickEnvelope[$0] > 0 }
+        let grid = MusicDSP.rhythmGrid(clickEnvelope, onsets: withOffbeats, period: period)
+        precondition(grid?.features[0] == 1 && grid?.features[1] == 0)
+        let sparse = [MusicSlice(start: 0, end: 2.98, values: [], onset: [0, 1]),
+            MusicSlice(start: 3, end: 6, values: [], onset: [1, 0])]
+        let aligned = MusicDSP.onsetEnvelope(sparse)
+        precondition(aligned.count == 300 && aligned[1] == 1 && aligned[2] == 0 && aligned[150] == 1)
         // Same four-second fixtures measured with FFmpeg's ebur128 filter.
         for (rate, channels, reference) in [(48_000.0, 1, -15.4), (44_100.0, 2, -12.4)] {
             var meter = IntegratedLoudness(rate: rate, channels: channels)!

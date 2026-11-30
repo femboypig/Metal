@@ -35,6 +35,7 @@ struct MusicSurvey: Codable {
     var loudness: IntegratedLoudness?
     var loudnessComplete: Bool?
     var dspComplete: Bool?
+    var rhythmRevision: Int?
     var transcription: TranscribedMusic?
     var coveredUntil: Double { slices.last?.end ?? 0 }
 }
@@ -53,7 +54,11 @@ enum MusicDSP {
         + notes.map { "chroma_\($0)" }
     static let signalNames = ["rms_dbfs", "peak_dbfs", "crest_db", "clip_candidate_fraction",
         "zero_crossing_fraction", "stereo_side_energy", "onset_strength", "rms_range_p90_p10_db"]
+    static let rhythmRevision = 2
+    static let phaseNames = ["beat_aligned_onset_fraction", "half_beat_onset_fraction",
+        "triplet_onset_fraction", "rhythmic_phase_entropy"]
     static let rhythmNames = ["tempo_bpm", "pulse_periodicity", "onsets_per_second", "tempo_stability", "local_tempo_range_bpm"]
+        + phaseNames
     static let descriptorIDs = signalNames + frameNames
         + (spectralNames + (1...13).map { "mfcc_\($0)" }).map { "\($0)_temporal_sd" }
         + rhythmNames + ["chroma_entropy", "chroma_change", "section_boundaries_per_minute", IntegratedLoudness.descriptorID]
@@ -203,16 +208,16 @@ enum MusicDSP {
         }
     }
 
-    static func pulse(_ envelope: [Float]) -> (bpm: Float, strength: Float, lag: Int)? {
+    static func pulse(_ envelope: [Float]) -> (bpm: Float, strength: Float, period: Double)? {
         guard envelope.count >= 250 else { return nil }
         let average = envelope.reduce(0, +) / Float(envelope.count)
         let centered = envelope.map { $0 - average }
         let power = centered.reduce(0) { $0 + $1 * $1 }
         guard power > 1e-5 else { return nil }
-        let lags = (15...57).map { lag in
-            let score = zip(centered, centered.dropFirst(lag)).reduce(Float(0)) { $0 + $1.0 * $1.1 } / power
-            return (lag, score)
+        func correlation(at lag: Int) -> Float {
+            zip(centered, centered.dropFirst(lag)).reduce(Float(0)) { $0 + $1.0 * $1.1 } / power
         }
+        let lags = (15...57).map { ($0, correlation(at: $0)) }
         guard var best = lags.max(by: { $0.1 < $1.1 }), best.1 >= 0.18 else { return nil }
         // An accent alternating between strong/weak often puts the largest
         // autocorrelation peak at two beats. Require an observed subdivision.
@@ -220,7 +225,74 @@ enum MusicDSP {
             .max(by: { $0.1 < $1.1 }), faster.1 >= max(0.16, best.1 * 0.34) {
             best = faster
         }
-        return (3000 / Float(best.0), best.1, best.0)
+        // Infer the fractional period from recurring peaks several beats apart.
+        // The long-lag evidence is optional for recordings with unstable tempo.
+        var estimates: [(Double, Double)] = [(Double(best.0), 1)]
+        for beats in [2, 4, 8] {
+            let center = best.0 * beats
+            let radius = Int(ceil(0.55 * Double(beats)))
+            guard center + radius + 1 < centered.count / 2 else { continue }
+            let candidates = ((center - radius)...(center + radius)).map { ($0, correlation(at: $0)) }
+            if let peak = candidates.max(by: { $0.1 < $1.1 }),
+               peak.1 >= max(0.13, best.1 * 0.72) {
+                let left = correlation(at: peak.0 - 1), right = correlation(at: peak.0 + 1)
+                let curvature = left - 2 * peak.1 + right
+                let fraction: Float = curvature < -0.0001 ? min(0.5, max(-0.5, (left - right) / (2 * curvature))) : 0
+                let period = (Double(peak.0) + Double(fraction)) / Double(beats)
+                if abs(period - Double(best.0)) <= 0.75 {
+                    estimates.append((period, Double(beats) * Double(peak.1)))
+                }
+            }
+        }
+        let period = estimates.reduce(0) { $0 + $1.0 * $1.1 } / estimates.reduce(0) { $0 + $1.1 }
+        return (Float(3000 / period), best.1, period)
+    }
+
+    static func onsetEnvelope(_ slices: [MusicSlice]) -> [Float] {
+        // Codec tail padding and partial resampler frames can shorten any
+        // window. Restore its position on the track clock before beat analysis.
+        guard let end = slices.last?.end, end > 0 else { return [] }
+        var result = Array(repeating: Float(0), count: Int(ceil(end * 50)))
+        for slice in slices {
+            let start = max(0, Int((slice.start * 50).rounded()))
+            guard start < result.count else { break }
+            for i in 0..<min(result.count - start, slice.onset.count) {
+                result[start + i] = slice.onset[i]
+            }
+        }
+        return result
+    }
+
+    static func rhythmGrid(_ envelope: [Float], onsets: [Int], period: Double) -> (beats: [Double], features: [Float])? {
+        guard period >= 14, period <= 58, !onsets.isEmpty else { return nil }
+        let bins = 24
+        var phase = Array(repeating: Float(0), count: bins)
+        for index in onsets {
+            let position = Double(index).truncatingRemainder(dividingBy: period) / period * Double(bins)
+            let nearest = Int(position.rounded()) % bins
+            let strength = envelope[index]
+            phase[nearest] += strength
+            phase[(nearest + 1) % bins] += strength * 0.33
+            phase[(nearest + bins - 1) % bins] += strength * 0.33
+        }
+        let center = phase.indices.max(by: { phase[$0] < phase[$1] }) ?? 0
+        let origin = Double(center) / Double(bins) * period
+        let beats = stride(from: origin, to: Double(envelope.count), by: period).map { $0 / 50 }
+        var histogram = Array(repeating: Float(0), count: 12)
+        var aligned: Float = 0, half: Float = 0, triplet: Float = 0, total: Float = 0
+        for index in onsets {
+            let relative = (Double(index) - origin) / period
+            let fraction = relative - floor(relative)
+            let weight = envelope[index]
+            total += weight
+            histogram[Int((fraction * 12).rounded()) % 12] += weight
+            if min(fraction, 1 - fraction) <= 0.11 { aligned += weight }
+            else if abs(fraction - 0.5) <= 0.09 { half += weight }
+            else if min(abs(fraction - 1.0 / 3), abs(fraction - 2.0 / 3)) <= 0.055 { triplet += weight }
+        }
+        guard total > 1e-5 else { return nil }
+        let entropy = histogram.lazy.filter { $0 > 0 }.map { $0 / total }.reduce(Float(0)) { $0 - $1 * log($1) }
+        return (beats, [aligned / total, half / total, triplet / total, entropy / log(12)])
     }
 
     private static func chroma(_ slice: MusicSlice) -> [Float] {
@@ -242,7 +314,9 @@ enum MusicDSP {
         func add(_ id: String, _ value: Float, _ confidence: Float? = nil) {
             survey.descriptors.append(MusicDescriptor(id: id, value: value, source: "DSP", confidence: confidence))
         }
-        let envelope = slices.flatMap(\.onset)
+        survey.rhythmRevision = rhythmRevision
+        survey.beatTimes.removeAll(keepingCapacity: true)
+        let envelope = onsetEnvelope(slices)
         let duration = survey.coveredUntil
         let avg = envelope.reduce(0, +) / Float(max(1, envelope.count))
         let onsets = envelope.indices.dropFirst().dropLast().filter {
@@ -253,12 +327,9 @@ enum MusicDSP {
         if let tempo = pulse(envelope) {
             add("tempo_bpm", tempo.bpm, tempo.strength)
             add("pulse_periodicity", tempo.strength)
-            // Align a constant tempo grid to the strongest onset phase.
-            let phases = (0..<tempo.lag).map { phase in
-                stride(from: phase, to: envelope.count, by: tempo.lag).reduce(Float(0)) { $0 + envelope[$1] }
-            }
-            if let phase = phases.indices.max(by: { phases[$0] < phases[$1] }) {
-                survey.beatTimes = stride(from: phase, to: envelope.count, by: tempo.lag).map { Double($0) / 50 }
+            if let grid = rhythmGrid(envelope, onsets: onsets, period: tempo.period) {
+                survey.beatTimes = grid.beats
+                for (name, value) in zip(phaseNames, grid.features) { add(name, value, tempo.strength) }
             }
         }
         let local = stride(from: 0, to: envelope.count, by: 500).compactMap {
