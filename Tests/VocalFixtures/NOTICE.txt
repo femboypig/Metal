@@ -1,0 +1,6 @@
+Vocadito 10 by Bittner, Pasalo, Bosch, Meseguer Brocal, and Rubinstein.
+Cropped and resampled to 44.1 kHz for Core ML parity tests. CC BY 4.0.
+https://zenodo.org/records/5578807
+https://creativecommons.org/licenses/by/4.0/
+Original excerpt from spotify/basic-pitch, commit fa5997af0a8210982619003269994a1be25eddf3.
+The fixture is excluded from the IPA.

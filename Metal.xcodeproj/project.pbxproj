@@ -83,6 +83,11 @@
 		CA1500000000000000000001 /* FragmentRetrieval.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1500000000000000000101; };
 		CA1500000000000000000002 /* FragmentProjection.bin in Resources */ = {isa = PBXBuildFile; fileRef = CA1500000000000000000102; };
 		CA1500000000000000000003 /* FragmentProjection.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1500000000000000000103; };
+		CA1600000000000000000001 /* VocalAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000101; };
+		CA1600000000000000000002 /* OpenUnmixVocals.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000102; };
+		CA1600000000000000000003 /* OpenUnmix-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000103; };
+		CA1600000000000000000004 /* OpenUnmix-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000104; };
+		CA1600000000000000000005 /* VocalBenchmark.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000105; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -190,6 +195,11 @@
 		CA1500000000000000000101 /* FragmentRetrieval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FragmentRetrieval.swift; sourceTree = "<group>"; };
 		CA1500000000000000000102 /* FragmentProjection.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = FragmentProjection.bin; sourceTree = "<group>"; };
 		CA1500000000000000000103 /* FragmentProjection.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = FragmentProjection.json; sourceTree = "<group>"; };
+		CA1600000000000000000101 /* VocalAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocalAnalysis.swift; sourceTree = "<group>"; };
+		CA1600000000000000000102 /* OpenUnmixVocals.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = OpenUnmixVocals.mlpackage; sourceTree = "<group>"; };
+		CA1600000000000000000103 /* OpenUnmix-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OpenUnmix-LICENSE.txt; sourceTree = "<group>"; };
+		CA1600000000000000000104 /* OpenUnmix-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OpenUnmix-NOTICE.txt; sourceTree = "<group>"; };
+		CA1600000000000000000105 /* VocalBenchmark.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = VocalBenchmark.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -273,6 +283,11 @@
 				CA1500000000000000000103 /* FragmentProjection.json */,
 				CA1500000000000000000102 /* FragmentProjection.bin */,
 				CA1500000000000000000101 /* FragmentRetrieval.swift */,
+				CA1600000000000000000105 /* VocalBenchmark.json */,
+				CA1600000000000000000104 /* OpenUnmix-NOTICE.txt */,
+				CA1600000000000000000103 /* OpenUnmix-LICENSE.txt */,
+				CA1600000000000000000102 /* OpenUnmixVocals.mlpackage */,
+				CA1600000000000000000101 /* VocalAnalysis.swift */,
 				CA1200000000000000000108 /* MusicTags.mlpackage */,
 				CA1200000000000000000104 /* MERT95M.mlpackage */,
 				CA1200000000000000000105 /* MERT-NOTICE.txt */,
@@ -417,6 +432,9 @@
 				CA130000000000000000000F /* BasicPitch-NOTICE.txt in Resources */,
 				CA1400000000000000000005 /* MusicSources.json in Resources */,
 				CA1500000000000000000003 /* FragmentProjection.json in Resources */,
+				CA1600000000000000000005 /* VocalBenchmark.json in Resources */,
+				CA1600000000000000000004 /* OpenUnmix-NOTICE.txt in Resources */,
+				CA1600000000000000000003 /* OpenUnmix-LICENSE.txt in Resources */,
 				CA1500000000000000000002 /* FragmentProjection.bin in Resources */,
 				CA1400000000000000000004 /* YAMNet-NOTICE.txt in Resources */,
 				CA1400000000000000000003 /* YAMNet-LICENSE.txt in Resources */,
@@ -476,6 +494,8 @@
 				CA1400000000000000000002 /* YAMNet.mlpackage in Sources */,
 				CA1400000000000000000001 /* MusicSources.swift in Sources */,
 				CA1500000000000000000001 /* FragmentRetrieval.swift in Sources */,
+				CA1600000000000000000002 /* OpenUnmixVocals.mlpackage in Sources */,
+				CA1600000000000000000001 /* VocalAnalysis.swift in Sources */,
 				F40000000000000000000002 /* ViewController+Collections.swift in Sources */,
 				F40000000000000000000001 /* LibraryCollectionEngine.swift in Sources */,
 				F30000000000000000000002 /* ViewController+MixSession.swift in Sources */,

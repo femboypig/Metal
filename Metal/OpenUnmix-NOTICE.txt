@@ -1,0 +1,13 @@
+Open-Unmix HQ vocals checkpoint, Fabian-Robert Stöter et al.
+Source snapshot: fb672c9584997c2b05e148eeaa65b4c23ed4693b
+https://github.com/sigsep/open-unmix-pytorch
+https://doi.org/10.5281/zenodo.3370489
+Weights: vocals-b62c91ce.pth, MIT. Open-Unmix uses MUSDB18-HQ training stems.
+https://doi.org/10.21105/joss.01667
+https://doi.org/10.5281/zenodo.3338373
+
+Metal converts the original network to a fixed 192-frame Core ML FP16
+spectrogram model. It reconstructs short vocal estimates for analysis.
+The validation corpus is the academic-use MUSDB18-7 official test split.
+https://doi.org/10.5281/zenodo.3270814
+The IPA ships the model and aggregate metrics. It excludes benchmark audio.

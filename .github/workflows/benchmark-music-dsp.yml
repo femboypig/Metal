@@ -32,7 +32,7 @@ jobs:
           fi
       - name: Analyze the recordings and score against references
         run: |
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/EvaluateMusicDSP.swift -o "$RUNNER_TEMP/evaluate-music-dsp"
+          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/EvaluateMusicDSP.swift -o "$RUNNER_TEMP/evaluate-music-dsp"
           "$RUNNER_TEMP/evaluate-music-dsp" "$RUNNER_TEMP/dsp-benchmark"
       - uses: actions/upload-artifact@v6
         with:

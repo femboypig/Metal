@@ -46,6 +46,9 @@ final class IntelligenceIndexer {
     private var pitchUnavailable = false
     private let soundSources = Bundle.main.url(forResource: "YAMNet", withExtension: "mlmodelc").map { MusicSourceModel(url: $0) }
     private var sourceUnavailable = false
+    private let vocalSeparator = Bundle.main.url(forResource: "OpenUnmixVocals", withExtension: "mlmodelc")
+        .map { VocalSeparator(compiled: $0) }
+    private var vocalUnavailable = false
     private var root: URL?
     private var report: ((String, IntelligenceAnalysis) -> Void)?
 
@@ -65,6 +68,7 @@ final class IntelligenceIndexer {
             self.neuralUnavailable = false
             self.pitchUnavailable = false
             self.sourceUnavailable = false
+            self.vocalUnavailable = false
             self.jobs = urls.compactMap { url in
                 guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
                       let size = values.fileSize, let modified = values.contentModificationDate else {
@@ -122,6 +126,7 @@ final class IntelligenceIndexer {
             self.neuralUnavailable = false
             self.pitchUnavailable = false
             self.sourceUnavailable = false
+            self.vocalUnavailable = false
             let total = self.diagnostics.total
             let skipped = self.diagnostics.skipped
             self.diagnostics = IntelligenceIndexStats()
@@ -218,6 +223,8 @@ final class IntelligenceIndexer {
                 result.tagStatus = "Missing compiled model or manifest"
             }
             if self.pitchURL == nil { result.pitchStatus = "Missing compiled model" }
+            result.vocalLoaded = self.vocalSeparator?.isLoaded
+            if self.vocalSeparator == nil { result.vocalStatus = "Missing compiled model" }
             result.soundSourceLoaded = self.soundSources?.loaded
             if self.soundSources == nil || MusicSourceModel.manifest == nil {
                 result.soundSourceStatus = "Missing compiled model or manifest"
@@ -244,6 +251,7 @@ final class IntelligenceIndexer {
         models.release()
         pitchModel = nil
         soundSources?.release()
+        vocalSeparator?.release()
     }
 
     private func remember(_ result: IntelligenceAnalysis, id: String) {
@@ -312,7 +320,11 @@ final class IntelligenceIndexer {
         } else {
             sourcesComplete = true
         }
-        return mertComplete && pitchComplete && sourcesComplete
+        let vocal = result.survey?.vocal
+        let vocalComplete = vocalUnavailable || vocalSeparator == nil || soundSources == nil || sourceUnavailable
+            || MusicSourceModel.manifest?.labels.contains(where: { $0.name == "voice" }) != true
+            || (vocal?.revision == VocalAnalysis.revision && (vocal?.cursor ?? 0) >= audioDuration - 0.0001)
+        return mertComplete && pitchComplete && sourcesComplete && vocalComplete
     }
 
     private func runOne() {
@@ -462,6 +474,16 @@ final class IntelligenceIndexer {
         }
         let manifest = MusicSourceModel.manifest
         let detected = manifest.flatMap { survey.soundSources?.descriptors($0) } ?? []
+        if !surveying, starts.isEmpty, !sourceUnavailable, !vocalUnavailable,
+           let vocalSeparator, let manifest,
+           let timeline = survey.soundSources, timeline.cursor >= duration - 0.0001 {
+            advanceVocal(file, duration: duration, survey: &survey, timeline: timeline,
+                         manifest: manifest, separator: vocalSeparator)
+        }
+        if let vocal = survey.vocal {
+            survey.descriptors.removeAll { VocalAnalysis.ids.contains($0.id) }
+            survey.descriptors += vocal.descriptors()
+        }
         for index in survey.sections.indices {
             let section = survey.sections[index]
             let inside = segments.filter { $0.start < section.end && $0.end > section.start }
@@ -471,9 +493,10 @@ final class IntelligenceIndexer {
             } ?? []
             let tags = MusicSourceTimeline.merge(MusicTagModel.average(inside), observed)
             let notes = survey.transcription?.descriptors(from: section.start, through: section.end) ?? []
+            let voice = survey.vocal?.descriptors(from: section.start, through: section.end) ?? []
             survey.sections[index] = MusicSection(start: section.start, end: section.end,
                 boundaryStrength: section.boundaryStrength, repeatedSection: section.repeatedSection,
-                descriptors: section.descriptors.filter { $0.source == "DSP" } + tags + notes,
+                descriptors: section.descriptors.filter { $0.source == "DSP" } + tags + notes + voice,
                 embedding: survey.sections[index].embedding, boundarySource: section.boundarySource)
         }
         var anchors = previous?.fragmentAnchors
@@ -498,6 +521,72 @@ final class IntelligenceIndexer {
             detailCursor: cursor, duration: duration, probeRevision: revision,
             tags: MusicSourceTimeline.merge(MusicTagModel.average(segments), detected),
             fragmentRevision: fragmentRevision, fragmentAnchors: anchors)
+    }
+
+    private func advanceVocal(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey,
+                              timeline: MusicSourceTimeline, manifest: MusicSourceManifest, separator: VocalSeparator) {
+        guard #available(iOS 16, *),
+              let label = manifest.labels.firstIndex(where: { $0.name == "voice" }) else {
+            vocalUnavailable = true
+            diagnostics.vocalStatus = "A compatible on-device vocal classifier is unavailable"
+            return
+        }
+        var state = survey.vocal.flatMap { $0.revision == VocalAnalysis.revision ? $0 : nil } ?? VocalAnalysis()
+        guard (1...2).contains(file.processingFormat.channelCount) else {
+            state.cursor = duration
+            survey.vocal = state
+            diagnostics.vocalStatus = "Vocal separation accepts mono and stereo PCM"
+            return
+        }
+        let analysisLength = Double(VocalSeparator.samples) / VocalSeparator.sampleRate
+        let threshold = manifest.labels[label].threshold
+        for _ in 0..<3 where canAnalyze && state.cursor < duration - 0.0001 {
+            let lower = state.cursor
+            let upper = min(duration, lower + 12)
+            state.cursor = upper
+            let candidates = timeline.frames.filter { frame in
+                frame.start >= lower && frame.start < upper && frame.activations.indices.contains(label)
+            }
+            guard let selected = candidates.max(by: { $0.activations[label] < $1.activations[label] }),
+                  selected.activations[label] >= threshold else { continue }
+            let center = (selected.start + selected.end) / 2
+            let start = min(max(0, duration - analysisLength), max(0, center - analysisLength / 2))
+            guard !state.windows.contains(where: { abs(($0.start - Double(VocalSeparator.fftSize / 2) / VocalSeparator.sampleRate) - start) < 0.1 })
+            else { continue }
+            let pcm: [[Float]]
+            do {
+                pcm = try VocalSeparator.decodeStereo(file, start: start)
+            } catch {
+                diagnostics.vocalStatus = "PCM unavailable for vocal separation: " + error.localizedDescription
+                continue
+            }
+            do {
+                let began = ProcessInfo.processInfo.systemUptime
+                if let value = try autoreleasepool(invoking: { try separator.estimate(pcm, start: start) }) {
+                    state.windows.append(value)
+                }
+                var windowTimes = diagnostics.vocalWindowSeconds ?? []
+                windowTimes.append(ProcessInfo.processInfo.systemUptime - began)
+                if windowTimes.count > 512 { windowTimes.removeFirst(128) }
+                diagnostics.vocalWindowSeconds = windowTimes
+                if let value = separator.lastPredictionSeconds {
+                    var modelTimes = diagnostics.vocalInferenceSeconds ?? []
+                    modelTimes.append(value)
+                    if modelTimes.count > 512 { modelTimes.removeFirst(128) }
+                    diagnostics.vocalInferenceSeconds = modelTimes
+                }
+                diagnostics.vocalStatus = "Inference completed"
+                break
+            } catch {
+                vocalUnavailable = true
+                diagnostics.vocalStatus = "Inference failed: " + error.localizedDescription
+                break
+            }
+        }
+        if state.cursor >= duration, state.windows.isEmpty, !vocalUnavailable {
+            diagnostics.vocalStatus = "No qualifying vocal window"
+        }
+        survey.vocal = state
     }
 
     private func advanceSources(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey,

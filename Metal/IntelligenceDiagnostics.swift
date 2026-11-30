@@ -75,6 +75,7 @@ private struct IntelligenceInspection: Codable {
     let similarTracks: [Similar]
     var similarFragments: [IntelligenceFragmentMatch]
     var comparedSegment: Span?
+    var vocalWindows: [VocalAnalysis.Window]?
     var soundSourceFrames: [MusicSourceTimeline.Frame]?
     var lyricPassages: [LyricSemanticProfile.Passage]?
     var similarLyricTracks: [Similar]?
@@ -87,6 +88,7 @@ private struct IntelligenceInspection: Codable {
         beats = result.survey?.beatTimes ?? []
         chords = result.survey?.chords ?? []
         notes = result.survey?.transcription?.notes.sorted { $0.start < $1.start }
+        vocalWindows = result.survey?.vocal?.windows
         soundSourceFrames = result.survey?.soundSources?.frames
         key = result.survey?.key
         keyConfidence = result.survey?.keyConfidence
@@ -136,6 +138,7 @@ private struct IntelligenceDiagnosticReport: Codable {
     let training: MusicTagManifest?
     let soundSourceTraining: MusicSourceManifest?
     let fragmentProjection: FragmentProjectionReport?
+    let vocalBenchmark: VocalBenchmark?
     let device: IntelligenceDeviceReport
     let index: IntelligenceIndexStats
     let profile: IntelligenceProfileReport
@@ -325,7 +328,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     }
 
     private var repertoire: [String] {
-        Set(MusicDSP.descriptorIDs + TranscribedMusic.descriptorIDs + (MusicTagModel.manifest?.descriptorIDs ?? [])
+        Set(MusicDSP.descriptorIDs + TranscribedMusic.descriptorIDs + VocalAnalysis.ids + (MusicTagModel.manifest?.descriptorIDs ?? [])
             + (MusicSourceModel.manifest?.labels.map(\.id) ?? [])).sorted()
     }
 
@@ -390,10 +393,11 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Core ML configuration", "MERT: CPU + Neural Engine eligible. Other models: CPU. Actual device placement: unavailable.", nil),
                 ("YAMNet instruments and vocals",
                     "\(stats.soundSourceStatus ?? "Queued") · \(MusicSourceModel.manifest?.labels.count ?? 0) labels · \(size("YAMNet").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
+                ("Open-Unmix HQ vocals", "\(stats.vocalStatus ?? "Queued") · \(size("OpenUnmixVocals").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
                 ("Basic Pitch", "\(stats.pitchStatus ?? "Queued") · \(TranscribedMusic.revision) · \(size("BasicPitch").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
                 ("Fragment retrieval", FragmentRetrieval.report.map { "MTG-Jamendo · Recall@10 " + format($0.recallAt10) } ?? "Unavailable", nil),
                 ("Lyric semantics", owner?.intelligenceLyricError ?? "\(owner?.intelligenceLyricProfiles.count ?? 0) indexed texts · CPU · \(LyricSemanticProfile.revision)", nil),
-                ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(TranscribedMusic.descriptorIDs.count) note-derived + \(model?.descriptorIDs.count ?? 0) MERT tags and emotion · \(MusicSourceModel.manifest?.labels.count ?? 0) instrument/voice labels before deduplication", nil)
+                ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(TranscribedMusic.descriptorIDs.count) note-derived + \(model?.descriptorIDs.count ?? 0) MERT tags and emotion · \(MusicSourceModel.manifest?.labels.count ?? 0) instrument/voice labels before deduplication · \(VocalAnalysis.ids.count) vocal stem descriptors", nil)
             ]),
             ("Index & device", [
                 ("DSP survey", "\(stats.completedDSP)/\(stats.total) · \(progress)%", nil),
@@ -403,6 +407,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records in cache", nil),
                 ("Average compute per track", format(avg) + " s", nil),
                 ("Last MERT / tag inference", "\(format(stats.mertInferenceSeconds.last.map { $0 * 1000 })) / \(format(stats.tagInferenceSeconds.last.map { $0 * 1000 })) ms", nil),
+                ("Last vocal model / window", "\(format(stats.vocalInferenceSeconds?.last.map { $0 * 1000 })) / \(format(stats.vocalWindowSeconds?.last.map { $0 * 1000 })) ms", nil),
                 ("Last YAMNet inference", "\(format(stats.soundSourceInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
                 ("Last note inference", "\(format(stats.pitchInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
                 ("Process RSS / peak RSS", "\(device.residentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") / \(device.peakResidentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") MiB", nil),
@@ -465,7 +470,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     private func appendInspection(_ inspection: IntelligenceInspection) {
         let coverage = inspection.coverage
         rows.append((titleFor(inspection.trackID), [
-            ("Analysis coverage", "DSP \(format(coverage.dsp * 100))% · MERT \(format(coverage.mert * 100))% · notes \(format(coverage.pitch.map { $0 * 100 }))% · sources \(format(coverage.soundSources.map { $0 * 100 }))% · \(coverage.segments) windows", nil),
+            ("Analysis coverage", "DSP \(format(coverage.dsp * 100))% · MERT \(format(coverage.mert * 100))% · notes \(format(coverage.pitch.map { $0 * 100 }))% · sources \(format(coverage.soundSources.map { $0 * 100 }))% · voice separation \(format(coverage.vocalCoverage.map { $0 * 100 }))% · \(coverage.segments) MERT windows", nil),
             ("Tonality", inspection.key.map { "\($0) · template margin \(format(inspection.keyConfidence.map(Double.init)))" } ?? "Unavailable", nil),
             ("Tempo grid / chords", "\(inspection.beats.count) estimated beats · \(inspection.chords.compactMap { $0 }.prefix(16).joined(separator: ", "))", nil)
         ]))
@@ -485,6 +490,12 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 "RMS \(format(Double(segment.rmsDBFS))) dBFS · \(segment.tags?.count ?? 0) tags",
                 { [weak self] in self?.inspectFragment(segment) })
         }))
+        if let windows = inspection.vocalWindows, !windows.isEmpty {
+            rows.append(("Estimated vocal stem · Open-Unmix", windows.map { window in
+                ("\(format(window.start))–\(format(window.end)) s",
+                 "Vocal energy \(format(Double(window.energyFraction * 100)))% · level \(format(Double(window.levelDBFS))) dBFS", nil)
+            }))
+        }
         if let frames = inspection.soundSourceFrames,
            let voice = MusicSourceModel.manifest?.labels.firstIndex(where: { $0.name == "voice" }) {
             rows.append(("Vocal activation · YAMNet", frames.prefix(32).compactMap { frame in
@@ -562,6 +573,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                     computeUnits: "cpuAndNeuralEngine", measuredDevices: nil),
                 .init(model: "ruBERT-tiny", revision: LyricSemanticProfile.revision,
                     compiledBytes: size("LyricEncoder"), computeUnits: "cpuOnly", measuredDevices: nil),
+                .init(model: "Open-Unmix HQ vocals", revision: VocalAnalysis.revision,
+                    compiledBytes: size("OpenUnmixVocals"), computeUnits: "cpuOnly", measuredDevices: nil),
                 .init(model: "YAMNet", revision: MusicSourceModel.manifest?.revision ?? "Unavailable",
                     compiledBytes: size("YAMNet"), computeUnits: "cpuOnly", measuredDevices: nil),
                 .init(model: "Basic Pitch", revision: TranscribedMusic.revision,
@@ -569,7 +582,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 .init(model: "MTG-Jamendo MERT probes", revision: MusicTagModel.manifest?.revision ?? "Unavailable",
                     compiledBytes: size("MusicTags"), computeUnits: "cpuOnly", measuredDevices: nil)
             ], supported: repertoire, unavailable: unavailable, training: MusicTagModel.manifest,
-            soundSourceTraining: MusicSourceModel.manifest, fragmentProjection: FragmentRetrieval.report, device: IntelligenceDeviceReport(),
+            soundSourceTraining: MusicSourceModel.manifest, fragmentProjection: FragmentRetrieval.report, vocalBenchmark: VocalBenchmark.bundled, device: IntelligenceDeviceReport(),
             index: stats, profile: profile(), recommendations: comparison, track: inspection)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

@@ -1,0 +1,18 @@
+{
+  "recordings": 50,
+  "medians": {
+    "no_separation_si_sdr_dB": -4.49905159226306,
+    "estimate_si_sdr_dB": 5.653690071196236,
+    "improvement_si_sdr_dB": 9.886377270131044,
+    "fraction_absolute_error": 0.046587398275732994,
+    "dynamic_range_absolute_error_dB": 2.546964645385742
+  },
+  "means": {
+    "no_separation_si_sdr_dB": -5.340162048966678,
+    "estimate_si_sdr_dB": 4.043498829990251,
+    "improvement_si_sdr_dB": 9.38366087895693,
+    "fraction_absolute_error": 0.06135759144788608,
+    "dynamic_range_absolute_error_dB": 7.008912506103516
+  },
+  "data": "MUSDB18-7 official test partition, first 4.43 seconds, excludes tracks with virtually silent vocal stems"
+}

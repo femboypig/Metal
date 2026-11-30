@@ -54,6 +54,7 @@ struct IntelligenceAnalysis: Codable {
         compactSurvey?.loudness = nil
         compactSurvey?.transcription?.notes = []
         compactSurvey?.soundSources?.frames = []
+        compactSurvey?.vocal?.windows = []
         return IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding,
             segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision, lyricEmbedding: lyricEmbedding, tags: tags,
             fragmentRevision: fragmentRevision, fragmentAnchors: fragmentAnchors)
@@ -498,7 +499,7 @@ enum MetalIntelligence {
         if includeDescriptors {
             parts["Lyric semantics"] = evidence.semantic * 0.07
             let weights: [String: Double] = ["mood": 0.05, "genre": 0.05, "instrument": 0.04,
-                "acoustic": 0.06, "rhythm": 0.04, "harmony": 0.03, "structure": 0.02,
+                "acoustic": 0.06, "vocal": 0.035, "rhythm": 0.04, "harmony": 0.03, "structure": 0.02,
                 "session_descriptors": vibe == .forYou ? 0.06 : 0.02]
             for (group, weight) in weights {
                 if let score = evidence.features[group] { parts["DSP/tag " + group] = score * weight }
