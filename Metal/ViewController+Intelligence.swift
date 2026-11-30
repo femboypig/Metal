@@ -2,7 +2,8 @@ import UIKit
 import AVFoundation
 
 extension ViewController {
-    func refreshIntelligenceIndex() {
+    func refreshIntelligenceIndex(files: [URL]? = nil) {
+        intelligenceLibraryError = nil
         intelligenceIndexGeneration += 1
         let generation = intelligenceIndexGeneration
         intelligenceAnalyses.removeAll()
@@ -10,9 +11,15 @@ extension ViewController {
         intelligenceDetailOrder.removeAll()
         var root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         root.appendPathComponent("MetalIntelligence", isDirectory: true)
-        let priority = Set((listeningTelemetry.sessions ?? []).suffix(80).map(\.filename)).union(favoriteTracks)
-        let urls = tracks.filter { priority.contains($0.url.lastPathComponent) }.map(\.url)
-            + tracks.filter { !priority.contains($0.url.lastPathComponent) }.map(\.url)
+        let library = files ?? tracks.map(\.url)
+        let byID = Dictionary(library.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<String>()
+        var ordered = ((listeningTelemetry.sessions ?? []).reversed().lazy
+            .filter { MetalIntelligence.reward($0) != 0 }.map(\.filename)).prefix(120).map { $0 }
+        ordered.insert(contentsOf: favoriteTracks.sorted(), at: 0)
+        let urls = (ordered + library.map(\.lastPathComponent)).compactMap { id in
+            seen.insert(id).inserted ? byID[id] : nil
+        }
         intelligenceIndexer.update(urls: urls, root: root) { [weak self] id, analysis in
             guard let self, self.intelligenceIndexGeneration == generation else { return }
             self.intelligenceAnalyses[id] = analysis
@@ -40,7 +47,8 @@ extension ViewController {
         if document == nil && intelligenceLyricProfiles[id] != nil { return }
         let active = viewIfLoaded?.window?.windowScene.map { $0.activationState == .foregroundActive }
             ?? (UIApplication.shared.applicationState == .active)
-        guard active else { return }
+        guard active, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              ProcessInfo.processInfo.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue else { return }
         intelligenceLyricTask?.cancel()
         intelligenceLyricTask = Task { [weak self] in
             let base: LyricsDocument?
@@ -94,6 +102,7 @@ extension ViewController {
         let viewScene = viewIfLoaded?.window?.windowScene
         let active = sceneActive ?? viewScene.map { $0.activationState == .foregroundActive }
             ?? (UIApplication.shared.applicationState == .active)
+        if active, intelligenceLibraryError != nil { loadLocalTracks() }
         intelligenceIndexer.setEnabled(active)
     }
 
@@ -137,6 +146,25 @@ extension ViewController {
     func pulseRankingWork(from candidates: [DailyMixCandidate], previousTrackID: String?,
         recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
         seed: UInt64) -> () -> (IntelligenceRankingContext, [String]) {
+        let work = intelligenceRankingWork(from: candidates, previousTrackID: previousTrackID,
+            recentTrackIDs: recentTrackIDs, reservedTrackIDs: reservedTrackIDs, previousUpcoming: previousUpcoming, seed: seed)
+        return {
+            let context = work()
+            return (context, context.rank(.expanded).map(\.trackID))
+        }
+    }
+
+    func intelligenceComparisonWork() -> () -> IntelligenceRankingContext {
+        let previous = intelligenceRanking
+        let current = currentPlaybackTrack()?.url.lastPathComponent
+        return intelligenceRankingWork(from: dailyMixCandidates(), previousTrackID: previous?.previous ?? current,
+            recentTrackIDs: previous?.recent ?? [], reservedTrackIDs: previous?.reserved ?? Set(current.map { [$0] } ?? []),
+            previousUpcoming: previous?.upcoming ?? [], seed: previous?.seed ?? 1)
+    }
+
+    private func intelligenceRankingWork(from candidates: [DailyMixCandidate], previousTrackID: String?,
+        recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
+        seed: UInt64) -> () -> IntelligenceRankingContext {
         let date = Date()
         let calendar = Calendar.current
         let history = listeningTelemetry.sessions ?? []
@@ -149,10 +177,9 @@ extension ViewController {
                 favorites: favorites, previous: previousTrackID, now: date.timeIntervalSince1970,
                 hour: calendar.component(.hour, from: date), weekday: calendar.component(.weekday, from: date),
                 favoriteChanges: changes)
-            let context = IntelligenceRankingContext(candidates: candidates, profile: profile,
+            return IntelligenceRankingContext(candidates: candidates, profile: profile,
                 analyses: analyses, vibe: vibe, now: date.timeIntervalSince1970, previous: previousTrackID,
                 recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history)
-            return (context, context.rank(.expanded).map(\.trackID))
         }
     }
 

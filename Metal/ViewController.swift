@@ -195,6 +195,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var intelligenceDetailOrder: [String] = []
     var intelligenceAnalyses: [String: IntelligenceAnalysis] = [:]
     var intelligenceIndexGeneration = 0
+    var intelligenceLibraryError: String?
     var intelligenceCoverage = ListeningCoverage()
     var intelligenceSeeks: [ListeningSeek] = []
     var intelligenceReplayedRanges: [ListeningRange] = []
@@ -285,7 +286,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
-        intelligenceIndexer.setEnabled(false)
+        intelligenceIndexer.memoryWarning()
         intelligenceLyricTask?.cancel()
         // Drop the largest transient buffers. Global vectors still rank tracks.
         intelligenceDetails.removeAll()
@@ -351,6 +352,8 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
             name: NSNotification.Name.NSProcessInfoPowerStateDidChange,
             object: nil
         )
+        NotificationCenter.default.addObserver(self, selector: #selector(thermalStateDidChange),
+            name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
     }
     
     override func viewDidLayoutSubviews() {
@@ -403,6 +406,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
 
     @objc func appWillResignActive() {
         intelligenceIndexer.setEnabled(false)
+        dailyMixVibeAnalyzer.cancel()
         intelligenceLyricTask?.cancel()
         if libraryDisplayLink != nil { setLibraryCollapsed(libraryMotionTarget > 0.5, animated: false) }
         myWaveView?.setRenderingActive(false)
@@ -416,10 +420,22 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     }
 
     @objc func powerStateDidChange() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.powerStateDidChange() }
+            return
+        }
         if audioPlayer?.isPlaying == true { startTimer() }
         prepareDailyMixVibes()
         updateIntelligenceActivity()
         prepareUpcomingTrack()
+    }
+
+    @objc func thermalStateDidChange() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, UIApplication.shared.applicationState == .active,
+                  ProcessInfo.processInfo.thermalState == .nominal else { return }
+            self.prepareDailyMixVibes()
+        }
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {

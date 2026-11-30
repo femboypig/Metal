@@ -3,6 +3,18 @@ import Foundation
 
 @main
 enum IntelligencePipelineChecks {
+    private final class Conditions {
+        private let lock = NSLock()
+        private var thermal = ProcessInfo.ThermalState.serious
+        func set(_ value: ProcessInfo.ThermalState) {
+            lock.lock(); thermal = value; lock.unlock()
+        }
+        func current() -> (ProcessInfo.ThermalState, Bool) {
+            lock.lock(); defer { lock.unlock() }
+            return (thermal, false)
+        }
+    }
+
     static func wait(_ message: String, until ready: () -> Bool) {
         let deadline = Date().addingTimeInterval(60)
         while !ready(), Date() < deadline {
@@ -16,6 +28,8 @@ enum IntelligencePipelineChecks {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let audio = root.appendingPathComponent("импорт — music.wav")
+        let library = root.appendingPathComponent("All")
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)
         let cache = root.appendingPathComponent("index")
         let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
         let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 115_200)!
@@ -29,14 +43,37 @@ enum IntelligencePipelineChecks {
             try file.write(from: buffer)
         }
 
-        let indexer = IntelligenceIndexer()
+        try LocalAudioFiles.copy(audio, into: library)
+        let imported = try LocalAudioFiles.urls(in: library)
+        precondition(imported.count == 1 && imported[0].lastPathComponent == audio.lastPathComponent)
+        let conditions = Conditions()
+        let indexer = IntelligenceIndexer(environment: conditions.current)
         let id = audio.lastPathComponent
         var records: [String: IntelligenceAnalysis] = [:]
-        indexer.update(urls: [audio], root: cache) { records[$0] = $1 }
+        indexer.update(urls: imported, root: cache) { records[$0] = $1 }
+        indexer.setPlaybackTrack(id)
         indexer.setEnabled(true)
+        indexer.prioritizeTrack(id: id, trace: true)
+        var hot: IntelligenceIndexStats?
+        indexer.snapshot { hot = $0 }
+        wait("No live snapshot while thermally limited") { hot != nil }
+        precondition(hot?.libraryRegistered == true && hot?.total == 1 && hot?.eligible == 1)
+        precondition(hot?.pauseReason == "Thermal limit (Serious)" && hot?.mertInferenceSeconds.isEmpty == true)
+        precondition(hot?.snapshotAt != nil && hot?.playbackTrack == id && hot?.trace.isEmpty == false)
+        conditions.set(.nominal)
+        indexer.conditionsChanged()
         wait("No real embeddings or classifier values were published") {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
+        conditions.set(.serious)
+        indexer.conditionsChanged()
+        var paused: IntelligenceIndexStats?
+        indexer.snapshot { paused = $0 }
+        wait("No thermal checkpoint") { paused != nil }
+        precondition(paused?.cacheEntries == 1 && paused?.indexBytes ?? 0 > 0
+            && paused?.pauseReason == "Thermal limit (Serious)" && paused?.coverage[id]?.segments == 1)
+        conditions.set(.nominal)
+        indexer.conditionsChanged()
         let noteDeadline = Date().addingTimeInterval(45)
         while (records[id]?.survey?.transcription?.checkpoint ?? 0) < 100_000 &&
               Date() < noteDeadline {
@@ -82,13 +119,32 @@ enum IntelligencePipelineChecks {
                 skipped: skipped, source: .pulseVibe, reason: skipped ? .next : .completed, duration: 4.8,
                 manuallySelected: !skipped)
         }
-        let profile = MetalIntelligence.fit(events: history, analyses: records, favorites: [],
+        var savedHistory = ListeningTelemetryDocument()
+        savedHistory.sessions = history
+        let historyFile = root.appendingPathComponent("telemetry.json")
+        try JSONEncoder().encode(savedHistory).write(to: historyFile, options: .atomic)
+        let recoveredHistory = try JSONDecoder().decode(ListeningTelemetryDocument.self, from: Data(contentsOf: historyFile))
+        let profile = MetalIntelligence.fit(events: recoveredHistory.sessions ?? [], analyses: records, favorites: [],
             previous: nil, now: now, hour: 10, weekday: 1)
         precondition(profile.completionHead.trainingCounts["positive", default: 0] > 0)
         precondition(profile.skipHead.trainingCounts["positive", default: 0] > 0)
         precondition(!profile.longTerm.isEmpty && !profile.negative.isEmpty)
         let evidence = MetalIntelligence.evidence(for: records[id], id: id, profile: profile)
         precondition(evidence.preference > 0 && evidence.avoidance > 0 && !evidence.features.isEmpty)
+        let candidate = DailyMixCandidate(id: id, artist: "Voice", duration: 4.8, taste: 0.7, isUnheard: false,
+            lastPlayedAt: now - 86400,
+            vibe: AudioVibeProfile(bpm: 110, energy: 0.5, brightness: 0.5, dynamics: 0.5))
+        for vibe in PulseVibe.allCases {
+            let context = IntelligenceRankingContext(candidates: [candidate], profile: profile, analyses: records,
+                vibe: vibe, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1)
+            let comparison = context.comparison()
+            precondition(comparison.mertCandidates == 1 && comparison.featureCandidates == 1)
+            precondition(comparison.mert.first?.contributions["MERT long-term"] ?? 0 > 0)
+            precondition(comparison.expanded.first?.contributions.keys.contains(where: { $0.hasPrefix("DSP/tag ") }) == true)
+            let empty = IntelligenceRankingContext(candidates: [candidate], profile: profile, analyses: [:],
+                vibe: vibe, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1).comparison()
+            precondition(empty.mertCandidates == 0 && empty.legacy.map(\.score) == empty.expanded.map(\.score))
+        }
         var status: IntelligenceIndexStats?
         indexer.setEnabled(false)
         indexer.snapshot { status = $0 }
@@ -99,7 +155,7 @@ enum IntelligencePipelineChecks {
         // A fresh inactive worker must hydrate disk state without reopening either model.
         let reopened = IntelligenceIndexer()
         var restored: IntelligenceAnalysis?
-        reopened.update(urls: [audio], root: cache) { _, result in restored = result }
+        reopened.update(urls: imported, root: cache) { _, result in restored = result }
         wait("A fresh worker failed to publish disk state before activation") { restored != nil }
         precondition(restored?.embedding.count == 1536)
         precondition(restored?.fragmentAnchors?.first?.signature == anchors.first?.signature)
@@ -116,13 +172,13 @@ enum IntelligencePipelineChecks {
         wait("No reset index status") { resetStatus != nil }
         precondition(resetStatus?.total == 1 && resetStatus?.coverage.isEmpty == true)
         var rebuilt: IntelligenceAnalysis?
-        reopened.update(urls: [audio], root: cache) { _, result in rebuilt = result }
+        reopened.update(urls: imported, root: cache) { _, result in rebuilt = result }
         reopened.setEnabled(true)
         wait("Reset worker failed to re-register and publish") { rebuilt?.embedding.count == 1536 }
         reopened.setEnabled(false)
         var stopped = false
         reopened.snapshot { _ in stopped = true }
         wait("Worker did not stop") { stopped }
-        print("Intelligence pipeline: PCM → real Core ML inference → persistent cache → history → trained heads; restart and reset passed")
+        print("Intelligence pipeline: library import → quick MERT/tags → thermal pause/checkpoint/resume → persisted history → four ranked vibes → restart/reset passed")
     }
 }

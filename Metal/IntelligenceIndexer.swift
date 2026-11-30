@@ -3,6 +3,29 @@ import CoreML
 import CryptoKit
 import os
 
+enum LocalAudioFiles {
+    static let extensions = ["mp3", "m4a", "wav", "aac", "flac", "ogg", "wma", "aiff", "alac"]
+
+    static func urls(in directory: URL) throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .filter { extensions.contains($0.pathExtension.lowercased()) }
+    }
+
+    static func copy(_ source: URL, into directory: URL) throws {
+        let files = FileManager.default
+        let destination = directory.appendingPathComponent(source.lastPathComponent)
+        guard source.standardizedFileURL != destination.standardizedFileURL else { return }
+        let staging = directory.appendingPathComponent(".import-" + UUID().uuidString)
+        defer { try? files.removeItem(at: staging) }
+        try files.copyItem(at: source, to: staging)
+        if files.fileExists(atPath: destination.path) {
+            _ = try files.replaceItemAt(destination, withItemAt: staging, options: .usingNewMetadataOnly)
+        } else {
+            try files.moveItem(at: staging, to: destination)
+        }
+    }
+}
+
 /// Single worker, short PCM windows, no audio session or playback engine changes.
 final class IntelligenceIndexer {
     struct AudioWindow {
@@ -21,6 +44,7 @@ final class IntelligenceIndexer {
     private let logger = Logger(subsystem: "Metal", category: "Intelligence")
     private var jobs: [Job] = []
     private var nextJob = 0
+    private var firstJob = 0
     private var deepJob = 0
     private var byID: [String: Job] = [:]
     private var replayWindows: [String: [Double]] = [:]
@@ -28,12 +52,35 @@ final class IntelligenceIndexer {
     private var richOrder: [String] = []
     private var models = MusicTagModel()
     private var priorityIDs: [String] = []
+    private var playbackID: String?
+    private var preferPriority = true
     private var neuralUnavailable = false
     private var diagnostics = IntelligenceIndexStats()
-    private var scheduled = false
+    private var scheduled: DispatchWorkItem?
+    private var scheduledAt = 0.0
     private var enabled = false
     private let permissionLock = NSLock()
     private var foregroundPermission = false
+    private var memoryResumeAt = 0.0
+    private var thermalObserver: NSObjectProtocol?
+    private var powerObserver: NSObjectProtocol?
+    private let environment: () -> (ProcessInfo.ThermalState, Bool)
+
+    init(environment: @escaping () -> (ProcessInfo.ThermalState, Bool) = {
+        (ProcessInfo.processInfo.thermalState, ProcessInfo.processInfo.isLowPowerModeEnabled)
+    }) {
+        self.environment = environment
+        let notifications = NotificationCenter.default
+        thermalObserver = notifications.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
+            object: nil, queue: nil) { [weak self] _ in self?.conditionsChanged() }
+        powerObserver = notifications.addObserver(forName: .NSProcessInfoPowerStateDidChange,
+            object: nil, queue: nil) { [weak self] _ in self?.conditionsChanged() }
+    }
+
+    deinit {
+        if let thermalObserver { NotificationCenter.default.removeObserver(thermalObserver) }
+        if let powerObserver { NotificationCenter.default.removeObserver(powerObserver) }
+    }
 
     private func setForegroundPermission(_ allowed: Bool) {
         permissionLock.lock()
@@ -57,6 +104,7 @@ final class IntelligenceIndexer {
             self.root = root
             self.report = report
             self.nextJob = 0
+            self.firstJob = 0
             self.deepJob = 0
             self.richCache.removeAll()
             self.richOrder.removeAll()
@@ -65,29 +113,25 @@ final class IntelligenceIndexer {
             self.diagnostics.mertFallbackReason = fallback
             self.diagnostics.mertUsesCPUFallback = fallback != nil
             self.diagnostics.total = urls.count
+            self.diagnostics.libraryRegistered = true
             self.neuralUnavailable = false
             self.pitchUnavailable = false
             self.sourceUnavailable = false
             self.vocalUnavailable = false
+            var seen = Set<String>()
             self.jobs = urls.compactMap { url in
-                guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
-                      let size = values.fileSize, let modified = values.contentModificationDate else {
-                    self.diagnostics.skipped[url.lastPathComponent] = "File size or modification date unavailable"
+                guard seen.insert(url.lastPathComponent).inserted else { return nil }
+                do { return try Self.job(for: url) }
+                catch {
+                    self.diagnostics.skipped[url.lastPathComponent] = error.localizedDescription
                     return nil
                 }
-                return Job(url: url, size: size, modified: modified)
             }
             self.byID = Dictionary(self.jobs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             self.replayWindows = self.replayWindows.filter { self.byID[$0.key] != nil }
             self.priorityIDs = self.priorityIDs.filter { self.byID[$0] != nil }
             self.diagnostics.eligible = self.jobs.count
             self.prepareDirectory()
-            let live = Set(urls.compactMap { self.cacheURL(for: $0.lastPathComponent)?.lastPathComponent })
-            if let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
-                for file in files where file.pathExtension == "mert" && !live.contains(file.lastPathComponent) {
-                    try? FileManager.default.removeItem(at: file)
-                }
-            }
             // Cache hydration has no inference and must work even during Low
             // Power Mode or before the scene activation event arrives.
             for job in self.jobs {
@@ -95,7 +139,7 @@ final class IntelligenceIndexer {
                     if let cached = self.read(job) { self.publish(cached, id: job.id) }
                 }
             }
-            self.schedule()
+            self.schedule(sooner: true)
         }
     }
 
@@ -104,11 +148,12 @@ final class IntelligenceIndexer {
         queue.async {
             self.enabled = enabled
             if !enabled {
+                self.cancelScheduled()
                 self.releaseModels()
                 self.richCache.removeAll()
                 self.richOrder.removeAll()
             }
-            self.schedule()
+            self.schedule(sooner: true)
         }
     }
 
@@ -116,8 +161,10 @@ final class IntelligenceIndexer {
         setForegroundPermission(false)
         queue.async {
             self.enabled = false
+            self.cancelScheduled()
             self.releaseModels()
             self.nextJob = 0
+            self.firstJob = 0
             self.deepJob = 0
             self.richCache.removeAll()
             self.richOrder.removeAll()
@@ -129,8 +176,10 @@ final class IntelligenceIndexer {
             self.vocalUnavailable = false
             let total = self.diagnostics.total
             let skipped = self.diagnostics.skipped
+            let registered = self.diagnostics.libraryRegistered
             self.diagnostics = IntelligenceIndexStats()
             self.diagnostics.total = total
+            self.diagnostics.libraryRegistered = registered
             self.diagnostics.eligible = self.jobs.count
             self.diagnostics.skipped = skipped
             if let root = self.root { try? FileManager.default.removeItem(at: root) }
@@ -140,10 +189,23 @@ final class IntelligenceIndexer {
 
     private func prepareDirectory() {
         guard var root else { return }
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? root.setResourceValues(values)
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            diagnostics.storageError = nil
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? root.setResourceValues(values)
+        } catch { diagnostics.storageError = error.localizedDescription }
+    }
+
+    private static func job(for url: URL) throws -> Job {
+        // This fresh URL avoids reusing the resource values cached by the
+        // library scan before an import/replacement completed.
+        let local = URL(fileURLWithPath: url.path)
+        let values = try local.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey])
+        guard values.isRegularFile == true, let size = values.fileSize, size > 0,
+              let modified = values.contentModificationDate else { throw CocoaError(.fileReadCorruptFile) }
+        return Job(url: local, size: size, modified: modified)
     }
 
     private func cacheURL(for id: String) -> URL? {
@@ -151,21 +213,51 @@ final class IntelligenceIndexer {
         return root?.appendingPathComponent(key).appendingPathExtension("mert")
     }
 
-    private func schedule(delay: Double = 0) {
-        guard enabled, !scheduled else { return }
-        scheduled = true
-        queue.asyncAfter(deadline: .now() + delay) {
-            self.scheduled = false
+    private func cancelScheduled() {
+        scheduled?.cancel()
+        scheduled = nil
+    }
+
+    private func schedule(delay: Double = 0, sooner: Bool = false) {
+        guard enabled else { return }
+        let deadline = ProcessInfo.processInfo.systemUptime + delay
+        if scheduled != nil {
+            guard sooner, deadline < scheduledAt else { return }
+            cancelScheduled()
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.scheduled = nil
             self.runOne()
         }
+        scheduled = work
+        scheduledAt = deadline
+        queue.asyncAfter(deadline: .now() + delay, execute: work)
     }
+
+    func conditionsChanged() {
+        queue.async { self.schedule(sooner: self.pauseReason != nil || self.waitingForConditions) }
+    }
+
+    func memoryWarning() {
+        queue.async {
+            self.memoryResumeAt = ProcessInfo.processInfo.systemUptime + 45
+            self.releaseModels()
+            self.richCache.removeAll()
+            self.richOrder.removeAll()
+            self.schedule(sooner: true)
+        }
+    }
+
+    private var waitingForConditions = false
 
     private var canAnalyze: Bool {
         permissionLock.lock()
         let foreground = foregroundPermission
         permissionLock.unlock()
-        let info = ProcessInfo.processInfo
-        return foreground && !info.isLowPowerModeEnabled && info.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
+        let (thermal, lowPower) = environment()
+        return foreground && !lowPower && thermal.rawValue < ProcessInfo.ThermalState.serious.rawValue
+            && ProcessInfo.processInfo.systemUptime >= memoryResumeAt
     }
 
     func prioritizeReplay(id: String, range: ListeningRange) {
@@ -181,13 +273,36 @@ final class IntelligenceIndexer {
         }
     }
 
-    func prioritizeTrack(id: String) {
+    func setPlaybackTrack(_ id: String?) {
         queue.async {
-            guard self.byID[id] != nil else { return }
-            self.priorityIDs.removeAll { $0 == id }
-            self.priorityIDs.insert(id, at: 0)
+            self.playbackID = id
+            // Let an existing cooldown finish when changing songs rapidly.
             self.schedule()
         }
+    }
+
+    func prioritizeTrack(id: String, trace: Bool = false) {
+        queue.async {
+            if trace {
+                self.diagnostics.tracedTrack = id
+                self.diagnostics.trace = []
+                self.log(id, "Requested", "Track Inspector")
+            }
+            guard self.byID[id] != nil else {
+                self.log(id, "Unavailable", self.diagnostics.skipped[id] ?? "Track is missing from the registered library")
+                return
+            }
+            self.priorityIDs.removeAll { $0 == id }
+            self.priorityIDs.insert(id, at: 0)
+            if let reason = self.pauseReason { self.log(id, "Waiting", reason) }
+            self.schedule()
+        }
+    }
+
+    private func log(_ id: String, _ stage: String, _ detail: String) {
+        guard diagnostics.tracedTrack == id else { return }
+        diagnostics.trace.append(.init(time: Date(), stage: stage, detail: detail))
+        if diagnostics.trace.count > 80 { diagnostics.trace.remove(at: 1) }
     }
 
     func loadDetails(id: String, completion: @escaping (IntelligenceAnalysis?) -> Void) {
@@ -213,8 +328,10 @@ final class IntelligenceIndexer {
     func snapshot(_ completion: @escaping (IntelligenceIndexStats) -> Void) {
         queue.async {
             var result = self.diagnostics
+            result.snapshotAt = Date()
             result.mertLoaded = self.model != nil
             result.tagsLoaded = self.models.isLoaded
+            result.pitchLoaded = self.pitchModel != nil
             if Bundle.main.url(forResource: "MERT95M", withExtension: "mlmodelc") == nil {
                 result.mertStatus = "Missing compiled model"
             }
@@ -229,20 +346,33 @@ final class IntelligenceIndexer {
             if self.soundSources == nil || MusicSourceModel.manifest == nil {
                 result.soundSourceStatus = "Missing compiled model or manifest"
             }
-            result.cacheEntries = self.richCache.count
+            result.richCacheEntries = self.richCache.count
+            result.queuedSurvey = max(0, self.jobs.count - self.nextJob)
+            result.queuedDetail = max(0, self.jobs.count - self.deepJob)
+            result.priorityTracks = self.priorityIDs
+            result.playbackTrack = self.playbackID
             result.pauseReason = self.pauseReason
+            if let pause = result.pauseReason { result.phase = pause }
             if let root = self.root, let files = try? FileManager.default.contentsOfDirectory(
                 at: root, includingPropertiesForKeys: [.fileSizeKey]) {
-                result.indexBytes = files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+                let records = files.filter { $0.pathExtension == "mert" }
+                result.cacheEntries = records.count
+                result.indexBytes = records.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
             }
             DispatchQueue.main.async { completion(result) }
         }
     }
 
     private var pauseReason: String? {
-        if !enabled { return "App inactive or memory pressure" }
-        if ProcessInfo.processInfo.isLowPowerModeEnabled { return "Low Power Mode" }
-        if ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { return "Thermal limit" }
+        if !diagnostics.libraryRegistered { return "Library has not been registered" }
+        if let error = diagnostics.storageError { return "Index storage: " + error }
+        if !enabled { return "App inactive" }
+        if ProcessInfo.processInfo.systemUptime < memoryResumeAt { return "Memory warning cooldown" }
+        let (thermal, lowPower) = environment()
+        if lowPower { return "Low Power Mode" }
+        if thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
+            return thermal == .critical ? "Thermal limit (Critical)" : "Thermal limit (Serious)"
+        }
         return nil
     }
 
@@ -258,7 +388,7 @@ final class IntelligenceIndexer {
         richOrder.removeAll { $0 == id }
         richOrder.append(id)
         richCache[id] = result
-        while richOrder.count > 5, let first = richOrder.first {
+        while richOrder.count > 2, let first = richOrder.first {
             richOrder.removeFirst()
             richCache.removeValue(forKey: first)
         }
@@ -276,8 +406,8 @@ final class IntelligenceIndexer {
     }
 
     private func persist(_ result: IntelligenceAnalysis, for job: Job) throws {
-        let values = try job.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        guard values.fileSize == job.size, values.contentModificationDate == job.modified,
+        let live = try Self.job(for: job.url)
+        guard live.size == job.size, live.modified == job.modified,
               let output = cacheURL(for: job.id) else { throw CocoaError(.fileReadCorruptFile) }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -327,18 +457,76 @@ final class IntelligenceIndexer {
         return mertComplete && pitchComplete && sourcesComplete && vocalComplete
     }
 
+    private func quickCurrent(_ result: IntelligenceAnalysis?) -> Bool {
+        neuralUnavailable || result.map { !$0.embedding.isEmpty || ($0.quickScanAttempts ?? 0) >= 3 } == true
+    }
+
+    private func continueAfterBatch(seconds: Double = 0) {
+        let fair = environment().0 == .fair
+        let costMultiplier: Double = playbackID == nil ? (fair ? 3 : 1) : (fair ? 6 : 3)
+        schedule(delay: max(fair ? 0.6 : 0.18, min(20, seconds * costMultiplier)))
+    }
+
     private func runOne() {
-        guard enabled else { releaseModels(); return }
+        guard enabled, diagnostics.libraryRegistered else { releaseModels(); return }
+        if diagnostics.storageError != nil { prepareDirectory() }
+        if let reason = pauseReason {
+            if !waitingForConditions, let id = diagnostics.tracedTrack { log(id, "Paused", reason) }
+            waitingForConditions = true
+            releaseModels()
+            richCache.removeAll()
+            richOrder.removeAll()
+            schedule(delay: 8)
+            return
+        }
+        if waitingForConditions, let id = diagnostics.tracedTrack { log(id, "Resumed", "Analysis conditions allow work") }
+        waitingForConditions = false
+
+        let playing = playbackID.flatMap { id in
+            diagnostics.skipped[id] == nil && (diagnostics.coverage[id]?.segments ?? 0) == 0 ? byID[id] : nil
+        }
+        let pendingPlaying = playing.flatMap { quickCurrent(read($0)) ? nil : $0 }
+        if preferPriority, let pendingPlaying {
+            preferPriority = false
+            runQuick(pendingPlaying)
+            return
+        }
+        let preferredID = preferPriority ? priorityIDs.first : nil
+        if preferredID == nil, !neuralUnavailable, firstJob < jobs.count {
+            let job = jobs[firstJob]
+            if diagnostics.skipped[job.id] != nil || quickCurrent(read(job)) {
+                firstJob += 1
+                schedule(delay: 0.004)
+            } else {
+                preferPriority = true
+                runQuick(job)
+            }
+            return
+        }
+
         let isSurvey = jobs.indices.contains(nextJob)
-        let replayID = neuralUnavailable ? nil : replayWindows.keys.sorted().first
+        let replayID = preferPriority && !neuralUnavailable ? replayWindows.keys.sorted().first : nil
         let replay = replayID.flatMap { byID[$0] }
-        let priority = priorityIDs.first.flatMap { byID[$0] }
+        let priority = preferredID.flatMap { byID[$0] }
         let special = replay ?? priority
-        guard let job = special ?? (isSurvey ? jobs[nextJob] : jobs.indices.contains(deepJob) ? jobs[deepJob] : nil) else {
+        let regular = isSurvey ? jobs[nextJob] : (jobs.indices.contains(deepJob) ? jobs[deepJob] : nil)
+        guard let job = special ?? regular else {
+            if !preferPriority {
+                preferPriority = true
+                schedule()
+                return
+            }
+            diagnostics.phase = jobs.isEmpty ? "No eligible audio files" : "Queue complete"
             releaseModels()
             return
         }
+        preferPriority = special == nil
         let cached = read(job)
+        if special == nil, diagnostics.skipped[job.id] != nil {
+            if isSurvey { nextJob += 1 } else { deepJob += 1 }
+            schedule(delay: 0.004)
+            return
+        }
         if special == nil, isSurvey, let cached, surveyCurrent(cached) {
             nextJob += 1
             publish(cached, id: job.id)
@@ -350,15 +538,26 @@ final class IntelligenceIndexer {
             schedule(delay: 0.004)
             return
         }
-        guard canAnalyze else { releaseModels(); schedule(delay: 8); return }
+        guard canAnalyze else { schedule(); return }
+        if priority != nil, let cached, surveyCurrent(cached), detailCurrent(cached) {
+            log(job.id, "Complete", "Existing checkpoint already contains all current stages")
+            priorityIDs.removeAll { $0 == job.id }
+            publish(cached, id: job.id)
+            schedule(delay: 0.004)
+            return
+        }
         let surveyNeeded = cached.map { !surveyCurrent($0) } ?? true
         let surveying = special == nil ? isSurvey : surveyNeeded
+        diagnostics.phase = surveying ? "DSP survey" : "Detailed analysis"
+        log(job.id, "Checkpoint", cached == nil ? "Starting with an empty cache" : "Resuming saved windows")
         let start = ProcessInfo.processInfo.systemUptime
         do {
             let result = try autoreleasepool { try analyze(job, previous: cached,
                 surveying: surveying, replay: replay == nil ? [] : replayWindows[job.id] ?? []) }
             try persist(result, for: job)
+            log(job.id, "Saved", "\(result.segments.count) MERT windows · \(result.descriptorCount) descriptors")
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
+            diagnostics.skipped.removeValue(forKey: job.id)
             if replay != nil {
                 // Retry after a thermal/foreground pause. Persisted windows
                 // will be deduplicated when this request resumes.
@@ -367,24 +566,44 @@ final class IntelligenceIndexer {
             else if priority != nil {
                 if surveyCurrent(result), detailCurrent(result) {
                     priorityIDs.removeAll { $0 == job.id }
+                    log(job.id, "Complete", "Current stages finished; see model status for fallbacks")
                 }
             }
             else if isSurvey, surveyCurrent(result) { nextJob += 1 }
             else if !isSurvey, detailCurrent(result) { deepJob += 1 }
             publish(result, id: job.id)
         } catch {
-            let message = String(describing: error)
-            logger.error("Audio indexing failed: \(message, privacy: .private)")
-            diagnostics.errors.append(IntelligenceIndexError(trackID: job.id, error: message))
-            diagnostics.errorCount += 1
-            diagnostics.errors = Array(diagnostics.errors.suffix(50))
-            diagnostics.skipped[job.id] = message
+            record(error, job: job)
             if replay != nil { replayWindows.removeValue(forKey: job.id) }
             else if priority != nil { priorityIDs.removeAll { $0 == job.id } }
             else if isSurvey { nextJob += 1 }
             else { deepJob += 1 }
         }
-        schedule(delay: isSurvey ? 0.08 : 0.28)
+        continueAfterBatch(seconds: ProcessInfo.processInfo.systemUptime - start)
+    }
+
+    private func record(_ error: Error, job: Job) {
+        let message = String(describing: error)
+        logger.error("Audio indexing failed: \(message, privacy: .private)")
+        diagnostics.errors.append(IntelligenceIndexError(trackID: job.id, error: message))
+        diagnostics.errorCount += 1
+        diagnostics.errors = Array(diagnostics.errors.suffix(50))
+        diagnostics.skipped[job.id] = message
+        log(job.id, "Failed", message)
+    }
+
+    private func runQuick(_ job: Job) {
+        guard canAnalyze else { schedule(); return }
+        let start = ProcessInfo.processInfo.systemUptime
+        diagnostics.phase = "First MERT window"
+        do {
+            let result = try autoreleasepool { try analyze(job, previous: read(job), surveying: false, replay: [], quick: true) }
+            try persist(result, for: job)
+            diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
+            log(job.id, "Saved", "Quick scan · \(result.segments.count) MERT windows")
+            publish(result, id: job.id)
+        } catch { record(error, job: job) }
+        continueAfterBatch(seconds: ProcessInfo.processInfo.systemUptime - start)
     }
 
     private func publish(_ result: IntelligenceAnalysis, id: String) {
@@ -394,14 +613,17 @@ final class IntelligenceIndexer {
         DispatchQueue.main.async { callback?(id, summary) }
     }
 
-    private func analyze(_ job: Job, previous: IntelligenceAnalysis?, surveying: Bool, replay: [Double]) throws -> IntelligenceAnalysis {
+    private func analyze(_ job: Job, previous: IntelligenceAnalysis?, surveying: Bool, replay: [Double],
+                         quick: Bool = false) throws -> IntelligenceAnalysis {
         let file = try AVAudioFile(forReading: job.url, commonFormat: .pcmFormatFloat32, interleaved: false)
         let rate = file.processingFormat.sampleRate
         guard rate.isFinite, rate >= 8000, rate <= 384_000, file.length > 0 else { throw CocoaError(.fileReadCorruptFile) }
         let duration = Double(file.length) / rate
+        log(job.id, "PCM opened", "\(Int(rate)) Hz · \(file.processingFormat.channelCount) channels · \(String(format: "%.2f", duration)) s")
         var survey = previous?.survey ?? MusicSurvey()
         var segments = previous?.segments ?? []
         var cursor = previous?.detailCursor ?? 0
+        var quickAttempts = previous?.quickScanAttempts ?? 0
         let before = cursor
         let revision = MusicTagModel.manifest?.revision
         if surveying, previous?.probeRevision != revision {
@@ -409,7 +631,7 @@ final class IntelligenceIndexer {
         }
         if surveying, survey.dspComplete != true {
             var checkpoint = (survey.slices.last?.start ?? -3) + 3
-            for time in stride(from: checkpoint, to: duration - 0.005, by: 3).prefix(12) {
+            for time in stride(from: checkpoint, to: duration - 0.005, by: 3).prefix(4) {
                 guard canAnalyze else { break }
                 let window = try autoreleasepool { try Self.decode(file, start: time) }
                 guard let slice = MusicDSP.slice(samples: window.samples, start: time, stereo: window.stereoSideEnergy) else {
@@ -425,17 +647,25 @@ final class IntelligenceIndexer {
                 survey.dspComplete = true
                 MusicDSP.complete(&survey)
             }
+            log(job.id, "DSP", "Scanned through \(Int(min(checkpoint, duration))) s")
         }
         if surveying, survey.dspComplete == true, survey.rhythmRevision != MusicDSP.rhythmRevision {
             MusicDSP.complete(&survey, neural: segments)
         }
         if surveying, survey.loudnessComplete != true {
             try advanceLoudness(file, survey: &survey)
+            log(job.id, "Loudness", "\(survey.loudness?.frames ?? 0) PCM frames")
         }
         var starts = replay.map { min(max(0, duration - 3), max(0, $0)) }
-        if !surveying && starts.isEmpty {
+        if quick {
+            if canAnalyze && quickAttempts < 3 {
+                let time = max(0, duration - 3) * [0.45, 0.18, 0.72][quickAttempts]
+                quickAttempts += 1
+                if let segment = try measureSegment(file, at: time, duration: duration, existing: segments) { segments.append(segment) }
+            }
+        } else if !surveying && starts.isEmpty {
             // 0.5 s overlap avoids losing context exactly on a window edge.
-            for _ in 0..<4 where !neuralUnavailable && cursor < duration && canAnalyze {
+            for _ in 0..<2 where !neuralUnavailable && cursor < duration && canAnalyze {
                 let time = cursor
                 if let segment = try measureSegment(file, at: time, duration: duration, existing: segments) { segments.append(segment) }
                 cursor += 2.5
@@ -454,6 +684,7 @@ final class IntelligenceIndexer {
             }
         }
         segments.sort { $0.start < $1.start }
+        log(job.id, "MERT / tags", "\(segments.count) embeddings · \(segments.filter { !($0.tags ?? []).isEmpty }.count) tagged · \(diagnostics.mertStatus) / \(diagnostics.tagStatus)")
         if before < duration && cursor >= duration && (survey.dspComplete ?? (survey.coveredUntil >= duration - 0.02)) {
             MusicDSP.complete(&survey, neural: segments)
         }
@@ -462,23 +693,27 @@ final class IntelligenceIndexer {
             survey.descriptors.append(MusicDescriptor(id: IntegratedLoudness.descriptorID,
                 value: lufs, source: IntegratedLoudness.source))
         }
-        if !surveying && starts.isEmpty, !pitchUnavailable, let pitchURL {
+        let specialize = !quick && !surveying && starts.isEmpty && (neuralUnavailable || cursor >= duration)
+        if specialize, !pitchUnavailable, let pitchURL {
             advancePitch(file, duration: duration, survey: &survey, modelURL: pitchURL)
+            log(job.id, "Basic Pitch", "\(survey.transcription?.checkpoint ?? 0) samples · \(diagnostics.pitchStatus ?? "Queued")")
         }
         if let transcription = survey.transcription {
             survey.descriptors.removeAll { $0.source == "Basic Pitch" }
             survey.descriptors += transcription.descriptors()
         }
-        if !surveying && starts.isEmpty, !sourceUnavailable, let soundSources, let manifest = MusicSourceModel.manifest {
+        if specialize, !sourceUnavailable, let soundSources, let manifest = MusicSourceModel.manifest {
             advanceSources(file, duration: duration, survey: &survey, classifier: soundSources, manifest: manifest)
+            log(job.id, "YAMNet", "\(survey.soundSources?.frames.count ?? 0) windows · \(diagnostics.soundSourceStatus ?? "Queued")")
         }
         let manifest = MusicSourceModel.manifest
         let detected = manifest.flatMap { survey.soundSources?.descriptors($0) } ?? []
-        if !surveying, starts.isEmpty, !sourceUnavailable, !vocalUnavailable,
+        if specialize, !sourceUnavailable, !vocalUnavailable,
            let vocalSeparator, let manifest,
            let timeline = survey.soundSources, timeline.cursor >= duration - 0.0001 {
             advanceVocal(file, duration: duration, survey: &survey, timeline: timeline,
                          manifest: manifest, separator: vocalSeparator)
+            log(job.id, "Open-Unmix", "\(survey.vocal?.windows.count ?? 0) windows · \(diagnostics.vocalStatus ?? "Queued")")
         }
         if let vocal = survey.vocal {
             survey.descriptors.removeAll { VocalAnalysis.ids.contains($0.id) }
@@ -520,7 +755,7 @@ final class IntelligenceIndexer {
             embedding: aggregate(segments) ?? [], segments: segments, survey: survey,
             detailCursor: cursor, duration: duration, probeRevision: revision,
             tags: MusicSourceTimeline.merge(MusicTagModel.average(segments), detected),
-            fragmentRevision: fragmentRevision, fragmentAnchors: anchors)
+            fragmentRevision: fragmentRevision, fragmentAnchors: anchors, quickScanAttempts: quickAttempts)
     }
 
     private func advanceVocal(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey,
@@ -598,7 +833,7 @@ final class IntelligenceIndexer {
         }
         var state = survey.soundSources.flatMap { $0.revision == manifest.revision ? $0 : nil }
             ?? MusicSourceTimeline(revision: manifest.revision)
-        for _ in 0..<12 where canAnalyze && state.cursor < duration - 0.0001 {
+        for _ in 0..<(playbackID == nil ? 6 : 2) where canAnalyze && state.cursor < duration - 0.0001 {
             let from = state.cursor
             let to = min(duration, from + MusicSourceModel.seconds)
             let wave: [Float]
@@ -637,7 +872,7 @@ final class IntelligenceIndexer {
     private func advancePitch(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey, modelURL: URL) {
         var state = survey.transcription.flatMap { $0.revision == TranscribedMusic.revision ? $0 : nil } ?? TranscribedMusic()
         let sampleCount = Int((duration * MusicNoteDecoder.sampleRate).rounded(.down))
-        for _ in 0..<8 where canAnalyze && state.checkpoint < sampleCount {
+        for _ in 0..<(playbackID == nil ? 4 : 2) where canAnalyze && state.checkpoint < sampleCount {
             do {
                 try autoreleasepool {
                     if pitchModel == nil {
@@ -702,7 +937,7 @@ final class IntelligenceIndexer {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity),
               let values = buffer.floatChannelData else { throw CocoaError(.fileReadCorruptFile) }
         file.framePosition = AVAudioFramePosition(state.frames)
-        for _ in 0..<36 where canAnalyze && file.framePosition < file.length {
+        for _ in 0..<12 where canAnalyze && file.framePosition < file.length {
             let count = min(Int64(capacity), file.length - file.framePosition)
             try file.read(into: buffer, frameCount: AVAudioFrameCount(count))
             guard buffer.frameLength > 0 else { throw CocoaError(.fileReadCorruptFile) }

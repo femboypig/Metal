@@ -18,16 +18,33 @@ struct AudioVibeCacheDocument: Codable {
 }
 
 final class AudioVibeAnalyzer {
-    private let queue = DispatchQueue(label: "net.femboypig.Metal.daily-vibe", qos: .utility)
+    private let queue = DispatchQueue(label: "net.femboypig.Metal.daily-vibe", qos: .background)
+    private let lock = NSLock()
+    private var request = 0
+
+    func cancel() {
+        lock.lock(); defer { lock.unlock() }
+        request += 1
+    }
+
+    private func current(_ token: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return request == token
+    }
 
     func analyze(
         urls: [URL],
         cached: [String: CachedAudioVibe],
         completion: @escaping ([String: CachedAudioVibe]) -> Void
     ) {
+        lock.lock()
+        request += 1
+        let token = request
+        lock.unlock()
         queue.async {
             var result: [String: CachedAudioVibe] = [:]
             for url in urls {
+                guard self.current(token) else { return }
                 let filename = url.lastPathComponent
                 let signature = Self.fileSignature(for: url)
                 if let existing = cached[filename],
@@ -37,14 +54,16 @@ final class AudioVibeAnalyzer {
                     continue
                 }
 
-                guard let profile = Self.profile(for: url) else { continue }
+                let info = ProcessInfo.processInfo
+                guard !info.isLowPowerModeEnabled, info.thermalState == .nominal,
+                      let profile = autoreleasepool(invoking: { Self.profile(for: url) }) else { continue }
                 result[filename] = CachedAudioVibe(
                     fileSize: signature.fileSize,
                     modificationDate: signature.modificationDate,
                     profile: profile
                 )
             }
-            DispatchQueue.main.async { completion(result) }
+            DispatchQueue.main.async { if self.current(token) { completion(result) } }
         }
     }
 

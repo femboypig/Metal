@@ -277,6 +277,7 @@ extension ViewController {
         if player.isPlaying {
             updateListeningTelemetry(with: player)
             player.pause()
+            intelligenceIndexer.setPlaybackTrack(nil)
             updateTimer?.invalidate()
             savePlaybackState()
             stopArtworkAnimation()
@@ -291,6 +292,7 @@ extension ViewController {
             telemetryLastPlaybackTime = player.currentTime
             telemetryLastUptime = ProcessInfo.processInfo.systemUptime
             player.play()
+            intelligenceIndexer.setPlaybackTrack(player.url?.lastPathComponent)
             startTimer()
             startArtworkAnimation()
             playPauseButton.setImage(PlaybackIcon.pause.image(size: 24), for: .normal)

@@ -513,7 +513,7 @@ extension ViewController {
     func loadLocalTracks() {
         let fileManager = FileManager.default
         let songsDir = songsDirectoryURL
-        let audioExtensions = ["mp3", "m4a", "wav", "aac", "flac", "ogg", "wma", "aiff", "alac"]
+        let audioExtensions = LocalAudioFiles.extensions
 
         // Documents is shown as the Metal app folder in Files, so this becomes Metal/All.
         if let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
@@ -542,8 +542,7 @@ extension ViewController {
         }
 
         do {
-            let files = try fileManager.contentsOfDirectory(at: songsDir, includingPropertiesForKeys: nil)
-            let audioFiles = files.filter { audioExtensions.contains($0.pathExtension.lowercased()) }
+            let audioFiles = try LocalAudioFiles.urls(in: songsDir)
             let liveIDs = Set(audioFiles.map(\.lastPathComponent))
             trackImportedAt = trackImportedAt.filter { liveIDs.contains($0.key) }
             for url in audioFiles where trackImportedAt[url.lastPathComponent] == nil {
@@ -566,7 +565,7 @@ extension ViewController {
                 return Track(url: url)
             }
             tracks.sort { $0.title.localizedCompare($1.title) == .orderedAscending }
-            refreshIntelligenceIndex()
+            refreshIntelligenceIndex(files: audioFiles)
 
             refreshDailyMixIfNeeded(force: true)
             filterTracks()
@@ -593,6 +592,7 @@ extension ViewController {
             }
         } catch {
             print("Failed to scan songs directory: \(error)")
+            intelligenceLibraryError = error.localizedDescription
         }
 
         scheduleWidgetRecommendationsPublish()
@@ -715,32 +715,17 @@ extension ViewController {
             } else { showToast(message: "Unable to read lyrics file", success: false) }
             return
         }
-        let fileManager = FileManager.default
         let songsDir = songsDirectoryURL
 
         var importCount = 0
         for url in urls {
             let shouldAccess = url.startAccessingSecurityScopedResource()
-            let destinationURL = songsDir.appendingPathComponent(url.lastPathComponent)
-
-            if fileManager.fileExists(atPath: destinationURL.path) {
-                try? fileManager.removeItem(at: destinationURL)
-            }
-
             do {
-                let data = try Data(contentsOf: url)
-                try data.write(to: destinationURL, options: .atomic)
+                try LocalAudioFiles.copy(url, into: songsDir)
                 importCount += 1
                 trackImportedAt[url.lastPathComponent] = Date().timeIntervalSince1970
             } catch {
-                print("Failed to write data directly: \(error). Using copy fallback...")
-                do {
-                    try fileManager.copyItem(at: url, to: destinationURL)
-                    importCount += 1
-                    trackImportedAt[url.lastPathComponent] = Date().timeIntervalSince1970
-                } catch {
-                    print("Failed copyItem fallback: \(error)")
-                }
+                print("Failed to import audio: \(error)")
             }
 
             if shouldAccess {

@@ -84,6 +84,7 @@ extension ViewController {
         pendingListeningEndReason = .selection
         telemetryLastUptime = ProcessInfo.processInfo.systemUptime
         telemetrySessionFilename = filename
+        intelligenceIndexer.setPlaybackTrack(filename)
         telemetryLastPlaybackTime = audioPlayer?.currentTime ?? 0
         intelligenceContinuousPlaybackStart = telemetryLastPlaybackTime
         indexIntelligenceLyrics(track: track)
@@ -175,6 +176,7 @@ extension ViewController {
         }.suffix(1000))
         listeningTelemetry.dailyMixQuality = ListeningQuality.dailyMix(in: listeningTelemetry.sessions ?? [])
         telemetrySessionFilename = nil
+        intelligenceIndexer.setPlaybackTrack(nil)
         telemetryLastPlaybackTime = 0
         telemetrySessionListeningSeconds = 0
         saveListeningTelemetry()

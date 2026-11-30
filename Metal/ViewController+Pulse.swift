@@ -265,6 +265,7 @@ extension ViewController {
     @objc func pulseDidBecomeActive() {
         updatePulseVisibility()
         updateIntelligenceActivity()
+        prepareDailyMixVibes()
     }
 
     func updatePulseVisibility() {

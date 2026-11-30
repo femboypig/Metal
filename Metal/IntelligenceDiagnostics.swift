@@ -141,6 +141,9 @@ private struct IntelligenceDiagnosticReport: Codable {
     let vocalBenchmark: VocalBenchmark?
     let device: IntelligenceDeviceReport
     let index: IntelligenceIndexStats
+    let libraryTracks: Int
+    let libraryScanError: String?
+    let historyWithMERT: Int
     let profile: IntelligenceProfileReport
     let recommendations: IntelligenceRankComparison?
     let track: IntelligenceInspection?
@@ -155,6 +158,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     private var detail: IntelligenceAnalysis?
     private var comparison: IntelligenceRankComparison?
     private var comparing = false
+    private var exporting = false
     private var fetching = false
     private var picker = false
     private var query = ""
@@ -204,13 +208,13 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     @objc private func reloadSnapshot() {
         guard let owner else { return }
         fetching = true
-        owner.loadCurrentIntelligenceProfile { [weak self] profile in
-            self?.latestProfile = profile
-            self?.rebuild()
-        }
         owner.intelligenceIndexer.snapshot { [weak self] snapshot in
             guard let self else { return }
             self.stats = snapshot
+            self.owner?.loadCurrentIntelligenceProfile { [weak self] profile in
+                self?.latestProfile = profile
+                self?.rebuild()
+            }
             self.fetching = false
             self.refreshControl?.endRefreshing()
             if let id = self.inspectorID, !self.picker { self.inspect(id) }
@@ -314,15 +318,29 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     }
 
     private func compare() {
-        guard let context = owner?.intelligenceRanking, !comparing else { return }
+        guard let owner, !comparing, !exporting else { return }
         comparing = true
         rebuild()
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = context.comparison()
-            DispatchQueue.main.async {
-                self?.comparison = result
-                self?.comparing = false
-                self?.rebuild()
+        captureComparison(owner: owner) { [weak self] in
+            self?.comparing = false
+            self?.rebuild()
+        }
+    }
+
+    private func captureComparison(owner: ViewController, ready: @escaping () -> Void) {
+        owner.intelligenceIndexer.snapshot { [weak self, weak owner] snapshot in
+            guard let self, let owner else { return }
+            self.stats = snapshot
+            let work = owner.intelligenceComparisonWork()
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let context = work()
+                let result = context.comparison()
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.latestProfile = context.profile
+                    self.comparison = result
+                    ready()
+                }
             }
         }
     }
@@ -388,7 +406,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         let progress = stats.total > 0 ? 100 * stats.completedDSP / stats.total : 0
         rows = [
             ("Models", [
-                ("MERT-v1-95M", "\(stats.mertStatus) · \(IntelligenceAnalysis.revision) · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
+                ("MERT-v1-95M", "\(stats.mertStatus) · \(stats.mertLoaded ? "resident" : "unloaded") · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
                 ("MTG-Jamendo heads", stats.tagError ?? model.map { "\($0.revision) · \($0.labels.count) tags · \(stats.tagStatus)" } ?? "Unavailable", nil),
                 ("Core ML configuration", "MERT: CPU + Neural Engine eligible. Other models: CPU. Actual device placement: unavailable.", nil),
                 ("YAMNet instruments and vocals",
@@ -401,10 +419,13 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             ]),
             ("Index & device", [
                 ("DSP survey", "\(stats.completedDSP)/\(stats.total) · \(progress)%", nil),
-                ("Library / eligible / skipped", "\(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
+                ("Library / discovered / eligible / skipped", "\(owner?.tracks.count ?? 0) / \(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
+                ("Queued DSP / detail", "\(stats.queuedSurvey) / \(stats.queuedDetail)", nil),
+                ("Playback priority", stats.playbackTrack.map(titleFor), nil),
                 ("MERT fallback", stats.mertFallbackReason.map { "CPU-only retry · " + $0 } ?? "None recorded", nil),
-                ("Index activity", stats.pauseReason ?? (fetching ? "Reading snapshot" : "Available"), nil),
-                ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records in cache", nil),
+                ("Index activity", owner?.intelligenceLibraryError ?? (fetching ? "Reading snapshot" : stats.phase), nil),
+                ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records · \(stats.richCacheEntries) in memory", nil),
+                ("Tracks with MERT", "\(stats.coverage.values.filter { $0.segments > 0 }.count)", nil),
                 ("Average compute per track", format(avg) + " s", nil),
                 ("Last MERT / tag inference", "\(format(stats.mertInferenceSeconds.last.map { $0 * 1000 })) / \(format(stats.tagInferenceSeconds.last.map { $0 * 1000 })) ms", nil),
                 ("Last vocal model / window", "\(format(stats.vocalInferenceSeconds?.last.map { $0 * 1000 })) / \(format(stats.vocalWindowSeconds?.last.map { $0 * 1000 })) ms", nil),
@@ -418,8 +439,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Choose a track", inspectorID.map(titleFor), { [weak self] in self?.chooseTrack() }),
                 ("Analyze selected track", inspectorID == nil ? "Select a track first" : "Prioritize analysis without deleting its cache",
                     inspectorID.map { id in { [weak self] in
-                        self?.owner?.intelligenceIndexer.prioritizeTrack(id: id)
-                        self?.navigationItem.prompt = "Analysis queued"
+                        self?.owner?.intelligenceIndexer.prioritizeTrack(id: id, trace: true)
+                        self?.reloadSnapshot()
                     } })
             ]),
             ("Personalization", [
@@ -430,7 +451,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Skip head", state.skipTraining.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: " · "), nil)
             ] + state.changes.map { ("\($0.daysAgo) days ago", "\($0.interactions) interactions · avg reward \(format($0.averageReward))", nil) }),
             ("Ranking comparison", [("Compare three configurations",
-                comparing ? "Computing…" : owner?.intelligenceRanking == nil ? "Start Your Vibe to capture a queue" : "Same candidates, seed and queue constraints",
+                comparing ? "Computing…" : "Same candidates, seed and queue constraints",
                 { [weak self] in self?.compare() })]),
             ("Unavailable", unavailable.map { ($0, nil, nil) })
         ]
@@ -448,7 +469,17 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         }
         if !stats.skipped.isEmpty { rows.append(("Skipped tracks", stats.skipped.sorted { $0.key < $1.key }.map { (titleFor($0.key), $0.value, nil) })) }
         if !stats.errors.isEmpty { rows.append(("Recent errors", stats.errors.suffix(20).map { (titleFor($0.trackID), $0.error, nil) })) }
+        if let id = stats.tracedTrack {
+            rows.append(("Analysis log · " + titleFor(id), stats.trace.map {
+                ($0.time.formatted(date: .omitted, time: .standard) + " · " + $0.stage, $0.detail, nil)
+            }))
+        }
         if let comparison {
+            rows.append(("Comparison coverage", [
+                ("MERT / additional features", "\(comparison.mertCandidates ?? 0) / \(comparison.featureCandidates ?? 0) of \(comparison.candidates) candidates", nil),
+                ("Observed contribution", comparison.contributionCounts?.keys.contains(where: { $0.hasPrefix("MERT") }) == true
+                    ? "MERT contributes to at least one displayed recommendation" : "No measured MERT contribution in this queue", nil)
+            ]))
             if let holdout = comparison.holdout {
                 rows.append(("Rolling holdout · local history", holdout.sorted { $0.key < $1.key }.map {
                     ($0.key, "Recall@10 \((format($0.value.recallAt10))) · NDCG@10 \((format($0.value.ndcgAt10))) · \($0.value.relevantTracks) relevant tracks across \($0.value.windows ?? 1) windows", nil)
@@ -557,22 +588,22 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     }
 
     @objc private func export() {
-        if comparison == nil, let context = owner?.intelligenceRanking, !comparing {
-            comparing = true
-            DispatchQueue.global(qos: .utility).async { [weak self] in
-                let result = context.comparison()
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.comparison = result
-                    self.comparing = false
-                    self.rebuild()
-                    self.export()
-                }
-            }
-            return
+        guard let owner, !exporting, !comparing else { return }
+        exporting = true
+        navigationItem.rightBarButtonItem?.isEnabled = false
+        captureComparison(owner: owner) { [weak self] in
+            guard let self else { return }
+            self.exporting = false
+            self.navigationItem.rightBarButtonItem?.isEnabled = true
+            self.rebuild()
+            self.shareSnapshot()
         }
+    }
+
+    private func shareSnapshot() {
+        guard let collected = stats.snapshotAt else { return }
         let built = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unavailable"
-        let report = IntelligenceDiagnosticReport(build: built, collected: Date(),
+        let report = IntelligenceDiagnosticReport(build: built, collected: collected,
             models: [
                 .init(model: "MERT-v1-95M", revision: IntelligenceAnalysis.revision, compiledBytes: size("MERT95M"),
                     computeUnits: "cpuAndNeuralEngine", measuredDevices: nil),
@@ -588,7 +619,10 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                     compiledBytes: size("MusicTags"), computeUnits: "cpuOnly", measuredDevices: nil)
             ], supported: repertoire, unavailable: unavailable, training: MusicTagModel.manifest,
             soundSourceTraining: MusicSourceModel.manifest, fragmentProjection: FragmentRetrieval.report, vocalBenchmark: VocalBenchmark.bundled, device: IntelligenceDeviceReport(),
-            index: stats, profile: profile(), recommendations: comparison, track: inspection)
+            index: stats, libraryTracks: owner?.tracks.count ?? 0, libraryScanError: owner?.intelligenceLibraryError,
+            historyWithMERT: (owner?.listeningTelemetry.sessions ?? []).filter {
+                owner?.intelligenceAnalyses[$0.filename]?.embedding.isEmpty == false
+            }.count, profile: profile(), recommendations: comparison, track: inspection)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

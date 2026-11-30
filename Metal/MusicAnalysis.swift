@@ -615,7 +615,25 @@ struct IntelligenceIndexError: Codable {
     let error: String
 }
 
+struct IntelligenceIndexStep: Codable {
+    let time: Date
+    let stage: String
+    let detail: String
+}
+
 struct IntelligenceIndexStats: Codable {
+    var snapshotAt: Date?
+    var libraryRegistered = false
+    var storageError: String?
+    var phase = "Waiting for library"
+    var queuedSurvey = 0
+    var queuedDetail = 0
+    var priorityTracks: [String] = []
+    var playbackTrack: String?
+    var tracedTrack: String?
+    var trace: [IntelligenceIndexStep] = []
+    var pitchLoaded = false
+    var richCacheEntries = 0
     var total = 0
     var eligible = 0
     var skipped: [String: String] = [:]
@@ -773,6 +791,9 @@ struct IntelligenceRankComparison: Codable {
     let mert: [IntelligenceRankItem]
     let expanded: [IntelligenceRankItem]
     var holdout: [String: IntelligenceHoldout]?
+    var mertCandidates: Int?
+    var featureCandidates: Int?
+    var contributionCounts: [String: Int]?
 }
 
 struct IntelligenceHoldout: Codable {
@@ -803,6 +824,9 @@ struct IntelligenceRankingContext {
         var adjustment: [String: Double] = [:]
         if variant != .legacy {
             for candidate in candidates {
+                guard let analysis = analyses[candidate.id],
+                      !analysis.embedding.isEmpty || (variant == .expanded &&
+                       (analysis.descriptorCount > 0 || analysis.lyricEmbedding?.isEmpty == false)) else { continue }
                 let evidence = MetalIntelligence.evidence(for: analyses[candidate.id], id: candidate.id,
                     profile: profile, includeDescriptors: variant == .expanded)
                 let parts = MetalIntelligence.rankingComponents(evidence, candidate: candidate, vibe: vibe,
@@ -877,8 +901,14 @@ struct IntelligenceRankingContext {
     }
 
     func comparison() -> IntelligenceRankComparison {
-        IntelligenceRankComparison(seed: seed, candidates: candidates.count, vibe: vibe.title,
-            legacy: rank(.legacy), mert: rank(.mert), expanded: rank(.expanded), holdout: holdout())
+        let outputs = rank(.expanded)
+        let candidateAnalyses = candidates.compactMap { analyses[$0.id] }
+        let counts = outputs.flatMap { $0.contributions.filter { abs($0.value) > 1e-8 }.map(\.key) }
+        return IntelligenceRankComparison(seed: seed, candidates: candidates.count, vibe: vibe.title,
+            legacy: rank(.legacy), mert: rank(.mert), expanded: outputs, holdout: holdout(),
+            mertCandidates: candidateAnalyses.filter { !$0.embedding.isEmpty }.count,
+            featureCandidates: candidateAnalyses.filter { $0.descriptorCount > 0 || $0.lyricEmbedding?.isEmpty == false }.count,
+            contributionCounts: Dictionary(grouping: counts, by: { $0 }).mapValues(\.count))
     }
 }
 
