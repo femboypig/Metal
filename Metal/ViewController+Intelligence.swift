@@ -14,9 +14,9 @@ extension ViewController {
         let library = files ?? tracks.map(\.url)
         let byID = Dictionary(library.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()
-        var ordered = ((listeningTelemetry.sessions ?? []).reversed().lazy
-            .filter { MetalIntelligence.reward($0) != 0 }.map(\.filename)).prefix(120).map { $0 }
-        ordered.insert(contentsOf: favoriteTracks.sorted(), at: 0)
+        let engaged = (listeningTelemetry.sessions ?? []).reversed().lazy
+            .filter { MetalIntelligence.reward($0) != 0 }.map(\.filename).prefix(120)
+        let ordered = favoriteTracks.sorted() + Array(engaged)
         let urls = (ordered + library.map(\.lastPathComponent)).compactMap { id in
             seen.insert(id).inserted ? byID[id] : nil
         }

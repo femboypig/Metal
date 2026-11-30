@@ -18,6 +18,7 @@ enum LocalAudioFiles {
         let staging = directory.appendingPathComponent(".import-" + UUID().uuidString)
         defer { try? files.removeItem(at: staging) }
         try files.copyItem(at: source, to: staging)
+        try files.setAttributes([.modificationDate: Date()], ofItemAtPath: staging.path)
         if files.fileExists(atPath: destination.path) {
             _ = try files.replaceItemAt(destination, withItemAt: staging, options: .usingNewMetadataOnly)
         } else {
@@ -256,7 +257,7 @@ final class IntelligenceIndexer {
         let foreground = foregroundPermission
         permissionLock.unlock()
         let (thermal, lowPower) = environment()
-        return foreground && !lowPower && thermal.rawValue < ProcessInfo.ThermalState.serious.rawValue
+        return foreground && !lowPower && thermal.rawValue < ProcessInfo.ThermalState.critical.rawValue
             && ProcessInfo.processInfo.systemUptime >= memoryResumeAt
     }
 
@@ -353,6 +354,13 @@ final class IntelligenceIndexer {
             result.playbackTrack = self.playbackID
             result.pauseReason = self.pauseReason
             if let pause = result.pauseReason { result.phase = pause }
+            else {
+                switch self.environment().0 {
+                case .serious: result.analysisPace = "Reduced (Serious) · one stage per checkpoint"
+                case .fair: result.analysisPace = "Reduced (Fair)"
+                default: result.analysisPace = "Normal"
+                }
+            }
             if let root = self.root, let files = try? FileManager.default.contentsOfDirectory(
                 at: root, includingPropertiesForKeys: [.fileSizeKey]) {
                 let records = files.filter { $0.pathExtension == "mert" }
@@ -370,9 +378,7 @@ final class IntelligenceIndexer {
         if ProcessInfo.processInfo.systemUptime < memoryResumeAt { return "Memory warning cooldown" }
         let (thermal, lowPower) = environment()
         if lowPower { return "Low Power Mode" }
-        if thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
-            return thermal == .critical ? "Thermal limit (Critical)" : "Thermal limit (Serious)"
-        }
+        if thermal.rawValue >= ProcessInfo.ThermalState.critical.rawValue { return "Thermal limit (Critical)" }
         return nil
     }
 
@@ -462,7 +468,12 @@ final class IntelligenceIndexer {
     }
 
     private func continueAfterBatch(seconds: Double = 0) {
-        let fair = environment().0 == .fair
+        let thermal = environment().0
+        if thermal == .serious {
+            schedule(delay: max(3, min(45, seconds * (playbackID == nil ? 9 : 17))))
+            return
+        }
+        let fair = thermal == .fair
         let costMultiplier: Double = playbackID == nil ? (fair ? 3 : 1) : (fair ? 6 : 3)
         schedule(delay: max(fair ? 0.6 : 0.18, min(20, seconds * costMultiplier)))
     }
@@ -550,10 +561,13 @@ final class IntelligenceIndexer {
         let surveying = special == nil ? isSurvey : surveyNeeded
         diagnostics.phase = surveying ? "DSP survey" : "Detailed analysis"
         log(job.id, "Checkpoint", cached == nil ? "Starting with an empty cache" : "Resuming saved windows")
+        let queuedReplays = replay == nil ? [] : replayWindows[job.id] ?? []
+        let requestedReplays = Array(queuedReplays.prefix(environment().0 == .serious ? 1 : queuedReplays.count))
         let start = ProcessInfo.processInfo.systemUptime
         do {
-            let result = try autoreleasepool { try analyze(job, previous: cached,
-                surveying: surveying, replay: replay == nil ? [] : replayWindows[job.id] ?? []) }
+            let result = try autoreleasepool {
+                try analyze(job, previous: cached, surveying: surveying, replay: requestedReplays)
+            }
             try persist(result, for: job)
             log(job.id, "Saved", "\(result.segments.count) MERT windows · \(result.descriptorCount) descriptors")
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
@@ -561,7 +575,10 @@ final class IntelligenceIndexer {
             if replay != nil {
                 // Retry after a thermal/foreground pause. Persisted windows
                 // will be deduplicated when this request resumes.
-                if canAnalyze && !neuralUnavailable { replayWindows.removeValue(forKey: job.id) }
+                if canAnalyze && !neuralUnavailable {
+                    let remaining = Array(queuedReplays.dropFirst(requestedReplays.count))
+                    replayWindows[job.id] = remaining.isEmpty ? nil : remaining
+                }
             }
             else if priority != nil {
                 if surveyCurrent(result), detailCurrent(result) {
@@ -626,13 +643,16 @@ final class IntelligenceIndexer {
         var quickAttempts = previous?.quickScanAttempts ?? 0
         let before = cursor
         let revision = MusicTagModel.manifest?.revision
+        let reduced = environment().0 == .serious
+        var usedStage = false
         if surveying, previous?.probeRevision != revision {
             for i in segments.indices { segments[i].tags = nil }
         }
         if surveying, survey.dspComplete != true {
             var checkpoint = (survey.slices.last?.start ?? -3) + 3
-            for time in stride(from: checkpoint, to: duration - 0.005, by: 3).prefix(4) {
+            for time in stride(from: checkpoint, to: duration - 0.005, by: 3).prefix(reduced ? 1 : 4) {
                 guard canAnalyze else { break }
+                usedStage = true
                 let window = try autoreleasepool { try Self.decode(file, start: time) }
                 guard let slice = MusicDSP.slice(samples: window.samples, start: time, stereo: window.stereoSideEnergy) else {
                     throw CocoaError(.fileReadCorruptFile)
@@ -652,8 +672,9 @@ final class IntelligenceIndexer {
         if surveying, survey.dspComplete == true, survey.rhythmRevision != MusicDSP.rhythmRevision {
             MusicDSP.complete(&survey, neural: segments)
         }
-        if surveying, survey.loudnessComplete != true {
+        if surveying, survey.loudnessComplete != true, !reduced || !usedStage {
             try advanceLoudness(file, survey: &survey)
+            usedStage = true
             log(job.id, "Loudness", "\(survey.loudness?.frames ?? 0) PCM frames")
         }
         var starts = replay.map { min(max(0, duration - 3), max(0, $0)) }
@@ -665,22 +686,27 @@ final class IntelligenceIndexer {
             }
         } else if !surveying && starts.isEmpty {
             // 0.5 s overlap avoids losing context exactly on a window edge.
-            for _ in 0..<2 where !neuralUnavailable && cursor < duration && canAnalyze {
+            for _ in 0..<(reduced ? 1 : 2) where !neuralUnavailable && cursor < duration && canAnalyze {
+                usedStage = true
                 let time = cursor
                 if let segment = try measureSegment(file, at: time, duration: duration, existing: segments) { segments.append(segment) }
                 cursor += 2.5
             }
-        } else {
+        } else if !reduced || !usedStage {
             if segments.isEmpty {
                 starts += Array(IntelligenceAudio.windows(duration: duration).enumerated().filter { $0.offset % 3 == 0 }.map(\.element))
             }
             if revision != nil && (survey.dspComplete ?? (survey.coveredUntil >= duration - 0.02)) {
-                for index in segments.indices.filter({ segments[$0].tags == nil }).prefix(12) where canAnalyze {
+                for index in segments.indices.filter({ segments[$0].tags == nil }).prefix(reduced ? 1 : 12) where canAnalyze {
                     segments[index].tags = tag(segments[index].embedding)
+                    usedStage = true
                 }
             }
-            for time in starts where canAnalyze {
-                if let segment = try measureSegment(file, at: time, duration: duration, existing: segments) { segments.append(segment) }
+            if !reduced || !usedStage {
+                let pending = starts.filter { time in !segments.contains { abs($0.start - time) < 0.08 } }
+                for time in pending.prefix(reduced ? 1 : pending.count) where canAnalyze {
+                    if let segment = try measureSegment(file, at: time, duration: duration, existing: segments) { segments.append(segment) }
+                }
             }
         }
         segments.sort { $0.start < $1.start }
@@ -694,21 +720,27 @@ final class IntelligenceIndexer {
                 value: lufs, source: IntegratedLoudness.source))
         }
         let specialize = !quick && !surveying && starts.isEmpty && (neuralUnavailable || cursor >= duration)
-        if specialize, !pitchUnavailable, let pitchURL {
+        if specialize, !pitchUnavailable, let pitchURL, !reduced || !usedStage,
+           (survey.transcription?.revision != TranscribedMusic.revision ||
+            Double(survey.transcription?.checkpoint ?? 0) / MusicNoteDecoder.sampleRate < duration - 0.0001) {
             advancePitch(file, duration: duration, survey: &survey, modelURL: pitchURL)
+            usedStage = true
             log(job.id, "Basic Pitch", "\(survey.transcription?.checkpoint ?? 0) samples · \(diagnostics.pitchStatus ?? "Queued")")
         }
         if let transcription = survey.transcription {
             survey.descriptors.removeAll { $0.source == "Basic Pitch" }
             survey.descriptors += transcription.descriptors()
         }
-        if specialize, !sourceUnavailable, let soundSources, let manifest = MusicSourceModel.manifest {
+        if specialize, !sourceUnavailable, let soundSources, let manifest = MusicSourceModel.manifest,
+           !reduced || !usedStage, (survey.soundSources?.revision != manifest.revision ||
+            (survey.soundSources?.cursor ?? 0) < duration - 0.0001) {
             advanceSources(file, duration: duration, survey: &survey, classifier: soundSources, manifest: manifest)
+            usedStage = true
             log(job.id, "YAMNet", "\(survey.soundSources?.frames.count ?? 0) windows · \(diagnostics.soundSourceStatus ?? "Queued")")
         }
         let manifest = MusicSourceModel.manifest
         let detected = manifest.flatMap { survey.soundSources?.descriptors($0) } ?? []
-        if specialize, !sourceUnavailable, !vocalUnavailable,
+        if specialize, !sourceUnavailable, !vocalUnavailable, !reduced || !usedStage,
            let vocalSeparator, let manifest,
            let timeline = survey.soundSources, timeline.cursor >= duration - 0.0001 {
             advanceVocal(file, duration: duration, survey: &survey, timeline: timeline,
@@ -775,7 +807,7 @@ final class IntelligenceIndexer {
         }
         let analysisLength = Double(VocalSeparator.samples) / VocalSeparator.sampleRate
         let threshold = manifest.labels[label].threshold
-        for _ in 0..<3 where canAnalyze && state.cursor < duration - 0.0001 {
+        for _ in 0..<(environment().0 == .serious ? 1 : 3) where canAnalyze && state.cursor < duration - 0.0001 {
             let lower = state.cursor
             let upper = min(duration, lower + 12)
             state.cursor = upper
@@ -833,7 +865,8 @@ final class IntelligenceIndexer {
         }
         var state = survey.soundSources.flatMap { $0.revision == manifest.revision ? $0 : nil }
             ?? MusicSourceTimeline(revision: manifest.revision)
-        for _ in 0..<(playbackID == nil ? 6 : 2) where canAnalyze && state.cursor < duration - 0.0001 {
+        let count = environment().0 == .serious ? 1 : (playbackID == nil ? 6 : 2)
+        for _ in 0..<count where canAnalyze && state.cursor < duration - 0.0001 {
             let from = state.cursor
             let to = min(duration, from + MusicSourceModel.seconds)
             let wave: [Float]
@@ -872,7 +905,8 @@ final class IntelligenceIndexer {
     private func advancePitch(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey, modelURL: URL) {
         var state = survey.transcription.flatMap { $0.revision == TranscribedMusic.revision ? $0 : nil } ?? TranscribedMusic()
         let sampleCount = Int((duration * MusicNoteDecoder.sampleRate).rounded(.down))
-        for _ in 0..<(playbackID == nil ? 4 : 2) where canAnalyze && state.checkpoint < sampleCount {
+        let count = environment().0 == .serious ? 1 : (playbackID == nil ? 4 : 2)
+        for _ in 0..<count where canAnalyze && state.checkpoint < sampleCount {
             do {
                 try autoreleasepool {
                     if pitchModel == nil {
@@ -937,7 +971,7 @@ final class IntelligenceIndexer {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity),
               let values = buffer.floatChannelData else { throw CocoaError(.fileReadCorruptFile) }
         file.framePosition = AVAudioFramePosition(state.frames)
-        for _ in 0..<12 where canAnalyze && file.framePosition < file.length {
+        for _ in 0..<(environment().0 == .serious ? 2 : 12) where canAnalyze && file.framePosition < file.length {
             let count = min(Int64(capacity), file.length - file.framePosition)
             try file.read(into: buffer, frameCount: AVAudioFrameCount(count))
             guard buffer.frameLength > 0 else { throw CocoaError(.fileReadCorruptFile) }

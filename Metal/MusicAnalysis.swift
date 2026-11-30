@@ -626,6 +626,7 @@ struct IntelligenceIndexStats: Codable {
     var libraryRegistered = false
     var storageError: String?
     var phase = "Waiting for library"
+    var analysisPace: String?
     var queuedSurvey = 0
     var queuedDetail = 0
     var priorityTracks: [String] = []

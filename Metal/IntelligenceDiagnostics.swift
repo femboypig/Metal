@@ -206,14 +206,15 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     @objc private func close() { dismiss(animated: true) }
 
     @objc private func reloadSnapshot() {
-        guard let owner else { return }
+        guard let owner, !exporting else { return }
         fetching = true
         owner.intelligenceIndexer.snapshot { [weak self] snapshot in
             guard let self else { return }
             self.stats = snapshot
             self.owner?.loadCurrentIntelligenceProfile { [weak self] profile in
-                self?.latestProfile = profile
-                self?.rebuild()
+                guard let self, !self.exporting, !self.comparing else { return }
+                self.latestProfile = profile
+                self.rebuild()
             }
             self.fetching = false
             self.refreshControl?.endRefreshing()
@@ -330,13 +331,13 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     private func captureComparison(owner: ViewController, ready: @escaping () -> Void) {
         owner.intelligenceIndexer.snapshot { [weak self, weak owner] snapshot in
             guard let self, let owner else { return }
-            self.stats = snapshot
             let work = owner.intelligenceComparisonWork()
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 let context = work()
                 let result = context.comparison()
                 DispatchQueue.main.async {
                     guard let self else { return }
+                    self.stats = snapshot
                     self.latestProfile = context.profile
                     self.comparison = result
                     ready()
@@ -424,6 +425,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Playback priority", stats.playbackTrack.map(titleFor), nil),
                 ("MERT fallback", stats.mertFallbackReason.map { "CPU-only retry · " + $0 } ?? "None recorded", nil),
                 ("Index activity", owner?.intelligenceLibraryError ?? (fetching ? "Reading snapshot" : stats.phase), nil),
+                ("Analysis pace", stats.analysisPace, nil),
                 ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records · \(stats.richCacheEntries) in memory", nil),
                 ("Tracks with MERT", "\(stats.coverage.values.filter { $0.segments > 0 }.count)", nil),
                 ("Average compute per track", format(avg) + " s", nil),

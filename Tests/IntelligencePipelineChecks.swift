@@ -5,7 +5,7 @@ import Foundation
 enum IntelligencePipelineChecks {
     private final class Conditions {
         private let lock = NSLock()
-        private var thermal = ProcessInfo.ThermalState.serious
+        private var thermal = ProcessInfo.ThermalState.critical
         func set(_ value: ProcessInfo.ThermalState) {
             lock.lock(); thermal = value; lock.unlock()
         }
@@ -58,20 +58,25 @@ enum IntelligencePipelineChecks {
         indexer.snapshot { hot = $0 }
         wait("No live snapshot while thermally limited") { hot != nil }
         precondition(hot?.libraryRegistered == true && hot?.total == 1 && hot?.eligible == 1)
-        precondition(hot?.pauseReason == "Thermal limit (Serious)" && hot?.mertInferenceSeconds.isEmpty == true)
+        precondition(hot?.pauseReason == "Thermal limit (Critical)" && hot?.mertInferenceSeconds.isEmpty == true)
         precondition(hot?.snapshotAt != nil && hot?.playbackTrack == id && hot?.trace.isEmpty == false)
-        conditions.set(.nominal)
+        conditions.set(.serious)
         indexer.conditionsChanged()
         wait("No real embeddings or classifier values were published") {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
-        conditions.set(.serious)
+        var reduced: IntelligenceIndexStats?
+        indexer.snapshot { reduced = $0 }
+        wait("No snapshot while indexing in Serious") { reduced != nil }
+        precondition(reduced?.analysisPace?.contains("Serious") == true &&
+            reduced?.pauseReason == nil && reduced?.mertInferenceSeconds.count == 1)
+        conditions.set(.critical)
         indexer.conditionsChanged()
         var paused: IntelligenceIndexStats?
         indexer.snapshot { paused = $0 }
         wait("No thermal checkpoint") { paused != nil }
         precondition(paused?.cacheEntries == 1 && paused?.indexBytes ?? 0 > 0
-            && paused?.pauseReason == "Thermal limit (Serious)" && paused?.coverage[id]?.segments == 1)
+            && paused?.pauseReason == "Thermal limit (Critical)" && paused?.coverage[id]?.segments == 1)
         conditions.set(.nominal)
         indexer.conditionsChanged()
         let noteDeadline = Date().addingTimeInterval(45)
@@ -179,6 +184,6 @@ enum IntelligencePipelineChecks {
         var stopped = false
         reopened.snapshot { _ in stopped = true }
         wait("Worker did not stop") { stopped }
-        print("Intelligence pipeline: library import → quick MERT/tags → thermal pause/checkpoint/resume → persisted history → four ranked vibes → restart/reset passed")
+        print("Intelligence pipeline: library import → Serious MERT/tags → Critical checkpoint/resume → persisted history → four ranked vibes → restart/reset passed")
     }
 }
