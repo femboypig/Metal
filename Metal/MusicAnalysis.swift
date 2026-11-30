@@ -734,6 +734,7 @@ struct MusicTaste: Codable {
             let group = Self.group(descriptor.id)
             let scaleFloor: Double
             if descriptor.id.contains("hz") { scaleFloor = 180 }
+            else if descriptor.id.hasSuffix("_midi") || descriptor.id.hasSuffix("_semitones") { scaleFloor = 3 }
             else if descriptor.id.hasSuffix("_db") || descriptor.id.contains("dbfs") { scaleFloor = 5 }
             else if descriptor.id.contains("bpm") { scaleFloor = 10 }
             else if descriptor.id.hasPrefix("mfcc_") { scaleFloor = 2 }

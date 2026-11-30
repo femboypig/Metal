@@ -14,5 +14,24 @@
     "fraction_absolute_error": 0.06135759144788608,
     "dynamic_range_absolute_error_dB": 7.008912506103516
   },
-  "data": "MUSDB18-7 official test partition, first 4.43 seconds, excludes tracks with virtually silent vocal stems"
+  "data": "MUSDB18-7 official test partition, first 4.43 seconds, excludes tracks with virtually silent vocal stems",
+  "pitch": {
+    "soloRecordings": 40,
+    "soloMetrics": {
+      "recall": 0.938399613617275,
+      "precision": 0.9383534390713208,
+      "raw_pitch_accuracy_50_cents": 0.9042908792971897,
+      "median_absolute_cents": 5.638594731850293
+    },
+    "qualifiedMixtures": 46,
+    "measurableMixtures": 44,
+    "mixtureMedians": {
+      "coverage": 0.8753006475485662,
+      "frames_within_50_cents": 0.9225774225774226,
+      "error_cents": 2.9699219783977493,
+      "median_pitch_error_semitones": 0.22839275644673285,
+      "range_error_semitones": 1.6555600269265653
+    },
+    "data": "Vocadito manual F0, 40 solo recordings. MUSDB18-7 test clips compare identical estimators on estimated and reference stems, excluding silence and windows with fewer than 24 periodic frames."
+  }
 }

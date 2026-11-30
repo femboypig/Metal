@@ -4,3 +4,5 @@ https://zenodo.org/records/5578807
 https://creativecommons.org/licenses/by/4.0/
 Original excerpt from spotify/basic-pitch, commit fa5997af0a8210982619003269994a1be25eddf3.
 The fixture is excluded from the IPA.
+
+The F0 annotations for this excerpt were sampled from Vocadito 10 at 0.3 s.

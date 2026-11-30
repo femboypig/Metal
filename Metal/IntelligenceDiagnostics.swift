@@ -492,8 +492,13 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         }))
         if let windows = inspection.vocalWindows, !windows.isEmpty {
             rows.append(("Estimated vocal stem · Open-Unmix", windows.map { window in
-                ("\(format(window.start))–\(format(window.end)) s",
-                 "Vocal energy \(format(Double(window.energyFraction * 100)))% · level \(format(Double(window.levelDBFS))) dBFS", nil)
+                let pitch = window.pitch.map {
+                    " · F0 \(format(440 * pow(2, (Double($0.medianMIDI) - 69) / 12))) Hz" +
+                        " · P10–P90 \(format(Double($0.spanSemitones))) st" +
+                        " · measured \(format(Double($0.measuredFraction * 100)))%"
+                } ?? ""
+                return ("\(format(window.start))–\(format(window.end)) s",
+                    "Vocal energy \(format(Double(window.energyFraction * 100)))% · level \(format(Double(window.levelDBFS))) dBFS" + pitch, nil)
             }))
         }
         if let frames = inspection.soundSourceFrames,

@@ -8,6 +8,16 @@ struct VocalBenchmark: Codable {
     let medians: [String: Double]
     let means: [String: Double]
     let data: String
+    let pitch: PitchBenchmark?
+
+    struct PitchBenchmark: Codable {
+        let soloRecordings: Int
+        let soloMetrics: [String: Double]
+        let qualifiedMixtures: Int
+        let measurableMixtures: Int
+        let mixtureMedians: [String: Double]
+        let data: String
+    }
 
     static let bundled: VocalBenchmark? = {
         guard let url = Bundle.main.url(forResource: "VocalBenchmark", withExtension: "json"),
@@ -23,11 +33,12 @@ struct VocalAnalysis: Codable {
         let energyFraction: Float
         let levelDBFS: Float
         let dynamicsDB: Float
+        var pitch: VocalPitch.Summary?
     }
 
-    static let revision = "umxhq-b62c91ce-fp16-window192"
+    static let revision = "umxhq-b62c91ce-fp16-window192-yin1"
     static let ids = ["vocal---isolated_energy_fraction", "vocal---isolated_level_dbfs",
-                      "vocal---isolated_dynamics_db"]
+                      "vocal---isolated_dynamics_db", "vocal---median_f0_midi", "vocal---f0_span_semitones"]
     var revision = VocalAnalysis.revision
     var cursor = 0.0
     var windows: [Window] = []
@@ -39,18 +50,33 @@ struct VocalAnalysis: Codable {
         var fraction: Float = 0
         var powers: Float = 0
         var spread: Float = 0
+        var pitchWeight: Float = 0
+        var pitchCenter: Float = 0
+        var pitchSpan: Float = 0
         for window in included {
             let weight = Float(min(window.end, end) - max(window.start, start))
             fraction += window.energyFraction * weight
             powers += pow(10, window.levelDBFS / 10) * weight
             spread += window.dynamicsDB * weight
             duration += weight
+            if let pitch = window.pitch {
+                let observationWeight = weight * pitch.measuredFraction
+                pitchCenter += pitch.medianMIDI * observationWeight
+                pitchSpan += pitch.spanSemitones * observationWeight
+                pitchWeight += observationWeight
+            }
         }
         guard duration > 0 else { return [] }
         let values = [fraction / duration, 10 * log10(max(1e-12, powers / duration)), spread / duration]
-        return zip(Self.ids, values).map {
+        var descriptors = zip(Self.ids, values).map {
             MusicDescriptor(id: $0.0, value: $0.1, source: "Open-Unmix HQ / estimated vocal stem")
         }
+        if pitchWeight > 0 {
+            descriptors += zip(Self.ids.suffix(2), [pitchCenter / pitchWeight, pitchSpan / pitchWeight]).map {
+                MusicDescriptor(id: $0.0, value: $0.1, source: "YIN / Open-Unmix HQ estimated vocal stem")
+            }
+        }
+        return descriptors
     }
 }
 
@@ -111,8 +137,10 @@ final class VocalSeparator {
         let relative = min(1, max(0, voicePower / mixPower))
         let level = 10 * log10(max(1e-12, voicePower / Float((upper - edge) * 2)))
         let range = windows[(windows.count - 1) * 9 / 10] - windows[(windows.count - 1) / 10]
+        let pitch = VocalPitch.summary(left: reconstructed[0], right: reconstructed[1], lower: edge, upper: upper)
         return VocalAnalysis.Window(start: start + Double(edge) / Self.sampleRate,
-            end: start + Double(upper) / Self.sampleRate, energyFraction: relative, levelDBFS: level, dynamicsDB: range)
+            end: start + Double(upper) / Self.sampleRate, energyFraction: relative, levelDBFS: level,
+            dynamicsDB: range, pitch: pitch)
     }
 
     static func decodeStereo(_ file: AVAudioFile, start: Double) throws -> [[Float]] {
@@ -253,5 +281,88 @@ final class VocalSeparator {
                 }
             }
         }
+    }
+}
+
+/// YIN-style normalized difference on the estimated mono stem.
+enum VocalPitch {
+    struct Summary: Codable {
+        let medianMIDI: Float
+        let spanSemitones: Float
+        let measuredFraction: Float
+    }
+
+    static func summary(left: [Float], right: [Float], lower: Int, upper: Int) -> Summary? {
+        let frames = observations(left: left, right: right, lower: lower, upper: upper)
+        guard frames.count >= 24 else { return nil }
+        let midi = frames.map { 69 + 12 * log2($0.hertz / 440) }.sorted()
+        let seconds = Double(min(upper, left.count, right.count) - lower) / Double(inputRate)
+        let measured = Double(frames.count * hop) / Double(rate)
+        return Summary(medianMIDI: quantile(midi, at: 0.5),
+            spanSemitones: quantile(midi, at: 0.9) - quantile(midi, at: 0.1),
+            measuredFraction: Float(min(1, measured / seconds)))
+    }
+
+    private static func quantile(_ sorted: [Float], at fraction: Float) -> Float {
+        let position = Float(sorted.count - 1) * fraction
+        let lower = Int(position)
+        let upper = min(lower + 1, sorted.count - 1)
+        return sorted[lower] + (sorted[upper] - sorted[lower]) * (position - Float(lower))
+    }
+
+    static let inputRate = 44_100
+    static let rate = 8_820
+    static let hop = 221
+    private static let frame = 384
+    private static let comparison = 256
+    private static let lowLag = 12
+    private static let highLag = 127
+
+    struct Observation {
+        let time: Double
+        let hertz: Float
+    }
+
+    static func observations(left: [Float], right: [Float], lower: Int, upper: Int) -> [Observation] {
+        let decimation = inputRate / rate
+        let upper = min(upper, left.count, right.count)
+        guard lower >= 0, upper - lower >= frame * decimation else { return [] }
+        var mono: [Float] = []
+        mono.reserveCapacity((upper - lower) / decimation)
+        for index in stride(from: lower, through: upper - decimation, by: decimation) {
+            var value: Float = 0
+            for offset in 0..<decimation {
+                value += left[index + offset] + right[index + offset]
+            }
+            mono.append(value / Float(2 * decimation))
+        }
+        var result: [Observation] = []
+        var differences = Array(repeating: Float(0), count: highLag + 1)
+        for start in stride(from: 0, through: mono.count - frame, by: hop) {
+            var energy: Float = 0
+            for i in start..<(start + frame) { energy += mono[i] * mono[i] }
+            guard energy / Float(frame) > 1e-6 else { continue }
+            var sum: Float = 0
+            for lag in 1...highLag {
+                var distance: Float = 0
+                for i in start..<(start + comparison) {
+                    let difference = mono[i] - mono[i + lag]
+                    distance += difference * difference
+                }
+                sum += distance
+                differences[lag] = sum > 1e-10 ? distance * Float(lag) / sum : 1
+            }
+            let candidate = (lowLag..<highLag).first {
+                differences[$0] < 0.17 && differences[$0] <= differences[$0 - 1] && differences[$0] < differences[$0 + 1]
+            }
+            guard let lag = candidate else { continue }
+            let a = differences[lag - 1], b = differences[lag], c = differences[lag + 1]
+            let curvature = a - 2 * b + c
+            let adjustment = curvature > 1e-6 ? max(-0.5, min(0.5, (a - c) / (2 * curvature))) : 0
+            let hertz = Float(rate) / (Float(lag) + adjustment)
+            result.append(.init(time: Double(lower) / Double(inputRate) +
+                Double(start + (comparison + lag) / 2) / Double(rate), hertz: hertz))
+        }
+        return result
     }
 }
