@@ -4,7 +4,7 @@ import Foundation
 enum MusicAnalysisChecks {
     static func main() throws {
         let ids = MusicDSP.descriptorIDs
-        guard ids.count == 84, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
+        guard ids.count == 88, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
 
         let valence = "mood/theme---valence"
         let samples = (0..<6).map { i in
