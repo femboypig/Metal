@@ -64,12 +64,13 @@ enum MusicDSP {
         + notes.map { "chroma_\($0)" }
     static let signalNames = ["rms_dbfs", "peak_dbfs", "crest_db", "clip_candidate_fraction",
         "zero_crossing_fraction", "stereo_side_energy", "onset_strength", "rms_range_p90_p10_db"]
-    static let rhythmRevision = 3
+    static let rhythmRevision = 4
     static let syncopationID = "binary_grid_syncopation"
+    static let upbeatRatioID = "beat_upbeat_ratio"
     static let phaseNames = ["beat_aligned_onset_fraction", "half_beat_onset_fraction",
         "triplet_onset_fraction", "rhythmic_phase_entropy"]
     static let rhythmNames = ["tempo_bpm", "pulse_periodicity", "onsets_per_second", "tempo_stability", "local_tempo_range_bpm"]
-        + phaseNames + [syncopationID]
+        + phaseNames + [syncopationID, upbeatRatioID]
     static let descriptorIDs = signalNames + frameNames
         + (spectralNames + (1...13).map { "mfcc_\($0)" }).map { "\($0)_temporal_sd" }
         + rhythmNames + ["chroma_entropy", "chroma_change", "section_boundaries_per_minute",
@@ -346,6 +347,37 @@ enum MusicDSP {
         return min(1, Float(cost) / Float((beats.count - 1) * 2))
     }
 
+    // Measure paired eighth-note timing only in intervals bounded by
+    // observed beat onsets and containing a single intermediate onset.
+    static func beatUpbeatRatio(beats: [Double], onsets: [Int]) -> Float? {
+        guard beats.count >= 9, let origin = beats.first else { return nil }
+        let period = beats[1] - origin
+        guard period.isFinite, period > 0 else { return nil }
+        var anchors = Array(repeating: false, count: beats.count)
+        var upbeats = Array(repeating: [Double](), count: beats.count - 1)
+        for onset in onsets {
+            let time = (Double(onset) / 50 - origin) / period
+            guard time >= -0.1, time <= Double(beats.count - 1) + 0.1 else { continue }
+            let nearest = Int(time.rounded())
+            let fraction = time - floor(time)
+            if abs(time - Double(nearest)) <= 0.10, anchors.indices.contains(nearest) {
+                anchors[nearest] = true
+            } else {
+                let interval = Int(floor(time))
+                if upbeats.indices.contains(interval) { upbeats[interval].append(fraction) }
+            }
+        }
+        let phases = upbeats.indices.compactMap { i -> Double? in
+            guard anchors[i], anchors[i + 1], upbeats[i].count == 1, let phase = upbeats[i].first,
+                  (0.32...0.77).contains(phase) else { return nil }
+            return phase
+        }.sorted()
+        guard phases.count >= 8, phases.count * 3 >= upbeats.count,
+              phases[3 * phases.count / 4] - phases[phases.count / 4] <= 0.09 else { return nil }
+        let center = phases[phases.count / 2]
+        return Float(center / (1 - center))
+    }
+
     private static func chroma(_ slice: MusicSlice) -> [Float] {
         Array(slice.values[chromaStart..<(chromaStart + 12)]).map { $0.isFinite ? $0 : 0 }
     }
@@ -381,6 +413,10 @@ enum MusicDSP {
             if let grid = rhythmGrid(envelope, onsets: onsets, period: tempo.period) {
                 survey.beatTimes = grid.beats
                 for (name, value) in zip(phaseNames, grid.features) { add(name, value, tempo.strength) }
+                if tempo.strength >= 0.3, let ratio = beatUpbeatRatio(beats: grid.beats, onsets: onsets) {
+                    survey.descriptors.append(MusicDescriptor(id: upbeatRatioID, value: ratio,
+                        source: "DSP / paired beat and upbeat onset timing", confidence: tempo.strength))
+                }
                 if tempo.strength >= 0.3, grid.features[2] < 0.2,
                    let syncopation = binaryGridSyncopation(beats: grid.beats, onsets: onsets) {
                     survey.descriptors.append(MusicDescriptor(id: syncopationID, value: syncopation,
@@ -942,7 +978,7 @@ struct IntelligenceRankingContext {
     var favoriteChanges: [ListeningFavoriteChange] = []
     var mood: PulseMood?
 
-    private func moodScore(_ mood: PulseMood, candidate: DailyMixCandidate) -> Double {
+    private func moodScore(_ mood: PulseMood, candidate: DailyMixCandidate) -> Double? {
         let tags = analyses[candidate.id]?.tags ?? []
         func descriptor(_ label: String) -> MusicDescriptor? {
             tags.first { $0.id == "mood/theme---" + label && $0.value.isFinite }
@@ -953,27 +989,33 @@ struct IntelligenceRankingContext {
         let evidence = mood.tags.compactMap(descriptor).map {
             min(1, max(0, Double($0.value))) * Double($0.confidence ?? 0)
         }.max()
-        return mood.adjustment(valence: axis("valence"), arousal: axis("arousal"), tag: evidence,
-            acousticEnergy: candidate.hasAnalyzedVibe ? candidate.vibe.energy : nil)
+        let valence = axis("valence")
+        let arousal = axis("arousal")
+        let energy = candidate.hasAnalyzedVibe ? candidate.vibe.energy : nil
+        guard mood.matches(valence: valence, arousal: arousal, acousticEnergy: energy) else { return nil }
+        return mood.adjustment(valence: valence, arousal: arousal, tag: evidence, acousticEnergy: energy)
     }
 
     func rank(_ variant: Variant) -> [IntelligenceRankItem] {
         var evidenceByID: [String: MetalIntelligence.Evidence] = [:]
         var components: [String: [String: Double]] = [:]
         var adjustment: [String: Double] = [:]
+        var eligible: [DailyMixCandidate] = []
         for candidate in candidates {
             var parts: [String: Double] = [:]
+            if variant == .expanded, let mood {
+                guard let score = moodScore(mood, candidate: candidate) else { continue }
+                parts["Mood · " + mood.rawValue] = score
+            }
+            eligible.append(candidate)
             if variant != .legacy, let analysis = analyses[candidate.id],
                !analysis.embedding.isEmpty || (variant == .expanded &&
                    (analysis.descriptorCount > 0 || analysis.lyricEmbedding?.isEmpty == false)) {
                 let evidence = MetalIntelligence.evidence(for: analysis, id: candidate.id,
                     profile: profile, includeDescriptors: variant == .expanded)
-                parts = MetalIntelligence.rankingComponents(evidence, candidate: candidate, vibe: vibe,
-                    profile: profile, now: now, includeDescriptors: variant == .expanded)
+                parts.merge(MetalIntelligence.rankingComponents(evidence, candidate: candidate, vibe: vibe,
+                    profile: profile, now: now, includeDescriptors: variant == .expanded), uniquingKeysWith: +)
                 evidenceByID[candidate.id] = evidence
-            }
-            if variant == .expanded, let mood {
-                parts["Mood · " + mood.rawValue] = moodScore(mood, candidate: candidate)
             }
             if !parts.isEmpty {
                 components[candidate.id] = parts
@@ -981,7 +1023,7 @@ struct IntelligenceRankingContext {
             }
         }
         var selected: [IntelligenceRankItem] = []
-        _ = PulseFlowEngine.nextTracks(from: candidates, vibe: vibe, previousTrackID: previous,
+        _ = PulseFlowEngine.nextTracks(from: eligible, vibe: vibe, previousTrackID: previous,
             recentTrackIDs: recent, reservedTrackIDs: reserved, previousUpcoming: upcoming, seed: seed,
             personalization: adjustment, embeddings: variant == .legacy ? [:] : analyses.mapValues(\.embedding)) {
                 id, score, base in

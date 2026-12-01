@@ -681,7 +681,7 @@ extension ViewController {
             }
             // If all tracks were just rejected, preserve the ranker's exclusions
             // and keep the last valid widget until an eligible candidate exists.
-            if ranked.isEmpty, previous.contains(where: { byID[$0] != nil }) { return }
+            if context.mood == nil, ranked.isEmpty, previous.contains(where: { byID[$0] != nil }) { return }
             let ids = MetalWidgetBridge.sample(ranked, excluding: Set(previous), seed: seed, count: 3)
             let records: [MetalWidgetTrack] = ids.compactMap { id in
                 guard let track = byID[id] else { return nil }

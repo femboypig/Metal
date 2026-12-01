@@ -4,7 +4,7 @@ import Foundation
 enum MusicAnalysisChecks {
     static func main() throws {
         let ids = MusicDSP.descriptorIDs
-        guard ids.count == 90, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
+        guard ids.count == 91, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
 
         let valence = "mood/theme---valence"
         let samples = (0..<6).map { i in
@@ -46,6 +46,13 @@ enum MusicAnalysisChecks {
         precondition(MusicDSP.binaryGridSyncopation(beats: syncBeats, onsets: straightOnsets) == 0)
         precondition(MusicDSP.binaryGridSyncopation(beats: syncBeats, onsets: anticipations) == 0.25)
         precondition(MusicDSP.binaryGridSyncopation(beats: syncBeats, onsets: misplaced) == nil)
+        let upbeatBeats = (0...12).map(Double.init)
+        let beatOnsets = (0...12).map { $0 * 50 }
+        let straightUpbeats = beatOnsets + (0..<12).map { $0 * 50 + 25 }
+        let swungUpbeats = beatOnsets + (0..<12).map { $0 * 50 + 33 }
+        precondition(MusicDSP.beatUpbeatRatio(beats: upbeatBeats, onsets: straightUpbeats) == 1)
+        precondition(abs((MusicDSP.beatUpbeatRatio(beats: upbeatBeats, onsets: swungUpbeats) ?? 0) - 1.94) < 0.02)
+        precondition(MusicDSP.beatUpbeatRatio(beats: upbeatBeats, onsets: beatOnsets) == nil)
         var surround = IntegratedLoudness(rate: 48_000, channels: 6, surroundGains: [1, 1, 1, 0, 1.41, 1.41])!
         for i in 0..<96_000 {
             let time = Double(i) / 48_000

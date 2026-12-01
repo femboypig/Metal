@@ -67,6 +67,10 @@ enum VocalAnalysisChecks {
         let matchingPitch = descriptors.filter { $0.source.hasPrefix("YIN") }
         let higherPitch = matchingPitch.map { MusicDescriptor(id: $0.id, value: $0.value + 12, source: $0.source) }
         precondition((taste.contributions(matchingPitch)["vocal"] ?? 0) > (taste.contributions(higherPitch)["vocal"] ?? 0))
+        let savedContour = restored.windows.first?.pitch?.contour ?? []
+        precondition(savedContour.count >= 24 && savedContour.first?.hertz.isFinite == true)
+        precondition(zip(savedContour, savedContour.dropFirst()).allSatisfy { $0.time < $1.time })
+        precondition(savedContour.allSatisfy { $0.hertz > 0 && $0.hertz.isFinite })
         print("Vocal analysis: STFT \(spectralError), waveform \(waveformError), Core ML cosine \(similarity), F0 \(errors.filter { $0 <= 50 }.count)/\(pitchReference.count) within 50 cents")
     }
 }

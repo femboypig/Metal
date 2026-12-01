@@ -153,14 +153,34 @@ extension ViewController {
         UserDefaults.standard.string(forKey: PulseMood.preferenceKey).flatMap(PulseMood.init(rawValue:))
     }
 
-    func setIntelligenceMood(_ mood: PulseMood?) {
-        guard intelligenceMood != mood else { return }
-        UserDefaults.standard.set(mood?.rawValue, forKey: PulseMood.preferenceKey)
-        pulseContinuationRequest = nil
-        lastMixExtensionAttempt = nil
-        if playbackSource == .pulseVibe { replaceMixUpcoming() }
+    @discardableResult
+    func setIntelligenceMood(_ mood: PulseMood?) -> Bool {
+        let previous = intelligenceMood
+        if let mood {
+            UserDefaults.standard.set(mood.rawValue, forKey: PulseMood.preferenceKey)
+            guard activatePulseVibe(moodSelection: true) else {
+                UserDefaults.standard.set(previous?.rawValue, forKey: PulseMood.preferenceKey)
+                return false
+            }
+        } else {
+            guard previous != nil else { return true }
+            UserDefaults.standard.removeObject(forKey: PulseMood.preferenceKey)
+            pulseContinuationRequest = nil
+            lastMixExtensionAttempt = nil
+            if playbackSource == .pulseVibe {
+                currentPlaybackContext = pulsePlaybackContext
+                playerHeaderLabel?.text = currentPlaybackContext
+                replaceMixUpcoming()
+            }
+        }
         lastWidgetSelection = nil
         scheduleWidgetRecommendationsPublish()
+        return true
+    }
+
+    var pulsePlaybackContext: String {
+        if let mood = intelligenceMood { return "BY MOOD · " + mood.rawValue.uppercased() }
+        return "YOUR VIBE · " + pulseVibe.title.uppercased()
     }
 
     func pulseRankingWork(from candidates: [DailyMixCandidate], previousTrackID: String?,

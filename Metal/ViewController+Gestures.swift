@@ -350,7 +350,7 @@ extension ViewController {
             vibeSeedFilename = savedQueue.seedTrackID.flatMap { byID[$0] == nil ? nil : $0 }
             if playbackSource == .trackVibe && vibeSeedFilename == nil { playbackSource = .library }
             if savedSource == .dailyMix { selectPulseVibe(.forYou) }
-            currentPlaybackContext = playbackSource == .pulseVibe ? "YOUR VIBE · \(pulseVibe.title.uppercased())"
+            currentPlaybackContext = playbackSource == .pulseVibe ? pulsePlaybackContext
                 : playbackSource == .library ? "ALL SONGS" : savedQueue.context
             currentTrackIndex = restored.index
             mixSessionRecentIDs = Array((listeningTelemetry.sessions ?? [])

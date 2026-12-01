@@ -240,6 +240,20 @@ enum PulseMood: String, CaseIterable {
         }
     }
 
+    func matches(valence: Double?, arousal: Double?, acousticEnergy: Double?) -> Bool {
+        let energy = arousal ?? acousticEnergy
+        switch self {
+        case .energetic:
+            return energy.map { $0 >= 0.62 } ?? false
+        case .calm:
+            return energy.map { $0 <= 0.43 } ?? false
+        case .cheerful:
+            return valence.map { $0 >= 0.60 } ?? false
+        case .sad:
+            return valence.map { $0 <= 0.43 } ?? false
+        }
+    }
+
     func adjustment(valence: Double?, arousal: Double?, tag: Double?, acousticEnergy: Double?) -> Double {
         func closeness(_ value: Double, to ideal: Double) -> Double {
             0.55 - min(1, abs(value - ideal) * 2)

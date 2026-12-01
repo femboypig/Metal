@@ -72,7 +72,7 @@ private struct IntelligenceProfileReport: Codable {
     let changes: [Period]
 }
 
-private struct IntelligenceDiagnosticReport: Codable {
+private struct IntelligenceDiagnosticReport: Encodable {
     let build: String
     let collected: Date
     let models: [IntelligenceModelReport]
@@ -92,6 +92,36 @@ private struct IntelligenceDiagnosticReport: Codable {
     let historyWithMERT: Int
     let profile: IntelligenceProfileReport
     let recommendations: IntelligenceRankComparison?
+    var vocalMelody: VocalMelodyReport?
+}
+
+private struct VocalMelodyReport: Encodable {
+    let trackID: String
+    let source = "YIN on the Open-Unmix estimated vocal stem"
+    let windows: [VocalAnalysis.Window]
+
+    var timeline: [Point] {
+        windows.flatMap { window in
+            (window.pitch?.contour ?? []).map { frame in
+                Point(seconds: window.start + frame.time - Double(VocalSeparator.fftSize / 2) / VocalSeparator.sampleRate,
+                    hertz: frame.hertz)
+            }
+        }.sorted { $0.seconds < $1.seconds }
+    }
+
+    struct Point: Codable {
+        let seconds: Double
+        let hertz: Float
+    }
+
+    enum CodingKeys: String, CodingKey { case trackID, source, timeline }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(trackID, forKey: .trackID)
+        try container.encode(source, forKey: .source)
+        try container.encode(timeline, forKey: .timeline)
+    }
 }
 
 private final class MetalIntelligenceController: UIViewController {
@@ -114,7 +144,7 @@ private final class MetalIntelligenceController: UIViewController {
         view.backgroundColor = .black
         let host = UIHostingController(rootView: MetalIntelligenceScreen(state: screen,
             share: { [weak self] in self?.export() }, close: { [weak self] in self?.dismiss(animated: true) },
-            changeMood: { [weak self] mood in self?.owner?.setIntelligenceMood(mood) }))
+            changeMood: { [weak self] mood in self?.owner?.setIntelligenceMood(mood) ?? false }))
         addChild(host)
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -216,6 +246,28 @@ private final class MetalIntelligenceController: UIViewController {
         let work = owner.intelligenceComparisonWork()
         let catalog = owner.intelligenceAnalyses
         let events = owner.listeningTelemetry.sessions ?? []
+        let trackID = owner.currentPlaybackTrack()?.url.lastPathComponent
+        guard let trackID else {
+            prepareExport(work: work, catalog: catalog, events: events, melody: nil)
+            return
+        }
+        var started = false
+        let proceed: (VocalMelodyReport?) -> Void = { [weak self] melody in
+            guard !started else { return }
+            started = true
+            self?.prepareExport(work: work, catalog: catalog, events: events, melody: melody)
+        }
+        owner.intelligenceIndexer.loadDetails(id: trackID) { analysis in
+            let windows = analysis?.survey?.vocal?.windows.filter { $0.pitch?.contour?.isEmpty == false } ?? []
+            proceed(windows.isEmpty ? nil : VocalMelodyReport(trackID: trackID, windows: windows))
+        }
+        // An optional track read must not hold up the report during inference.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { proceed(nil) }
+    }
+
+    private func prepareExport(work: @escaping () -> IntelligenceRankingContext,
+                               catalog: [String: IntelligenceAnalysis], events: [ListeningSessionEvent],
+                               melody: VocalMelodyReport?) {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let context = work()
             let comparison = context.comparison()
@@ -223,13 +275,13 @@ private final class MetalIntelligenceController: UIViewController {
                 guard let self else { return }
                 self.exporting = false
                 guard self.viewIfLoaded?.window != nil else { return }
-                self.share(profile: context.profile, comparison: comparison, events: events, catalog: catalog)
+                self.share(profile: context.profile, comparison: comparison, events: events, catalog: catalog, melody: melody)
             }
         }
     }
 
     private func share(profile snapshotProfile: MetalIntelligence.Profile, comparison: IntelligenceRankComparison,
-                       events: [ListeningSessionEvent], catalog: [String: IntelligenceAnalysis]) {
+                       events: [ListeningSessionEvent], catalog: [String: IntelligenceAnalysis], melody: VocalMelodyReport?) {
         guard let owner, presentedViewController == nil else { return }
         let snapshot = owner.intelligenceIndexer.snapshot()
         let built = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unavailable"
@@ -254,7 +306,7 @@ private final class MetalIntelligenceController: UIViewController {
             lastInterruption: IntelligenceBackgroundAnalysis.shared.lastInterruption,
             libraryTracks: owner.tracks.count, libraryScanError: owner.intelligenceLibraryError,
             historyWithMERT: events.filter { catalog[$0.filename]?.embedding.isEmpty == false }.count,
-            profile: profile(snapshotProfile, events: events), recommendations: comparison)
+            profile: profile(snapshotProfile, events: events), recommendations: comparison, vocalMelody: melody)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -328,7 +380,8 @@ private struct MetalIntelligenceScreen: View {
     @ObservedObject var state: MetalIntelligenceScreenState
     let share: () -> Void
     let close: () -> Void
-    let changeMood: (PulseMood?) -> Void
+    let changeMood: (PulseMood?) -> Bool
+    @State private var unavailableMood: PulseMood?
     @AppStorage(PulseMood.preferenceKey) private var mood = ""
     @ScaledMetric(relativeTo: .title) private var titleSize = 25.0
     @ScaledMetric(relativeTo: .title2) private var sectionSize = 22.5
@@ -391,6 +444,12 @@ private struct MetalIntelligenceScreen: View {
         .background(Color.black.ignoresSafeArea())
         .foregroundStyle(Color.white)
         .preferredColorScheme(.dark)
+        .alert("No matching tracks yet", isPresented: Binding(
+            get: { unavailableMood != nil }, set: { if !$0 { unavailableMood = nil } })) {
+            Button("OK", role: .cancel) { unavailableMood = nil }
+        } message: {
+            Text("Metal needs more analyzed music that matches \(unavailableMood?.rawValue ?? "this mood").")
+        }
     }
 
     @ViewBuilder private var wave: some View {
@@ -483,14 +542,14 @@ private struct MetalIntelligenceScreen: View {
 
     private var customize: some View {
         Menu {
-            Section("Mood") {
+            Section("By Mood") {
                 ForEach(PulseMood.allCases, id: \.self) { choice in
-                    Button { changeMood(choice) } label: {
+                    Button { if !changeMood(choice) { unavailableMood = choice } } label: {
                         Label(choice.rawValue, systemImage: mood == choice.rawValue ? "checkmark" : choice.symbol)
                     }
                 }
             }
-            Button { changeMood(nil) } label: {
+            Button { _ = changeMood(nil) } label: {
                 Label("Reset", systemImage: "arrow.counterclockwise")
             }
             .accessibilityHint("Use your selected Your Vibe mode.")

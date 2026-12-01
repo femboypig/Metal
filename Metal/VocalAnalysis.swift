@@ -36,7 +36,7 @@ struct VocalAnalysis: Codable {
         var pitch: VocalPitch.Summary?
     }
 
-    static let revision = "umxhq-b62c91ce-fp16-window192-yin1"
+    static let revision = "umxhq-b62c91ce-fp16-window192-yin2"
     static let ids = ["vocal---isolated_energy_fraction", "vocal---isolated_level_dbfs",
                       "vocal---isolated_dynamics_db", "vocal---median_f0_midi", "vocal---f0_span_semitones"]
     var revision = VocalAnalysis.revision
@@ -290,6 +290,9 @@ enum VocalPitch {
         let medianMIDI: Float
         let spanSemitones: Float
         let measuredFraction: Float
+        // Frame times are relative to the analyzed audio window, rather
+        // than a made-up uniform timeline. Unvoiced frames are omitted.
+        var contour: [Observation]?
     }
 
     static func summary(left: [Float], right: [Float], lower: Int, upper: Int) -> Summary? {
@@ -300,7 +303,7 @@ enum VocalPitch {
         let measured = Double(frames.count * hop) / Double(rate)
         return Summary(medianMIDI: quantile(midi, at: 0.5),
             spanSemitones: quantile(midi, at: 0.9) - quantile(midi, at: 0.1),
-            measuredFraction: Float(min(1, measured / seconds)))
+            measuredFraction: Float(min(1, measured / seconds)), contour: frames)
     }
 
     private static func quantile(_ sorted: [Float], at fraction: Float) -> Float {
@@ -318,7 +321,7 @@ enum VocalPitch {
     private static let lowLag = 12
     private static let highLag = 127
 
-    struct Observation {
+    struct Observation: Codable {
         let time: Double
         let hertz: Float
     }

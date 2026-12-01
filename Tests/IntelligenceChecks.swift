@@ -164,10 +164,13 @@ enum IntelligenceChecks {
             vibe: .forYou, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1)
         let original = moodRanking.rank(.expanded).map(\.trackID)
         moodRanking.mood = .sad
-        expect(moodRanking.rank(.expanded).first?.trackID == "subdued")
+        expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued"])
         expect(moodRanking.rank(.expanded).first?.contributions["Mood · Sad"] ?? 0 > 0)
         moodRanking.mood = .cheerful
-        expect(moodRanking.rank(.expanded).first?.trackID == "bright")
+        expect(moodRanking.rank(.expanded).map(\.trackID) == ["bright"])
+        moodRanking.mood = .calm
+        expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued"])
+        expect(!PulseMood.sad.matches(valence: nil, arousal: nil, acousticEnergy: 0.1))
         moodRanking.mood = nil
         expect(moodRanking.rank(.expanded).map(\.trackID) == original)
         expect(PulseMood.energetic.adjustment(valence: nil, arousal: nil, tag: nil, acousticEnergy: 0.85)
