@@ -113,9 +113,23 @@ enum IntelligenceChecks {
         }
         let context = IntelligenceRankingContext(candidates: candidates, profile: profile, analyses: heldOutCatalog,
             vibe: .discover, now: now, previous: "a", recent: [], reserved: [], upcoming: [], seed: 17, events: replayEvents)
-        let rolling = context.comparison().holdout
+        let audit = context.comparison()
+        let rolling = audit.holdout
         expect(rolling?.count == 3 && (rolling?["expanded"]?.windows ?? 0) > 1)
         expect(rolling?.values.allSatisfy { (0...1).contains($0.recallAt10) && (0...1).contains($0.ndcgAt10) } == true)
+        expect(audit.holdoutByVibe?.count == 4 && audit.diversityByVibe?.count == 4)
+        var afterWindow = candidate("future import", unheard: true)
+        afterWindow.availableSince = now + 86_400
+        let auditedFuture = IntelligenceRankingContext(candidates: candidates + [afterWindow], profile: profile,
+            analyses: heldOutCatalog, vibe: .discover, now: now, previous: "a", recent: [], reserved: [],
+            upcoming: [], seed: 17, events: replayEvents).comparison()
+        for mode in PulseVibe.allCases {
+            for name in ["legacy", "mert", "expanded"] {
+                expect(audit.holdoutByVibe?[mode.rawValue]?[name]?.ndcgAt10 ==
+                    auditedFuture.holdoutByVibe?[mode.rawValue]?[name]?.ndcgAt10,
+                    "A future import changed a historical queue")
+            }
+        }
         var lyricA = analysis([1, 0, 0])
         var lyricB = analysis([1, 0, 0])
         lyricA.lyricEmbedding = [1, 0, 0]

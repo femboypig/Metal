@@ -40,6 +40,7 @@ struct MusicSurvey: Codable {
     var truePeak: TruePeakMeter?
     var truePeakComplete: Bool?
     var loudnessLayoutChecked: Bool?
+    var loudnessLayoutRevision: Int?
     var dspComplete: Bool?
     var rhythmRevision: Int?
     var transcription: TranscribedMusic?
@@ -993,6 +994,7 @@ struct IntelligenceRankingContext {
 struct IntegratedLoudness: Codable {
     static let descriptorID = "integrated_lufs"
     static let source = "DSP / ITU-R BS.1770-5"
+    static let layoutRevision = 2
     private struct Biquad: Codable {
         let b0: Double
         let b1: Double

@@ -44,6 +44,15 @@ enum MusicAnalysisChecks {
         guard let level = surround.integrated(), abs(level - -21.5) < 0.15 else {
             fatalError("5.1 K-weighted programme loudness disagrees with FFmpeg")
         }
+        let gains71: [Double] = [1, 1, 1, 0, 1.41, 1.41, 1, 1]
+        var sides = IntegratedLoudness(rate: 48_000, channels: 8, surroundGains: gains71)!
+        var rears = sides
+        for i in 0..<48_000 {
+            let tone = Float(0.1 * sin(2 * .pi * 997 * Double(i) / 48_000))
+            sides.consumeSurround { $0 == 4 ? tone : 0 }
+            rears.consumeSurround { $0 == 6 ? tone : 0 }
+        }
+        precondition(abs((sides.integrated()! - rears.integrated()!) - Float(10 * log10(1.41))) < 0.001)
         let spread = MusicMoodDynamics.summarize(samples, labels: [valence])
         precondition(spread.count == 1 && abs(spread[0].value - 1) < 1e-5)
         precondition(MusicMoodDynamics.summarize(Array(samples.prefix(4)), labels: [valence]).isEmpty)

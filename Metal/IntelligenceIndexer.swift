@@ -45,15 +45,25 @@ final class IntelligenceModelCall {
         var result: Result<Value, Error>?
     }
 
-    private let queue = DispatchQueue(label: "metal.intelligence.coreml", qos: .utility)
+    private let name: String
+    private let queue: DispatchQueue
+    private let signposter = OSSignposter(subsystem: "Metal", category: "Intelligence model timing")
     private var stalled = false
     var isStalled: Bool { stalled }
+
+    init(_ name: String = "Model") {
+        self.name = name
+        queue = DispatchQueue(label: "metal.intelligence.coreml." + name, qos: .utility)
+    }
 
     func run<Value>(timeout: Double = 25, _ operation: @escaping () throws -> Value) throws -> Value {
         guard !stalled else { throw Failure.stalled }
         let response = Response<Value>()
-        queue.async {
+        queue.async { [name, signposter] in
+            let interval = signposter.beginInterval("Core ML operation", id: signposter.makeSignpostID(),
+                                                     "\(name, privacy: .public)")
             response.result = Result { try autoreleasepool(invoking: operation) }
+            signposter.endInterval("Core ML operation", interval)
             response.finished.signal()
         }
         guard response.finished.wait(timeout: .now() + timeout) == .success, let result = response.result else {
@@ -101,11 +111,11 @@ final class IntelligenceIndexer {
     private var richCache: [String: IntelligenceAnalysis] = [:]
     private var richOrder: [String] = []
     private var models = MusicTagModel()
-    private let mertCalls = IntelligenceModelCall()
-    private let tagCalls = IntelligenceModelCall()
-    private let pitchCalls = IntelligenceModelCall()
-    private let sourceCalls = IntelligenceModelCall()
-    private let vocalCalls = IntelligenceModelCall()
+    private let mertCalls = IntelligenceModelCall("MERT")
+    private let tagCalls = IntelligenceModelCall("Music Tags")
+    private let pitchCalls = IntelligenceModelCall("Basic Pitch")
+    private let sourceCalls = IntelligenceModelCall("YAMNet")
+    private let vocalCalls = IntelligenceModelCall("Open-Unmix")
     private let prefersCPU: Bool
     private var priorityIDs: [String] = []
     private var playbackID: String?
@@ -249,7 +259,7 @@ final class IntelligenceIndexer {
                        diagnostics.lastCheckpointAt.map({ $0 < date }) ?? true {
                         diagnostics.lastCheckpointAt = date
                         diagnostics.lastCheckpointTrack = job.id
-                        diagnostics.lastCheckpointStage = "Restored from disk"
+                        diagnostics.lastCheckpointStage = cached.checkpointStage ?? "Restored from disk"
                     }
                     publish(cached, id: job.id)
                 }
@@ -583,9 +593,17 @@ final class IntelligenceIndexer {
             diagnostics.skipped[job.id] = "Existing checkpoint is too large to load safely. The file was preserved."
             return nil
         }
-        guard let bytes = try? Data(contentsOf: url, options: .mappedIfSafe),
-              let result = try? PropertyListDecoder().decode(IntelligenceAnalysis.self, from: bytes),
-              result.revision == IntelligenceAnalysis.revision, result.size == job.size, result.modified == job.modified,
+        let result: IntelligenceAnalysis
+        do {
+            let bytes = try Data(contentsOf: url, options: .mappedIfSafe)
+            result = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: bytes)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return nil
+        } catch {
+            diagnostics.skipped[job.id] = "Existing checkpoint is unreadable and was preserved: " + error.localizedDescription
+            return nil
+        }
+        guard result.revision == IntelligenceAnalysis.revision, result.size == job.size, result.modified == job.modified,
               result.embedding.count == 1536 || result.embedding.isEmpty else { return nil }
         remember(result, id: job.id)
         return result
@@ -609,7 +627,7 @@ final class IntelligenceIndexer {
         remember(result, id: job.id)
         diagnostics.lastCheckpointAt = Date()
         diagnostics.lastCheckpointTrack = job.id
-        diagnostics.lastCheckpointStage = diagnostics.phase
+        diagnostics.lastCheckpointStage = result.checkpointStage ?? diagnostics.phase
     }
 
     private func probesCurrent(_ result: IntelligenceAnalysis) -> Bool {
@@ -642,7 +660,7 @@ final class IntelligenceIndexer {
         let survey = result?.survey
         var stages = Set<String>()
         if result == nil || (result?.detailCursor ?? 0) < duration { stages.insert("Dense MERT") }
-        if survey?.loudnessComplete != true || survey?.loudnessLayoutChecked != true ||
+        if survey?.loudnessComplete != true || layoutNeedsCheck(survey) ||
             survey?.truePeakComplete != true { stages.insert("Loudness / true peak") }
         if result == nil || (survey?.transcription?.revision != TranscribedMusic.revision ||
             Double(survey?.transcription?.checkpoint ?? 0) / MusicNoteDecoder.sampleRate < duration - 0.0001) {
@@ -675,6 +693,11 @@ final class IntelligenceIndexer {
             Double(survey?.transcription?.checkpoint ?? 0), survey?.soundSources?.cursor ?? 0, survey?.vocal?.cursor ?? 0,
             Double(result.segments.filter { $0.tags != nil }.count), Double(result.descriptorCount)
         ]
+    }
+
+    private func layoutNeedsCheck(_ survey: MusicSurvey?) -> Bool {
+        survey?.loudnessLayoutChecked != true ||
+            (survey?.loudness == nil && survey?.loudnessLayoutRevision != IntegratedLoudness.layoutRevision)
     }
 
     private func continueAfterBatch(seconds: Double = 0) {
@@ -822,7 +845,14 @@ final class IntelligenceIndexer {
         diagnostics.phase = "First MERT window"
         stage(job.id, "Open audio and decode")
         do {
-            let result = try autoreleasepool { try analyze(job, previous: read(job), surveying: false, replay: [], quick: true) }
+            let existing = read(job)
+            guard diagnostics.skipped[job.id] == nil else {
+                pending.removeValue(forKey: job.id)
+                endStage()
+                schedule()
+                return
+            }
+            let result = try autoreleasepool { try analyze(job, previous: existing, surveying: false, replay: [], quick: true) }
             stage(job.id, "Save audio checkpoint")
             try persist(result, for: job)
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
@@ -873,6 +903,7 @@ final class IntelligenceIndexer {
             for i in segments.indices { segments[i].tags = nil }
         }
         if surveying, survey.dspComplete != true {
+            stage(job.id, "DSP windows")
             var checkpoint = (survey.slices.last?.start ?? -3) + 3
             for time in stride(from: checkpoint, to: duration, by: 3).prefix(reduced ? 1 : 4) {
                 guard canAnalyze else { break }
@@ -898,7 +929,8 @@ final class IntelligenceIndexer {
         }
         let scanLevels = surveying || (!quick && replay.isEmpty && (neuralUnavailable || cursor >= duration))
         if scanLevels, survey.loudnessComplete != true || survey.truePeakComplete != true ||
-            survey.loudnessLayoutChecked != true, !reduced || !usedStage {
+            layoutNeedsCheck(survey), !reduced || !usedStage {
+            stage(job.id, "Loudness and true peak")
             try advanceLoudness(file, survey: &survey)
             usedStage = true
             log(job.id, "Loudness", "\(survey.loudness?.frames ?? 0) PCM frames")
@@ -1033,7 +1065,8 @@ final class IntelligenceIndexer {
             embedding: aggregate(segments) ?? [], segments: segments, survey: survey,
             detailCursor: cursor, duration: duration, probeRevision: revision, supplementalProbeRevision: supplementalRevision,
             tags: MusicSourceTimeline.merge(MusicTagModel.average(segments), detected),
-            fragmentRevision: fragmentRevision, fragmentAnchors: anchors, quickScanAttempts: quickAttempts)
+            fragmentRevision: fragmentRevision, fragmentAnchors: anchors, quickScanAttempts: quickAttempts,
+            checkpointStage: diagnostics.inFlightStage ?? diagnostics.phase)
     }
 
     private func advanceVocal(_ file: AVAudioFile, duration: Double, survey: inout MusicSurvey,
@@ -1213,9 +1246,10 @@ final class IntelligenceIndexer {
         let format = file.processingFormat
         let channelCount = Int(format.channelCount)
         let gains = Self.surroundGains(format)
-        if survey.loudnessLayoutChecked != true {
+        if layoutNeedsCheck(survey) {
             if gains != nil && survey.loudness == nil { survey.loudnessComplete = false }
             survey.loudnessLayoutChecked = true
+            survey.loudnessLayoutRevision = IntegratedLoudness.layoutRevision
         }
         var state = survey.loudness
         if survey.loudnessComplete != true, state == nil {
@@ -1261,8 +1295,8 @@ final class IntelligenceIndexer {
         survey.truePeakComplete = peak == nil || max(peakStart, file.framePosition) >= file.length
     }
 
-    private static func surroundGains(_ format: AVAudioFormat) -> [Double]? {
-        guard let tag = format.channelLayout?.layoutTag, format.channelCount == 6 else { return nil }
+    static func surroundGains(_ format: AVAudioFormat) -> [Double]? {
+        guard let tag = format.channelLayout?.layoutTag else { return nil }
         switch tag {
         // Core Audio's four PCM orders for MPEG 5.1. In BS.1770,
         // surrounds carry a 1.41 power weight and LFE is excluded.
@@ -1270,6 +1304,14 @@ final class IntelligenceIndexer {
         case kAudioChannelLayoutTag_MPEG_5_1_B: return [1, 1, 1.41, 1.41, 1, 0]
         case kAudioChannelLayoutTag_MPEG_5_1_C: return [1, 1, 1, 1.41, 1.41, 0]
         case kAudioChannelLayoutTag_MPEG_5_1_D: return [1, 1, 1, 1.41, 1.41, 0]
+        // BS.1770-5 Table 5: ±90° sides carry 1.41, ±135° rears
+        // carry 1.0, and the LFE channel is excluded.
+        case kAudioChannelLayoutTag_MPEG_7_1_A: return [1, 1, 1, 0, 1.41, 1.41, 1, 1]
+        case kAudioChannelLayoutTag_MPEG_7_1_B: return [1, 1, 1, 1, 1, 1.41, 1.41, 0]
+        case kAudioChannelLayoutTag_MPEG_7_1_C: return [1, 1, 1, 0, 1.41, 1.41, 1, 1]
+        case kAudioChannelLayoutTag_AAC_7_1_B: return [1, 1, 1, 1.41, 1.41, 1, 1, 0]
+        case kAudioChannelLayoutTag_AAC_7_1_C: return [1, 1, 1, 1.41, 1.41, 0, 1, 1]
+        case kAudioChannelLayoutTag_WAVE_7_1: return [1, 1, 1, 0, 1, 1, 1.41, 1.41]
         default: return nil
         }
     }

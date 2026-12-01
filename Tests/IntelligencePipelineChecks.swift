@@ -27,6 +27,9 @@ enum IntelligencePipelineChecks {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_7_1_C)!
+        let surround = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: layout)
+        precondition(IntelligenceIndexer.surroundGains(surround) == [1, 1, 1, 0, 1.41, 1.41, 1, 1])
         let audio = root.appendingPathComponent("импорт — music.wav")
         let library = root.appendingPathComponent("All")
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)

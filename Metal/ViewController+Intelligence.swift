@@ -218,6 +218,9 @@ extension ViewController {
             self.intelligenceLyricRestore?.cancel()
             self.intelligenceLyricTask?.cancel()
             self.intelligenceLyricProfiles.removeAll()
+            if #available(iOS 26.0, *), IntelligenceBackgroundAnalysis.shared.requested {
+                IntelligenceBackgroundAnalysis.shared.cancel()
+            }
             self.intelligenceIndexer.reset()
             self.listeningTelemetry = ListeningTelemetryDocument()
             self.telemetrySessionFilename = nil

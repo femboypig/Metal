@@ -34,6 +34,7 @@ struct IntelligenceAnalysis: Codable {
     var fragmentRevision: String?
     var fragmentAnchors: [FragmentAnchor]?
     var quickScanAttempts: Int?
+    var checkpointStage: String?
 
     var acousticDescriptors: [MusicDescriptor] { survey?.descriptors ?? [] }
     var descriptorCount: Int { acousticDescriptors.count + (tags?.count ?? 0) }
@@ -61,7 +62,8 @@ struct IntelligenceAnalysis: Codable {
         return IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding,
             segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision,
             supplementalProbeRevision: supplementalProbeRevision, lyricEmbedding: lyricEmbedding, tags: tags,
-            fragmentRevision: fragmentRevision, fragmentAnchors: fragmentAnchors, quickScanAttempts: quickScanAttempts)
+            fragmentRevision: fragmentRevision, fragmentAnchors: fragmentAnchors, quickScanAttempts: quickScanAttempts,
+            checkpointStage: checkpointStage)
     }
 }
 
