@@ -1,11 +1,18 @@
 import UIKit
+import SwiftUI
 import Darwin
 
 extension ViewController {
-    func showIntelligenceDiagnostics() {
+    func showMetalIntelligence() {
         ensureIntelligenceLibrarySubmitted()
-        let controller = IntelligenceDiagnosticsController(owner: self)
-        present(UINavigationController(rootViewController: controller), animated: true)
+        let controller = MetalIntelligenceController(owner: self)
+        controller.modalPresentationStyle = .pageSheet
+        controller.overrideUserInterfaceStyle = .dark
+        if let sheet = controller.sheetPresentationController {
+            sheet.detents = [.large()]
+            sheet.prefersScrollingExpandsWhenScrolledToEdge = false
+        }
+        present(controller, animated: true)
     }
 }
 
@@ -47,71 +54,6 @@ private struct IntelligenceModelReport: Codable {
     let measuredDevices: String?
 }
 
-private struct IntelligenceInspection: Codable {
-    struct Span: Codable {
-        let start: Double
-        let end: Double
-        var descriptors: [MusicDescriptor]?
-        var boundaryStrength: Float?
-        var repeatedSection: Int?
-        var containsMERT: Bool?
-        var source: String?
-    }
-    struct Similar: Codable {
-        let trackID: String
-        let similarity: Float
-    }
-
-    let trackID: String
-    let dsp: [MusicDescriptor]
-    let tags: [MusicDescriptor]
-    let coverage: IntelligenceCoverage
-    let beats: [Double]
-    let chords: [String?]
-    let notes: [TranscribedMusic.Note]?
-    let key: String?
-    let keyConfidence: Float?
-    let sections: [Span]
-    let segments: [Span]
-    let similarTracks: [Similar]
-    var similarFragments: [IntelligenceFragmentMatch]
-    var comparedSegment: Span?
-    var vocalWindows: [VocalAnalysis.Window]?
-    var soundSourceFrames: [MusicSourceTimeline.Frame]?
-    var lyricPassages: [LyricSemanticProfile.Passage]?
-    var similarLyricTracks: [Similar]?
-
-    init(id: String, result: IntelligenceAnalysis, peers: [String: IntelligenceAnalysis]) {
-        trackID = id
-        dsp = result.acousticDescriptors
-        tags = result.tags ?? []
-        coverage = IntelligenceCoverage(result)
-        beats = result.survey?.beatTimes ?? []
-        chords = result.survey?.chords ?? []
-        notes = result.survey?.transcription?.notes.sorted { $0.start < $1.start }
-        vocalWindows = result.survey?.vocal?.windows
-        soundSourceFrames = result.survey?.soundSources?.frames
-        key = result.survey?.key
-        keyConfidence = result.survey?.keyConfidence
-        sections = (result.survey?.sections ?? []).map {
-            Span(start: $0.start, end: $0.end, descriptors: $0.descriptors,
-                boundaryStrength: $0.boundaryStrength, repeatedSection: $0.repeatedSection,
-                containsMERT: !($0.embedding?.isEmpty ?? true), source: $0.boundarySource)
-        }
-        segments = result.segments.map {
-            Span(start: $0.start, end: $0.end, descriptors: [
-                MusicDescriptor(id: "rms_dbfs", value: $0.rmsDBFS, source: "DSP"),
-                MusicDescriptor(id: "peak_dbfs", value: $0.peakDBFS, source: "DSP")
-            ] + ($0.tags ?? []), containsMERT: true)
-        }
-        similarTracks = Array(peers.compactMap { file, peer -> Similar? in
-            guard file != id, !result.embedding.isEmpty, !peer.embedding.isEmpty else { return nil }
-            return Similar(trackID: file, similarity: MetalIntelligence.dot(result.embedding, peer.embedding))
-        }.sorted { $0.similarity == $1.similarity ? $0.trackID < $1.trackID : $0.similarity > $1.similarity }.prefix(16))
-        similarFragments = []
-    }
-}
-
 private struct IntelligenceProfileReport: Codable {
     struct Period: Codable {
         let daysAgo: Int
@@ -150,23 +92,65 @@ private struct IntelligenceDiagnosticReport: Codable {
     let historyWithMERT: Int
     let profile: IntelligenceProfileReport
     let recommendations: IntelligenceRankComparison?
-    let track: IntelligenceInspection?
 }
 
-final class IntelligenceDiagnosticsController: UITableViewController, UISearchResultsUpdating {
+private final class MetalIntelligenceController: UIViewController {
     private weak var owner: ViewController?
-    private var stats = IntelligenceIndexStats()
-    private var latestProfile: MetalIntelligence.Profile?
-    private var inspectorID: String?
-    private var inspection: IntelligenceInspection?
-    private var detail: IntelligenceAnalysis?
-    private var comparison: IntelligenceRankComparison?
-    private var comparing = false
-    private var fetching = false
-    private var snapshotTimer: Timer?
-    private var picker = false
-    private var query = ""
-    private var rows: [(String, [(String, String?, (() -> Void)?)])] = []
+    private let screen = MetalIntelligenceScreenState()
+    private var timer: Timer?
+    private var exporting = false {
+        didSet { screen.exporting = exporting }
+    }
+
+    init(owner: ViewController) {
+        self.owner = owner
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        let host = UIHostingController(rootView: MetalIntelligenceScreen(state: screen,
+            share: { [weak self] in self?.export() }, close: { [weak self] in self?.dismiss(animated: true) }))
+        addChild(host)
+        host.view.backgroundColor = .clear
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: view.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+        host.didMove(toParent: self)
+        updateSnapshot()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        updateSnapshot()
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async { self?.updateSnapshot() }
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func updateSnapshot() {
+        guard let owner else { return }
+        let status = MetalIntelligenceScreenStatus(stats: owner.intelligenceIndexer.snapshot(),
+            libraryCount: owner.tracks.count, scanError: owner.intelligenceLibraryError != nil,
+            backgroundStatus: IntelligenceBackgroundAnalysis.shared.status)
+        if screen.status != status { screen.status = status }
+    }
+
     private var unavailable: [String] {
         let supported = Set(repertoire)
         let requested = [
@@ -188,180 +172,6 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         ]
     }
 
-    init(owner: ViewController) {
-        self.owner = owner
-        super.init(style: .insetGrouped)
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        title = "Metal Intelligence"
-        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
-        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .action, target: self, action: #selector(export))
-        let refresh = UIRefreshControl()
-        refresh.addTarget(self, action: #selector(reloadSnapshot), for: .valueChanged)
-        refreshControl = refresh
-        rebuild()
-        reloadSnapshot()
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        snapshotTimer?.invalidate()
-        snapshotTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            DispatchQueue.main.async { self?.updateLiveSnapshot() }
-        }
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        snapshotTimer?.invalidate()
-        snapshotTimer = nil
-    }
-
-    @objc private func close() { dismiss(animated: true) }
-
-    @objc private func reloadSnapshot() {
-        guard let owner else { return }
-        owner.ensureIntelligenceLibrarySubmitted()
-        stats = owner.intelligenceIndexer.snapshot()
-        refreshControl?.endRefreshing()
-        if let id = inspectorID, !picker { inspect(id) }
-        else { rebuild() }
-        owner.loadCurrentIntelligenceProfile { [weak self] profile in
-            guard let self, !self.comparing else { return }
-            self.latestProfile = profile
-            self.rebuild()
-        }
-    }
-
-    private func updateLiveSnapshot() {
-        guard let snapshot = owner?.intelligenceIndexer.snapshot() else { return }
-        if snapshot.snapshotAt == stats.snapshotAt {
-            if lastBackgroundStatus != IntelligenceBackgroundAnalysis.shared.status, !picker { rebuild() }
-            return
-        }
-        stats = snapshot
-        if !picker { rebuild() }
-    }
-
-    private var lastBackgroundStatus: String?
-
-    private func chooseTrack() {
-        picker = true
-        let search = UISearchController(searchResultsController: nil)
-        search.searchResultsUpdater = self
-        search.obscuresBackgroundDuringPresentation = false
-        search.searchBar.placeholder = "Search tracks"
-        navigationItem.searchController = search
-        definesPresentationContext = true
-        rebuild()
-    }
-
-    func updateSearchResults(for searchController: UISearchController) {
-        query = searchController.searchBar.text ?? ""
-        if picker { rebuild() }
-    }
-
-    private func inspect(_ id: String) {
-        picker = false
-        navigationItem.searchController?.isActive = false
-        navigationItem.searchController = nil
-        inspection = nil
-        detail = nil
-        inspectorID = id
-        navigationItem.prompt = nil
-        fetching = true
-        rebuild()
-        owner?.intelligenceIndexer.loadDetails(id: id) { [weak self] result in
-            guard let self, self.inspectorID == id else { return }
-            self.fetching = false
-            if let result {
-                self.detail = result
-                self.inspection = IntelligenceInspection(id: id, result: result, peers: self.owner?.intelligenceAnalyses ?? [:])
-                if let segment = result.segments.first { self.inspectFragment(segment) }
-                self.loadLyricPassages(trackID: id)
-            } else {
-                self.navigationItem.prompt = "This track is waiting for analysis."
-            }
-            self.rebuild()
-        }
-    }
-
-    private func loadLyricPassages(trackID: String) {
-        guard let owner, let track = owner.tracks.first(where: { $0.url.lastPathComponent == trackID }) else { return }
-        Task { [weak self] in
-            let profile = await LyricSemanticsIndex.shared.details(track.url)
-            guard let self, let profile, self.inspectorID == trackID else { return }
-            self.inspection?.lyricPassages = profile.passages
-            let peers = self.owner?.intelligenceLyricProfiles ?? [:]
-            self.inspection?.similarLyricTracks = Array(peers.filter { $0.key != trackID }.map {
-                IntelligenceInspection.Similar(trackID: $0.key,
-                    similarity: MetalIntelligence.dot(profile.embedding, $0.value.embedding))
-            }.sorted { $0.similarity > $1.similarity }.prefix(8))
-            self.rebuild()
-        }
-    }
-
-    private func inspectFragment(_ segment: IntelligenceSegment) {
-        guard var current = inspection else { return }
-        current.comparedSegment = .init(start: segment.start, end: segment.end, containsMERT: true)
-        current.similarFragments = []
-        inspection = current
-        let id = current.trackID
-        guard let owner else { return }
-        let fallback = current.similarTracks.map(\.trackID)
-        let summaries = owner.intelligenceAnalyses
-        let indexer = owner.intelligenceIndexer
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            var ids: [String] = []
-            if let projection = FragmentRetrieval.matrix,
-               let query = segment.fragmentSignature ?? FragmentRetrieval.signature(segment.embedding, matrix: projection) {
-                ids = Self.fragmentShortlist(summaries, query: query, excluding: id)
-            }
-            var seen = Set<String>()
-            ids = Array((ids + fallback).filter { seen.insert($0).inserted }.prefix(16))
-            indexer.inspect(ids: ids, embedding: segment.embedding) { [weak self] matches in
-                guard let self, self.inspection?.trackID == id,
-                      self.inspection?.comparedSegment?.start == segment.start else { return }
-                self.inspection?.similarFragments = matches
-                self.rebuild()
-            }
-        }
-        rebuild()
-    }
-
-    nonisolated private static func fragmentShortlist(_ analyses: [String: IntelligenceAnalysis],
-                                          query: Data, excluding: String) -> [String] {
-        let matches: [(String, Double)] = analyses.compactMap { id, analysis in
-            guard id != excluding, analysis.fragmentRevision == FragmentRetrieval.revision,
-                  let anchors = analysis.fragmentAnchors,
-                  let score = anchors.map({ FragmentRetrieval.cosine(query, $0.signature) }).max() else { return nil }
-            return (id, score)
-        }
-        return matches.sorted { a, b in a.1 == b.1 ? a.0 < b.0 : a.1 > b.1 }.prefix(12).map(\.0)
-    }
-
-    private func compare() {
-        guard let owner, !comparing else { return }
-        comparing = true
-        rebuild()
-        let work = owner.intelligenceComparisonWork()
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let context = work()
-            let result = context.comparison()
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.latestProfile = context.profile
-                self.comparison = result
-                self.comparing = false
-                self.rebuild()
-            }
-        }
-    }
-
     private var repertoire: [String] {
         Set(MusicDSP.descriptorIDs + TranscribedMusic.descriptorIDs + VocalAnalysis.ids + (MusicTagModel.manifest?.descriptorIDs ?? [])
             + (MusicSourceModel.manifest?.labels.map(\.id) ?? [])).sorted()
@@ -375,14 +185,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         }
     }
 
-    private func format(_ value: Double?) -> String { value.map { String(format: "%.3f", $0) } ?? "Unavailable" }
-    private func titleFor(_ id: String) -> String {
-        owner?.tracks.first { $0.url.lastPathComponent == id }?.title ?? id
-    }
-
-    private func profile() -> IntelligenceProfileReport {
-        let events = owner?.listeningTelemetry.sessions ?? []
-        let state = latestProfile ?? owner?.intelligenceRanking?.profile
+    private func profile(_ state: MetalIntelligence.Profile, events: [ListeningSessionEvent]) -> IntelligenceProfileReport {
         let now = Date().timeIntervalSince1970
         let history = [0, 7, 14, 21].map { offset -> IntelligenceProfileReport.Period in
             let week = events.filter { now - $0.timestamp >= Double(offset * 86_400)
@@ -395,249 +198,37 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             replays[event.filename, default: []].append(contentsOf: event.replayedRanges ?? [])
         }
         return IntelligenceProfileReport(interactionCount: events.count,
-            clusters: ["long-term": state?.longTerm.count ?? 0, "recent": state?.recent.count ?? 0,
-                "time": state?.context.count ?? 0, "negative": state?.negative.count ?? 0,
-                "session": state?.session.count ?? 0, "fragment": state?.fragments.count ?? 0,
-                "semantic": state?.semantic.count ?? 0, "semantic negative": state?.semanticNegative.count ?? 0],
-            completionTraining: state?.completionHead.trainingCounts ?? [:], skipTraining: state?.skipHead.trainingCounts ?? [:],
-            descriptorPreferences: state?.musicTaste, sessionEvents: state?.sessionEvents ?? 0,
-            hour: state?.hour ?? Calendar.current.component(.hour, from: Date()),
-            weekday: state?.weekday ?? Calendar.current.component(.weekday, from: Date()),
+            clusters: ["long-term": state.longTerm.count, "recent": state.recent.count,
+                "time": state.context.count, "negative": state.negative.count,
+                "session": state.session.count, "fragment": state.fragments.count,
+                "semantic": state.semantic.count, "semantic negative": state.semanticNegative.count],
+            completionTraining: state.completionHead.trainingCounts, skipTraining: state.skipHead.trainingCounts,
+            descriptorPreferences: state.musicTaste, sessionEvents: state.sessionEvents,
+            hour: state.hour,
+            weekday: state.weekday,
             replayedFragments: replays, changes: history)
     }
 
-    private func rebuild() {
-        if picker {
-            let tracks = (owner?.tracks ?? []).filter { query.isEmpty ||
-                $0.title.localizedCaseInsensitiveContains(query) || $0.artist.localizedCaseInsensitiveContains(query) }
-            rows = [("Track Inspector", tracks.map { track in
-                (track.title, track.artist, { [weak self] in self?.inspect(track.url.lastPathComponent) })
-            })]
-            tableView.reloadData()
-            return
-        }
-        let device = IntelligenceDeviceReport()
-        let model = MusicTagModel.manifest
-        let state = profile()
-        let avg = stats.averageAnalysisSeconds
-        let expected = max(0, stats.total - stats.skipped.count)
-        let completed = stats.coverage.filter {
-            stats.skipped[$0.key] == nil && ($0.value.completedSurvey ?? ($0.value.dsp >= 0.999))
-        }.count
-        let background = IntelligenceBackgroundAnalysis.shared
-        lastBackgroundStatus = background.status
-        let progress = expected > 0 ? min(100, 100 * completed / expected) : 0
-        var indexRows: [(String, String?, (() -> Void)?)] = [
-            ("Overall progress", stats.queueReady == true
-                ? "\(stats.completedTracks ?? 0) complete · \(stats.pendingTrackIDs?.count ?? 0) pending · \(stats.skipped.count) skipped"
-                : "Restoring checkpoints", nil),
-            ("Background execution", background.status, nil),
-            ("Last background session", background.lastSession?.summary, nil),
-            ("Last interruption", background.lastInterruption?.summary, nil),
-            ("Current checkpoint", stats.activeCheckpoint, nil),
-            ("Checkpoints saved this session", stats.savedCheckpoints.map(String.init), nil),
-            ("DSP survey", "\(completed)/\(expected) · \(progress)%", nil),
-            ("Library / submitted / discovered / eligible / skipped", "\(owner?.tracks.count ?? 0) / \(stats.submittedFiles) / \(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
-            ("Queued DSP / detail", "\(stats.queuedSurvey) / \(stats.queuedDetail)", nil),
-            ("Worker", [stats.workerState, stats.workerReason].compactMap { $0 }.joined(separator: " · "), nil),
-            ("Pending by stage", stats.pendingStages?.sorted { $0.key < $1.key }
-                .map { "\($0.key) \($0.value)" }.joined(separator: " · "), nil),
-            ("Last saved checkpoint", [stats.lastCheckpointTrack.map(titleFor), stats.lastCheckpointStage,
-                stats.lastCheckpointAt?.formatted()].compactMap { $0 }.joined(separator: " · "), nil),
-            ("Playback priority", stats.playbackTrack.map(titleFor), nil),
-            ("MERT fallback", stats.mertFallbackReason.map { "CPU-only retry · " + $0 } ?? "None recorded", nil),
-            ("MERT failed at", stats.mertFailureStage, nil),
-            ("Last MERT model load", stats.mertLoadSeconds.last.map { format($0) + " s" }, nil),
-            ("Index activity", owner?.intelligenceLibraryError ?? stats.phase, nil),
-            ("Current stage", stats.inFlightStage.map { stage in
-                (stats.activeTrack.map(titleFor).map { $0 + " · " } ?? "") + stage +
-                    (stats.stageStartedAt.map { " · \(Int(max(0, Date().timeIntervalSince($0)))) s" } ?? "")
-            }, nil),
-            ("Analysis pace", stats.analysisPace, nil),
-            ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records · \(stats.richCacheEntries) in memory", nil),
-            ("Tracks with MERT", "\(stats.coverage.values.filter { $0.segments > 0 }.count)", nil),
-            ("Average compute per track", format(avg) + " s", nil),
-            ("Last MERT / tag inference", "\(format(stats.mertInferenceSeconds.last.map { $0 * 1000 })) / \(format(stats.tagInferenceSeconds.last.map { $0 * 1000 })) ms", nil),
-            ("Last vocal model / window", "\(format(stats.vocalInferenceSeconds?.last.map { $0 * 1000 })) / \(format(stats.vocalWindowSeconds?.last.map { $0 * 1000 })) ms", nil),
-            ("Last YAMNet inference", "\(format(stats.soundSourceInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
-            ("Last note inference", "\(format(stats.pitchInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
-            ("Process RSS / peak RSS", "\(device.residentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") / \(device.peakResidentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") MiB", nil),
-            ("Thermal / Low Power", "\(device.thermal) / \(device.lowPower ? "On" : "Off")", nil),
-            ("Recoverable errors and skipped work", "\(stats.errorCount) recorded · \(stats.skipped.count) skipped", nil)
-        ]
-        for (name, count) in (stats.pendingStages ?? [:]).sorted(by: { $0.key < $1.key }) {
-            let complete = stats.completedStages?[name] ?? 0
-            let blocked = stats.blockedStages?.contains(name) == true
-            let detail = blocked ? "Unavailable · \(count) pending" : "\(complete) complete · \(count) pending"
-            indexRows.append((name, detail, nil))
-        }
-        rows = [
-            ("Models", [
-                ("MERT-v1-95M", "\(stats.mertStatus) · \(stats.mertLoaded ? "resident" : "unloaded") · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
-                ("MTG-Jamendo heads", stats.tagError ?? model.map { "\($0.revision) · \($0.labels.count) tags · \(stats.tagStatus)" } ?? "Unavailable", nil),
-                ("Core ML configuration", "MERT: \(stats.mertComputeUnits ?? "Pending"). Other models: CPU. Actual device placement: unavailable.", nil),
-                ("YAMNet instruments and vocals",
-                    "\(stats.soundSourceStatus ?? "Queued") · \(MusicSourceModel.manifest?.labels.count ?? 0) labels · \(size("YAMNet").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
-                ("Open-Unmix HQ vocals", "\(stats.vocalStatus ?? "Queued") · \(size("OpenUnmixVocals").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
-                ("Basic Pitch", "\(stats.pitchStatus ?? "Queued") · \(TranscribedMusic.revision) · \(size("BasicPitch").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
-                ("Fragment retrieval", FragmentRetrieval.report.map { "MTG-Jamendo · Recall@10 " + format($0.recallAt10) } ?? "Unavailable", nil),
-                ("Lyric semantics", owner?.intelligenceLyricError ?? "\(owner?.intelligenceLyricProfiles.count ?? 0) indexed texts · CPU · \(LyricSemanticProfile.revision)", nil),
-                ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(TranscribedMusic.descriptorIDs.count) note-derived + \(model?.descriptorIDs.count ?? 0) MERT tags and emotion · \(MusicSourceModel.manifest?.labels.count ?? 0) instrument/voice labels before deduplication · \(VocalAnalysis.ids.count) vocal stem descriptors", nil)
-            ]),
-            ("Indexing Library", indexRows),
-            ("Track Inspector", [
-                ("Choose a track", inspectorID.map(titleFor), { [weak self] in self?.chooseTrack() }),
-                ("Analyze selected track", inspectorID == nil ? "Select a track first" : "Prioritize analysis without deleting its cache",
-                    inspectorID.map { id in { [weak self] in
-                        self?.owner?.intelligenceIndexer.prioritizeTrack(id: id, trace: true)
-                        self?.reloadSnapshot()
-                    } })
-            ]),
-            ("Personalization", [
-                ("Listening interactions", "\(state.interactionCount)", nil),
-                ("Cluster counts", state.clusters.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: " · "), nil),
-                ("Session / temporal context", "\(state.sessionEvents) interactions · hour \(state.hour) · weekday \(state.weekday)", nil),
-                ("Completion head", state.completionTraining.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: " · "), nil),
-                ("Skip head", state.skipTraining.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: " · "), nil)
-            ] + state.changes.map { ("\($0.daysAgo) days ago", "\($0.interactions) interactions · avg reward \(format($0.averageReward))", nil) }),
-            ("Ranking comparison", [("Compare three configurations",
-                comparing ? "Computing…" : "Same candidates, seed and queue constraints",
-                { [weak self] in self?.compare() })]),
-            ("Unavailable", unavailable.map { ($0, nil, nil) })
-        ]
-        if let preferences = state.descriptorPreferences?.measurements {
-            let leading = preferences.sorted { ($0.value.positive.weight + $0.value.negative.weight)
-                > ($1.value.positive.weight + $1.value.negative.weight) }.prefix(12)
-            rows.append(("Observed preferences", leading.map {
-                ($0.key, "Positive μ \(format($0.value.positive.weight > 0 ? $0.value.positive.mean : nil)) · negative μ \(format($0.value.negative.weight > 0 ? $0.value.negative.mean : nil)) · session μ \(format($0.value.session.weight > 0 ? $0.value.session.mean : nil))", nil)
-            }))
-        }
-        if !state.replayedFragments.isEmpty {
-            rows.append(("Replayed fragments", state.replayedFragments.sorted { $0.key < $1.key }.map {
-                (titleFor($0.key), $0.value.suffix(8).map { "\(format($0.start))–\(format($0.end)) s" }.joined(separator: " · "), nil)
-            }))
-        }
-        if !stats.skipped.isEmpty { rows.append(("Skipped tracks", stats.skipped.sorted { $0.key < $1.key }.map { (titleFor($0.key), $0.value, nil) })) }
-        if !stats.errors.isEmpty { rows.append(("Recent errors", stats.errors.suffix(20).map { (titleFor($0.trackID), $0.error, nil) })) }
-        if let id = stats.tracedTrack {
-            rows.append(("Analysis log · " + titleFor(id), stats.trace.map {
-                ($0.time.formatted(date: .omitted, time: .standard) + " · " + $0.stage, $0.detail, nil)
-            }))
-        }
-        if let comparison {
-            rows.append(("Comparison coverage", [
-                ("MERT / additional features", "\(comparison.mertCandidates ?? 0) / \(comparison.featureCandidates ?? 0) of \(comparison.candidates) candidates", nil),
-                ("Observed contribution", comparison.contributionCounts?.keys.contains(where: { $0.hasPrefix("MERT") }) == true
-                    ? "MERT contributes to at least one displayed recommendation" : "No measured MERT contribution in this queue", nil)
-            ]))
-            if let holdout = comparison.holdout {
-                rows.append(("Rolling holdout · local history", holdout.sorted { $0.key < $1.key }.map {
-                    ($0.key, "Recall@10 \((format($0.value.recallAt10))) · NDCG@10 \((format($0.value.ndcgAt10))) · \($0.value.relevantTracks) relevant tracks across \($0.value.windows ?? 1) windows", nil)
-                }))
-            }
-            for (heading, results) in [("Legacy", comparison.legacy), ("MERT", comparison.mert), ("MERT + DSP and tags", comparison.expanded)] {
-                rows.append((heading, results.map { item in
-                    let parts = item.contributions.sorted { abs($0.value) > abs($1.value) }
-                        .map { "\($0.key) \(format($0.value))" }.joined(separator: " · ")
-                    return (titleFor(item.trackID),
-                        "Score \(format(item.score)) · completion \(format(item.completion)) · skip \(format(item.skip))\n" + parts, nil)
-                }))
+    private func export() {
+        guard let owner, presentedViewController == nil, !exporting else { return }
+        exporting = true
+        let work = owner.intelligenceComparisonWork()
+        let catalog = owner.intelligenceAnalyses
+        let events = owner.listeningTelemetry.sessions ?? []
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let context = work()
+            let comparison = context.comparison()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.exporting = false
+                guard self.viewIfLoaded?.window != nil else { return }
+                self.share(profile: context.profile, comparison: comparison, events: events, catalog: catalog)
             }
         }
-        if let inspection { appendInspection(inspection) }
-        tableView.reloadData()
     }
 
-    private func appendInspection(_ inspection: IntelligenceInspection) {
-        let coverage = inspection.coverage
-        rows.append((titleFor(inspection.trackID), [
-            ("Analysis coverage", "DSP \(format(coverage.dsp * 100))% · MERT \(format(coverage.mert * 100))% · notes \(format(coverage.pitch.map { $0 * 100 }))% · sources \(format(coverage.soundSources.map { $0 * 100 }))% · voice separation \(format(coverage.vocalCoverage.map { $0 * 100 }))% · \(coverage.segments) MERT windows", nil),
-            ("Tonality", inspection.key.map { "\($0) · template margin \(format(inspection.keyConfidence.map(Double.init)))" } ?? "Unavailable", nil),
-            ("Tempo grid / chords", "\(inspection.beats.count) estimated beats · \(inspection.chords.compactMap { $0 }.prefix(16).joined(separator: ", "))", nil)
-        ]))
-        for (group, descriptors) in Dictionary(grouping: inspection.dsp + inspection.tags, by: { MusicTaste.group($0.id) })
-            .sorted(by: { $0.key < $1.key }) {
-            rows.append((group.capitalized, descriptors.map {
-                ($0.id, "\(format(Double($0.value))) · \($0.source)" + ($0.confidence.map { " · reliability " + format(Double($0)) } ?? ""), nil)
-            }))
-        }
-        rows.append(("Structural boundaries", inspection.sections.enumerated().map { index, section in
-            ("Section \(index + 1) · \(format(section.start))–\(format(section.end)) s",
-                (section.source ?? "DSP") + " · " + (section.repeatedSection.map { "Similar to section \($0 + 1)" } ?? "Semantic label unavailable"),
-                { [weak self] in self?.showSection(section, index: index) })
-        }))
-        rows.append(("MERT windows · tap to compare", (detail?.segments ?? []).map { segment in
-            ("\(format(segment.start))–\(format(segment.end)) s",
-                "RMS \(format(Double(segment.rmsDBFS))) dBFS · \(segment.tags?.count ?? 0) tags",
-                { [weak self] in self?.inspectFragment(segment) })
-        }))
-        if let windows = inspection.vocalWindows, !windows.isEmpty {
-            rows.append(("Estimated vocal stem · Open-Unmix", windows.map { window in
-                let pitch = window.pitch.map {
-                    " · F0 \(format(440 * pow(2, (Double($0.medianMIDI) - 69) / 12))) Hz" +
-                        " · P10–P90 \(format(Double($0.spanSemitones))) st" +
-                        " · measured \(format(Double($0.measuredFraction * 100)))%"
-                } ?? ""
-                return ("\(format(window.start))–\(format(window.end)) s",
-                    "Vocal energy \(format(Double(window.energyFraction * 100)))% · level \(format(Double(window.levelDBFS))) dBFS" + pitch, nil)
-            }))
-        }
-        if let frames = inspection.soundSourceFrames,
-           let voice = MusicSourceModel.manifest?.labels.firstIndex(where: { $0.name == "voice" }) {
-            rows.append(("Vocal activation · YAMNet", frames.prefix(32).compactMap { frame in
-                guard frame.activations.indices.contains(voice) else { return nil }
-                return ("\(format(frame.start))–\(format(frame.end)) s",
-                        "Model activation \(format(Double(frame.activations[voice])))", nil)
-            }))
-        }
-        if let notes = inspection.notes {
-            rows.append(("Estimated note events · \(notes.count)", notes.prefix(32).map { note in
-                let pitch = MusicDSP.notes[Int(note.midi) % 12] + String(Int(note.midi) / 12 - 1)
-                return ("\(pitch) · \(format(note.startSeconds))–\(format(note.endSeconds)) s",
-                    "MIDI \(note.midi) · model activation \(format(Double(note.activation)))", nil)
-            }))
-        }
-        if let passages = inspection.lyricPassages {
-            rows.append(("Lyric semantic changes", passages.enumerated().map { index, passage in
-                let change = index > 0 ? Double(1 - MetalIntelligence.dot(passages[index - 1].embedding, passage.embedding)) : nil
-                return ("Lines \(passage.firstLine + 1)–\(passage.lastLine + 1)",
-                    "ruBERT · start \(format(passage.start)) s · change \(format(change))", nil)
-            }))
-        }
-        if let peers = inspection.similarLyricTracks {
-            rows.append(("Similar lyrics · ruBERT", peers.map {
-                (titleFor($0.trackID), "Cosine \(format(Double($0.similarity)))", nil)
-            }))
-        }
-        rows.append(("Similar tracks · MERT", inspection.similarTracks.map {
-            (titleFor($0.trackID), "Cosine \(format(Double($0.similarity)))", nil)
-        }))
-        rows.append(("Similar fragments · full MERT reranking", inspection.similarFragments.map {
-            (titleFor($0.trackID), "\(format($0.start))–\(format($0.end)) s · cosine \(format(Double($0.similarity)))", nil)
-        }))
-    }
-
-    private func showSection(_ section: IntelligenceInspection.Span, index: Int) {
-        let controller = UIViewController()
-        controller.title = "Section \(index + 1)"
-        controller.view.backgroundColor = .systemBackground
-        let text = UITextView()
-        text.translatesAutoresizingMaskIntoConstraints = false
-        text.isEditable = false
-        text.adjustsFontForContentSizeCategory = true
-        text.font = .preferredFont(forTextStyle: .body)
-        text.text = (section.descriptors ?? []).map { "\($0.id)   \(format(Double($0.value)))   \($0.source)" }
-            .joined(separator: "\n")
-        controller.view.addSubview(text)
-        let safe = controller.view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([text.topAnchor.constraint(equalTo: safe.topAnchor),
-            text.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
-            text.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
-            text.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12)])
-        navigationController?.pushViewController(controller, animated: true)
-    }
-
-    @objc private func export() {
+    private func share(profile snapshotProfile: MetalIntelligence.Profile, comparison: IntelligenceRankComparison,
+                       events: [ListeningSessionEvent], catalog: [String: IntelligenceAnalysis]) {
         guard let owner, presentedViewController == nil else { return }
         let snapshot = owner.intelligenceIndexer.snapshot()
         let built = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unavailable"
@@ -661,9 +252,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             backgroundSession: IntelligenceBackgroundAnalysis.shared.lastSession,
             lastInterruption: IntelligenceBackgroundAnalysis.shared.lastInterruption,
             libraryTracks: owner.tracks.count, libraryScanError: owner.intelligenceLibraryError,
-            historyWithMERT: (owner.listeningTelemetry.sessions ?? []).filter {
-                owner.intelligenceAnalyses[$0.filename]?.embedding.isEmpty == false
-            }.count, profile: profile(), recommendations: comparison, track: inspection)
+            historyWithMERT: events.filter { catalog[$0.filename]?.embedding.isEmpty == false }.count,
+            profile: profile(snapshotProfile, events: events), recommendations: comparison)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -672,7 +262,9 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("metal-diagnostics-\(UUID()).json")
             try data.write(to: file, options: .atomic)
             let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-            sheet.popoverPresentationController?.barButtonItem = navigationItem.rightBarButtonItem
+            sheet.popoverPresentationController?.sourceView = view
+            sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.maxX - 40,
+                y: view.safeAreaInsets.top + 16, width: 32, height: 32)
             sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file) }
             present(sheet, animated: true)
         } catch {
@@ -682,23 +274,283 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         }
     }
 
-    override func numberOfSections(in tableView: UITableView) -> Int { rows.count }
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows[section].1.count }
-    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { rows[section].0 }
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let row = rows[indexPath.section].1[indexPath.row]
-        let cell = tableView.dequeueReusableCell(withIdentifier: "diagnostic") ?? UITableViewCell(style: .default, reuseIdentifier: "diagnostic")
-        var content = cell.defaultContentConfiguration()
-        content.text = row.0
-        content.secondaryText = row.1
-        content.secondaryTextProperties.numberOfLines = 0
-        cell.contentConfiguration = content
-        cell.accessoryType = row.2 == nil ? .none : .disclosureIndicator
-        cell.selectionStyle = row.2 == nil ? .none : .default
-        return cell
+}
+
+private struct MetalIntelligenceScreenStatus: Equatable {
+    let fraction: Double?
+    let subtitle: String
+    let detail: String
+
+    init(stats: IntelligenceIndexStats, libraryCount: Int, scanError: Bool, backgroundStatus: String) {
+        if scanError || stats.storageError != nil {
+            fraction = nil
+            subtitle = "Your library is temporarily unavailable."
+            detail = "Indexing will retry when your music is available."
+        } else if libraryCount == 0 && stats.submittedFiles == 0 {
+            fraction = nil
+            subtitle = "Add music to start indexing."
+            detail = ""
+        } else if stats.queueReady != true {
+            fraction = nil
+            subtitle = "Preparing your music library."
+            detail = ""
+        } else {
+            let eligible = max(0, stats.total - stats.skipped.count)
+            let complete = min(eligible, stats.completedTracks ?? 0)
+            let remaining = max(0, eligible - complete)
+            fraction = eligible > 0 ? Double(complete) / Double(eligible) : nil
+            if remaining == 0 {
+                if eligible == 0 { subtitle = "No tracks could be indexed." }
+                else { subtitle = stats.skipped.isEmpty ? "Your library is ready." : "Your available music is indexed." }
+                detail = ""
+            } else if stats.workerState == "Failed" {
+                subtitle = "Some tracks could not be indexed."
+                detail = "\(remaining) tracks remaining"
+            } else {
+                subtitle = stats.pauseReason == nil ? "Analyzing your music library." : "Indexing is paused."
+                let tracks = remaining == 1 ? "1 track remaining" : "\(remaining) tracks remaining"
+                let backgroundQueued = backgroundStatus.contains("Waiting for background processing")
+                detail = backgroundQueued ? tracks + "  ·  Background queued" : tracks
+            }
+        }
     }
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: true)
-        rows[indexPath.section].1[indexPath.row].2?()
+}
+
+@MainActor
+private final class MetalIntelligenceScreenState: ObservableObject {
+    @Published var status = MetalIntelligenceScreenStatus(stats: IntelligenceIndexStats(), libraryCount: 0,
+        scanError: false, backgroundStatus: "")
+    @Published var exporting = false
+}
+
+private struct MetalIntelligenceScreen: View {
+    private enum Mood: String, CaseIterable {
+        case energetic = "Energetic"
+        case cheerful = "Cheerful"
+        case calm = "Calm"
+        case sad = "Sad"
+
+        var symbol: String {
+            switch self {
+            case .energetic: return "bolt"
+            case .cheerful: return "sun.max"
+            case .calm: return "moon"
+            case .sad: return "cloud.rain"
+            }
+        }
+    }
+
+    @ObservedObject var state: MetalIntelligenceScreenState
+    let share: () -> Void
+    let close: () -> Void
+    @AppStorage("Metal_IntelligenceMoodPreview") private var mood = ""
+    @ScaledMetric(relativeTo: .title) private var headingSize = 24.0
+    @ScaledMetric(relativeTo: .body) private var bodySize = 14.0
+    @ScaledMetric(relativeTo: .largeTitle) private var percentSize = 27.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let secondary = Color(white: 0.73)
+    private let pink = Color(red: 1, green: 0.49, blue: 0.96)
+    private let purple = Color(red: 0.52, green: 0.17, blue: 0.98)
+
+    var body: some View {
+        GeometryReader { geometry in
+            let unit = min(1.14, max(0.82, geometry.size.width / 390))
+            ZStack(alignment: .top) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        heading("Metal Intelligence")
+                        Text("Metal learns your music to make\nYour Vibe more personal.")
+                            .font(.system(size: bodySize * unit, weight: .medium))
+                            .foregroundStyle(secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 28)
+                            .padding(.top, 9 * unit)
+                        wave
+                            .frame(height: 204 * unit)
+                            .accessibilityHidden(true)
+                            .padding(.top, 6 * unit)
+                        heading("Indexing Library")
+                        Text(state.status.subtitle)
+                            .font(.system(size: bodySize * unit, weight: .medium))
+                            .foregroundStyle(secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 22)
+                            .padding(.top, 8 * unit)
+
+                        progress
+                            .padding(.top, 22 * unit)
+                            .padding(.horizontal, max(26, geometry.size.width * 0.124))
+
+                        if !state.status.detail.isEmpty {
+                            Text(state.status.detail)
+                                .font(.system(size: bodySize * unit, weight: .medium))
+                                .foregroundStyle(secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 20)
+                                .padding(.top, 13 * unit)
+                        }
+
+                        customize
+                            .padding(.top, 40 * unit)
+                    }
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 470)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 49 * unit)
+                    .padding(.bottom, 30)
+                }
+                toolbar
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .foregroundStyle(Color.white)
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder private var wave: some View {
+        if IntelligenceWaveView.isAvailable {
+            IntelligenceWaveSurface()
+        } else {
+            IntelligenceWaveOutline()
+                .fill(RadialGradient(colors: [Color(red: 0.15, green: 0.025, blue: 0.19), purple, pink],
+                    center: .top, startRadius: 16, endRadius: 210))
+                .overlay {
+                    IntelligenceWaveOutline().stroke(
+                        LinearGradient(colors: [purple, pink], startPoint: .topTrailing, endPoint: .bottomLeading),
+                        lineWidth: 0.65)
+                }
+                .shadow(color: purple.opacity(0.55), radius: 19)
+        }
+    }
+
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: headingSize, weight: .heavy))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 20)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var toolbar: some View {
+        ZStack(alignment: .topTrailing) {
+            Button(action: close) {
+                Capsule()
+                    .fill(Color(white: 0.45))
+                    .frame(width: 54, height: 3.5)
+                    .frame(width: 82, height: 38)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close Metal Intelligence")
+            .frame(maxWidth: .infinity)
+            .padding(.top, -9)
+
+            Button(action: share) {
+                Group {
+                    if state.exporting {
+                        ProgressView().tint(.white).controlSize(.small)
+                    } else {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 16, weight: .medium))
+                    }
+                }
+                .frame(width: 33, height: 33)
+                .background(Color(white: 0.10), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(state.exporting)
+            .accessibilityLabel("Share diagnostic report")
+            .padding(.trailing, 14)
+        }
+    }
+
+    @ViewBuilder private var progress: some View {
+        if let fraction = state.status.fraction {
+            let percent = "\(Int(fraction * 100))%"
+            VStack(spacing: 9) {
+                Text(percent)
+                    .font(.system(size: percentSize, weight: .heavy).monospacedDigit())
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color(red: 0.16, green: 0.14, blue: 0.17))
+                        if fraction > 0 {
+                            Capsule()
+                                .fill(LinearGradient(colors: [purple, Color(red: 0.86, green: 0.22, blue: 0.99), pink],
+                                    startPoint: .leading, endPoint: .trailing))
+                                .frame(width: geometry.size.width * fraction)
+                                .shadow(color: pink.opacity(0.23), radius: 11)
+                        }
+                    }
+                    .clipped()
+                }
+                .frame(height: 15)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: fraction)
+                .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Library indexed")
+            .accessibilityValue(percent)
+        }
+    }
+
+    private var customize: some View {
+        Menu {
+            Section("Mood") {
+                ForEach(Mood.allCases, id: \.self) { choice in
+                    Button { mood = choice.rawValue } label: {
+                        Label(choice.rawValue, systemImage: mood == choice.rawValue ? "checkmark" : choice.symbol)
+                    }
+                }
+            }
+            Button { mood = "" } label: {
+                Label("Reset", systemImage: "arrow.counterclockwise")
+            }
+            .accessibilityHint("Use your selected Your Vibe mode.")
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(LinearGradient(colors: [pink, purple], startPoint: .topTrailing, endPoint: .bottomLeading))
+                    .accessibilityHidden(true)
+                Text("Customize")
+                    .font(.system(size: bodySize, weight: .semibold))
+            }
+            .padding(.horizontal, 17)
+            .padding(.vertical, 11)
+            .frame(minHeight: 44)
+            .background(LinearGradient(colors: [Color(red: 0.115, green: 0.086, blue: 0.13), Color(white: 0.10)],
+                startPoint: .leading, endPoint: .trailing), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(mood.isEmpty ? "Your Vibe" : mood)
+    }
+}
+
+private struct IntelligenceWaveSurface: UIViewRepresentable {
+    func makeUIView(context: Context) -> IntelligenceWaveView { IntelligenceWaveView() }
+    func updateUIView(_ uiView: IntelligenceWaveView, context: Context) {}
+}
+
+private struct IntelligenceWaveOutline: Shape {
+    func path(in rect: CGRect) -> Path {
+        let scale = rect.width / 941
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.midX + (x - 470) * scale, y: rect.midY + (y - 682) * scale)
+        }
+        var path = Path()
+        path.move(to: point(460, 507))
+        path.addCurve(to: point(607, 620), control1: point(532, 506), control2: point(559, 612))
+        path.addCurve(to: point(712, 755), control1: point(676, 625), control2: point(694, 682))
+        path.addCurve(to: point(598, 843), control1: point(732, 822), control2: point(675, 876))
+        path.addCurve(to: point(432, 818), control1: point(528, 811), control2: point(496, 788))
+        path.addCurve(to: point(269, 803), control1: point(375, 849), control2: point(312, 854))
+        path.addCurve(to: point(268, 678), control1: point(213, 750), control2: point(192, 700))
+        path.addCurve(to: point(376, 579), control1: point(336, 663), control2: point(353, 635))
+        path.addCurve(to: point(460, 507), control1: point(396, 528), control2: point(427, 507))
+        path.closeSubpath()
+        return path
     }
 }

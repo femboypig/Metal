@@ -16,7 +16,7 @@ enum MetalShaderChecks {
             return
         }
         let library = try device.makeLibrary(source: String(source[start.upperBound..<end.lowerBound]), options: nil)
-        for name in ["waveFragmentShader", "mixBurstFragmentShader"] {
+        for name in ["waveFragmentShader", "mixBurstFragmentShader", "intelligenceWaveFragmentShader"] {
             let pipeline = MTLRenderPipelineDescriptor()
             pipeline.vertexFunction = library.makeFunction(name: "waveVertexShader")
             pipeline.fragmentFunction = library.makeFunction(name: name)
