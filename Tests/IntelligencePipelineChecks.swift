@@ -47,7 +47,7 @@ enum IntelligencePipelineChecks {
         let imported = try LocalAudioFiles.urls(in: library)
         precondition(imported.count == 1 && imported[0].lastPathComponent == audio.lastPathComponent)
         let conditions = Conditions()
-        let indexer = IntelligenceIndexer(environment: conditions.current)
+        let indexer = IntelligenceIndexer(prefersCPU: true, environment: conditions.current)
         let id = audio.lastPathComponent
         var records: [String: IntelligenceAnalysis] = [:]
         indexer.update(urls: imported, root: cache) { records[$0] = $1 }
@@ -74,6 +74,8 @@ enum IntelligencePipelineChecks {
         let reduced = indexer.snapshot()
         precondition(reduced.analysisPace?.contains("Serious") == true &&
             reduced.pauseReason == nil && reduced.mertInferenceSeconds.count == 1)
+        precondition(reduced.mertComputeUnits == "cpuOnly" && !reduced.mertUsesCPUFallback
+            && reduced.mertLoadSeconds.count == 1 && reduced.mertFailureStage == nil)
         conditions.set(.critical)
         indexer.conditionsChanged()
         wait("No thermal checkpoint") { indexer.snapshot().pauseReason == "Thermal limit (Critical)" }

@@ -88,7 +88,9 @@ final class IntelligenceIndexer {
     private var richCache: [String: IntelligenceAnalysis] = [:]
     private var richOrder: [String] = []
     private var models = MusicTagModel()
-    private let modelCall = IntelligenceModelCall()
+    private let mertCalls = IntelligenceModelCall()
+    private let tagCalls = IntelligenceModelCall()
+    private let prefersCPU: Bool
     private var priorityIDs: [String] = []
     private var playbackID: String?
     private var preferPriority = true
@@ -108,9 +110,19 @@ final class IntelligenceIndexer {
     private var powerObserver: NSObjectProtocol?
     private let environment: () -> (ProcessInfo.ThermalState, Bool)
 
-    init(environment: @escaping () -> (ProcessInfo.ThermalState, Bool) = {
+    static var prefersCPUOnThisDevice: Bool {
+        #if os(iOS) && !targetEnvironment(simulator)
+        return ProcessInfo.processInfo.physicalMemory <= 4_500_000_000
+        #else
+        return false
+        #endif
+    }
+
+    init(prefersCPU: Bool = IntelligenceIndexer.prefersCPUOnThisDevice,
+         environment: @escaping () -> (ProcessInfo.ThermalState, Bool) = {
         (ProcessInfo.processInfo.thermalState, ProcessInfo.processInfo.isLowPowerModeEnabled)
     }) {
+        self.prefersCPU = prefersCPU
         self.environment = environment
         let notifications = NotificationCenter.default
         thermalObserver = notifications.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
@@ -425,6 +437,7 @@ final class IntelligenceIndexer {
     private func publishDiagnostics() {
             var result = diagnostics
             result.snapshotAt = Date()
+            result.mertComputeUnits = mertComputeLabel
             result.mertLoaded = self.model != nil
             result.tagsLoaded = self.models.isLoaded
             result.pitchLoaded = self.pitchModel != nil
@@ -1124,17 +1137,17 @@ final class IntelligenceIndexer {
             let crossing = zip(samples, samples.dropFirst()).reduce(0) { $0 + (($1.0 < 0) != ($1.1 < 0) ? 1 : 0) }
             let waveform = IntelligenceAudio.normalizedWaveform(samples)
                 + Array(repeating: 0, count: IntelligenceAudio.sampleCount - samples.count)
-            let started = ProcessInfo.processInfo.systemUptime
             let embedding: [Float]
             do {
                 embedding = try encode(waveform)
             } catch {
                 neuralUnavailable = true
+                diagnostics.mertFailureStage = diagnostics.inFlightStage
                 diagnostics.mertStatus = "Inference unavailable; DSP active: " + error.localizedDescription
+                log(diagnostics.activeTrack ?? "", "MERT failed", diagnostics.mertStatus)
                 return nil
             }
             diagnostics.mertStatus = "Inference completed"
-            diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: false)
             return IntelligenceSegment(start: time, end: min(duration, time + Double(samples.count) / 24_000),
                 embedding: embedding, rmsDBFS: 20 * log10(rms), peakDBFS: 20 * log10(peak),
                 zeroCrossingRate: Float(crossing) / Float(samples.count - 1), crestFactorDB: 20 * log10(peak / rms),
@@ -1148,7 +1161,7 @@ final class IntelligenceIndexer {
         let started = ProcessInfo.processInfo.systemUptime
         do {
             let classifier = models
-            let result = try modelCall.run { try classifier.predict(embedding) }
+            let result = try tagCalls.run { try classifier.predict(embedding) }
             if result != nil {
                 diagnostics.tagStatus = "Inference completed"
                 diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: true)
@@ -1230,56 +1243,66 @@ final class IntelligenceIndexer {
             stereoSideEnergy: stereoSideEnergy)
     }
 
+    private var mertComputeLabel: String {
+        prefersCPU || diagnostics.mertUsesCPUFallback ? "cpuOnly" : "cpuAndNeuralEngine"
+    }
+
     private func encode(_ waveform: [Float]) throws -> [Float] {
         guard #available(iOS 16, *) else { throw CocoaError(.fileReadUnknown) }
         guard let url = Bundle.main.url(forResource: "MERT95M", withExtension: "mlmodelc") else {
             throw CocoaError(.fileNoSuchFile)
         }
-        if let track = diagnostics.activeTrack { stage(track, "MERT model load / prediction") }
-        let loadedModel = model
-        let useCPU = diagnostics.mertUsesCPUFallback
-        let result = try modelCall.run {
-            try Self.predictEmbedding(waveform, at: url, loaded: loadedModel, useCPU: useCPU)
-        }
-        model = result.model
-        if let fallback = result.fallback {
+        let useCPU = prefersCPU || diagnostics.mertUsesCPUFallback
+        do {
+            return try runMERT(waveform, at: url, useCPU: useCPU)
+        } catch {
+            guard !useCPU, !(error is IntelligenceModelCall.Failure) else { throw error }
+            model = nil
             diagnostics.mertUsesCPUFallback = true
-            diagnostics.mertFallbackReason = fallback
+            diagnostics.mertFallbackReason = error.localizedDescription
+            return try runMERT(waveform, at: url, useCPU: true)
         }
-        return result.embedding
     }
 
     @available(iOS 16, *)
-    private static func predictEmbedding(_ waveform: [Float], at url: URL, loaded: MLModel?,
-                                         useCPU: Bool) throws -> (model: MLModel, embedding: [Float], fallback: String?) {
-        func load(_ devices: MLComputeUnits) throws -> MLModel {
-            let config = MLModelConfiguration()
-            config.computeUnits = devices
-            return try MLModel(contentsOf: url, configuration: config)
+    private func runMERT(_ waveform: [Float], at url: URL, useCPU: Bool) throws -> [Float] {
+        let label = useCPU ? "CPU" : "CPU + Neural Engine"
+        let track = diagnostics.activeTrack ?? ""
+        if model == nil {
+            stage(track, "MERT load · " + label)
+            let started = ProcessInfo.processInfo.systemUptime
+            model = try mertCalls.run(timeout: 45) {
+                let config = MLModelConfiguration()
+                config.computeUnits = useCPU ? .cpuOnly : .cpuAndNeuralEngine
+                return try MLModel(contentsOf: url, configuration: config)
+            }
+            let elapsed = ProcessInfo.processInfo.systemUptime - started
+            diagnostics.mertLoadSeconds.append(elapsed)
+            if diagnostics.mertLoadSeconds.count > 30 { diagnostics.mertLoadSeconds.removeFirst() }
+            log(track, "MERT loaded", "\(label) · \(String(format: "%.2f", elapsed)) s")
         }
+        guard let model else { throw CocoaError(.fileReadUnknown) }
+        stage(track, "MERT prediction · " + label)
+        let started = ProcessInfo.processInfo.systemUptime
+        let result = try mertCalls.run(timeout: 20) { try Self.predictEmbedding(waveform, using: model) }
+        diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: false)
+        return result
+    }
+
+    private static func predictEmbedding(_ waveform: [Float], using model: MLModel) throws -> [Float] {
         let tensor = try MLMultiArray(shape: [1, NSNumber(value: waveform.count)], dataType: .float32)
         let destination = tensor.dataPointer.bindMemory(to: Float.self, capacity: waveform.count)
         waveform.withUnsafeBufferPointer { input in
             if let start = input.baseAddress { destination.update(from: start, count: input.count) }
         }
         let features = try MLDictionaryFeatureProvider(dictionary: ["waveform": MLFeatureValue(multiArray: tensor)])
-        func predict(_ model: MLModel) throws -> [Float] {
-            guard let output = try model.prediction(from: features).featureValue(for: "embedding")?.multiArrayValue,
-                  output.count == 1536 else { throw CocoaError(.fileReadCorruptFile) }
-            let values = (0..<output.count).map { output[$0].floatValue }
-            let lower = MetalIntelligence.unit(Array(values.prefix(768)))
-            let upper = MetalIntelligence.unit(Array(values.suffix(768)))
-            guard lower.count == 768, upper.count == 768 else { throw CocoaError(.fileReadCorruptFile) }
-            return MetalIntelligence.unit(lower + upper)
-        }
-        do {
-            let current = try loaded ?? load(useCPU ? .cpuOnly : .cpuAndNeuralEngine)
-            return (current, try predict(current), nil)
-        } catch {
-            guard !useCPU else { throw error }
-            let cpu = try load(.cpuOnly)
-            return (cpu, try predict(cpu), error.localizedDescription)
-        }
+        guard let output = try model.prediction(from: features).featureValue(for: "embedding")?.multiArrayValue,
+              output.count == 1536 else { throw CocoaError(.fileReadCorruptFile) }
+        let values = (0..<output.count).map { output[$0].floatValue }
+        let lower = MetalIntelligence.unit(Array(values.prefix(768)))
+        let upper = MetalIntelligence.unit(Array(values.suffix(768)))
+        guard lower.count == 768, upper.count == 768 else { throw CocoaError(.fileReadCorruptFile) }
+        return MetalIntelligence.unit(lower + upper)
     }
 }
 

@@ -643,6 +643,9 @@ struct IntelligenceIndexStats: Codable {
     var eligible = 0
     var skipped: [String: String] = [:]
     var mertStatus = "Idle"
+    var mertComputeUnits: String?
+    var mertFailureStage: String?
+    var mertLoadSeconds: [Double] = []
     var mertUsesCPUFallback = false
     var mertFallbackReason: String?
     var tagStatus = "Idle"

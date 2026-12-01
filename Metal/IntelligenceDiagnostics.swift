@@ -416,7 +416,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             ("Models", [
                 ("MERT-v1-95M", "\(stats.mertStatus) · \(stats.mertLoaded ? "resident" : "unloaded") · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
                 ("MTG-Jamendo heads", stats.tagError ?? model.map { "\($0.revision) · \($0.labels.count) tags · \(stats.tagStatus)" } ?? "Unavailable", nil),
-                ("Core ML configuration", "MERT: CPU + Neural Engine eligible. Other models: CPU. Actual device placement: unavailable.", nil),
+                ("Core ML configuration", "MERT: \(stats.mertComputeUnits ?? "Pending"). Other models: CPU. Actual device placement: unavailable.", nil),
                 ("YAMNet instruments and vocals",
                     "\(stats.soundSourceStatus ?? "Queued") · \(MusicSourceModel.manifest?.labels.count ?? 0) labels · \(size("YAMNet").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
                 ("Open-Unmix HQ vocals", "\(stats.vocalStatus ?? "Queued") · \(size("OpenUnmixVocals").map { "\($0 / 1024) KiB" } ?? "Unavailable")", nil),
@@ -431,6 +431,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Queued DSP / detail", "\(stats.queuedSurvey) / \(stats.queuedDetail)", nil),
                 ("Playback priority", stats.playbackTrack.map(titleFor), nil),
                 ("MERT fallback", stats.mertFallbackReason.map { "CPU-only retry · " + $0 } ?? "None recorded", nil),
+                ("MERT failed at", stats.mertFailureStage, nil),
+                ("Last MERT model load", stats.mertLoadSeconds.last.map { format($0) + " s" }, nil),
                 ("Index activity", owner?.intelligenceLibraryError ?? stats.phase, nil),
                 ("Current stage", stats.inFlightStage.map { stage in
                     (stats.activeTrack.map(titleFor).map { $0 + " · " } ?? "") + stage +
@@ -607,7 +609,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         let report = IntelligenceDiagnosticReport(build: built, collected: Date(),
             models: [
                 .init(model: "MERT-v1-95M", revision: IntelligenceAnalysis.revision, compiledBytes: size("MERT95M"),
-                    computeUnits: snapshot.mertUsesCPUFallback ? "cpuOnly" : "cpuAndNeuralEngine", measuredDevices: nil),
+                    computeUnits: snapshot.mertComputeUnits ?? "Pending", measuredDevices: nil),
                 .init(model: "ruBERT-tiny", revision: LyricSemanticProfile.revision,
                     compiledBytes: size("LyricEncoder"), computeUnits: "cpuOnly", measuredDevices: nil),
                 .init(model: "Open-Unmix HQ vocals", revision: VocalAnalysis.revision,
