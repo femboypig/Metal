@@ -40,7 +40,7 @@ jobs:
           xcrun swiftc -O -whole-module-optimization -swift-version 5 Metal/WidgetBridge.swift Tests/WidgetBridgeChecks.swift -o "$RUNNER_TEMP/widget-bridge-checks"
           "$RUNNER_TEMP/widget-bridge-checks"
 
-      - name: Verify Daily Mix behavior
+      - name: Verify queue, fallback ranking and history compatibility
         run: |
           set -euo pipefail
           xcrun swiftc Metal/DailyMixEngine.swift Tests/DailyMixEngineChecks.swift -o "$RUNNER_TEMP/daily-mix-checks"
@@ -178,6 +178,7 @@ jobs:
               info = plistlib.load(stream)
           assert info["CFBundleVersion"] == os.environ["EXPECTED_BUILD_VERSION"], info["CFBundleVersion"]
           assert "processing" in info.get("UIBackgroundModes", [])
+          assert info["CFBundleIdentifier"] + ".analysis.processing" in info.get("BGTaskSchedulerPermittedIdentifiers", [])
           assert info["CFBundleIdentifier"] + ".analysis.*" in info.get("BGTaskSchedulerPermittedIdentifiers", [])
           assert (app / "MERT95M.mlmodelc").is_dir(), "missing offline music encoder"
           assert (app / "MERT-NOTICE.txt").is_file(), "missing model attribution"

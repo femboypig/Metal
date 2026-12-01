@@ -1,7 +1,7 @@
 import UIKit
 
 extension ViewController {
-    var isContinuousMix: Bool { playbackSource == .dailyMix || playbackSource == .trackVibe || playbackSource == .pulseVibe }
+    var isContinuousMix: Bool { playbackSource == .trackVibe || playbackSource == .pulseVibe }
 
     var pulseRecentListeningIDs: [String] {
         let since = Date().timeIntervalSince1970 - 6 * 3600
@@ -21,7 +21,7 @@ extension ViewController {
         vibeSeedFilename = track.url.lastPathComponent
         mixSessionRecentIDs = [track.url.lastPathComponent]
         lastMixExtensionAttempt = nil
-        dailyMixID = UUID().uuidString
+        mixSessionID = UUID().uuidString
         playbackQueue = [track]
         currentTrackIndex = 0
         isRepeatEnabled = false
@@ -62,7 +62,7 @@ extension ViewController {
     }
 
     private func nextMixTracks(reserving reserved: Set<String>) -> [Track] {
-        let candidates = dailyMixCandidates()
+        let candidates = vibeCandidates()
         let previousID = currentPlaybackTrack()?.url.lastPathComponent
         let seedID = playbackSource == .trackVibe ? vibeSeedFilename : previousID
         if playbackSource == .pulseVibe {
@@ -92,7 +92,7 @@ extension ViewController {
         guard remaining.count <= minimumUpcoming else { return }
         let reserved = Set(remaining.map { playbackQueue[$0].url.lastPathComponent } + [current.url.lastPathComponent])
         let lastEvent = listeningTelemetry.sessions?.last?.timestamp ?? 0
-        let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(tracks.count)|\(dailyMixVibeCache.count)|\(lastEvent)|\(playbackSource == .pulseVibe ? intelligenceAnalyses.count : 0)|\(pulseVibe.rawValue)"
+        let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(tracks.count)|\(audioVibeCache.count)|\(lastEvent)|\(playbackSource == .pulseVibe ? intelligenceAnalyses.count : 0)|\(pulseVibe.rawValue)"
         guard lastMixExtensionAttempt != attempt else { return }
         if playbackSource == .pulseVibe, !remaining.isEmpty {
             guard pulseContinuationRequest == nil else { return }
@@ -116,7 +116,7 @@ extension ViewController {
         let favoriteVersion = listeningTelemetry.favoriteChanges?.last?.timestamp
         let libraryCount = tracks.count
         let shuffle = isShuffleEnabled
-        let work = pulseRankingWork(from: dailyMixCandidates(), previousTrackID: source,
+        let work = pulseRankingWork(from: vibeCandidates(), previousTrackID: source,
             recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
             previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -223,13 +223,6 @@ extension ViewController {
     }
 
     private func publishMixQueueChange() {
-        if playbackSource == .dailyMix {
-            let order = mixPlaybackOrder
-            if let position = mixPosition(in: order) {
-                dailyMixTracks = order.dropFirst(position).map { playbackQueue[$0] }
-            }
-            if activeFilter == .dailyMix { filterTracks() }
-        }
         queueSheetTable?.reloadData()
         queueSheetCountLabel?.text = "\(playbackQueue.count) songs in queue"
         savePlaybackState()

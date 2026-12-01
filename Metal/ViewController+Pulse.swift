@@ -85,11 +85,8 @@ extension ViewController {
         let choices = PulseVibe.allCases.map { vibe -> UIAction in
             let action = UIAction(title: vibe.title, state: vibe == pulseVibe ? .on : .off) { [weak self] _ in
                 guard let self else { return }
-                self.pulseVibe = vibe
-                UserDefaults.standard.set(vibe.rawValue, forKey: "Metal_PulseVibe")
-                self.myWaveView.setVibe(vibe)
+                self.selectPulseVibe(vibe)
                 self.activatePulseVibe()
-                self.updatePulseCustomizeMenu()
                 self.becomeFirstResponder()
                 UISelectionFeedbackGenerator().selectionChanged()
             }
@@ -265,7 +262,7 @@ extension ViewController {
     @objc func pulseDidBecomeActive() {
         updatePulseVisibility()
         updateIntelligenceActivity()
-        prepareDailyMixVibes()
+        prepareAudioVibes()
     }
 
     func updatePulseVisibility() {
@@ -287,7 +284,7 @@ extension ViewController {
         myWaveView.setPlaying(true)
         let sources = players.compactMap { player -> PulseAudioSource? in
             guard let url = player.url else { return nil }
-            let bpm = Float(dailyMixVibeCache[url.lastPathComponent]?.profile.bpm ?? aidj.bpm(for: url))
+            let bpm = Float(audioVibeCache[url.lastPathComponent]?.profile.bpm ?? aidj.bpm(for: url))
             return PulseAudioSource(url: url, time: player.currentTime,
                 weight: aidj.isTransitioning ? player.volume * player.volume : 1, bpm: bpm)
         }
@@ -387,8 +384,26 @@ private enum PulseControlArtwork {
 }
 
 extension ViewController {
+    func selectPulseVibe(_ vibe: PulseVibe) {
+        pulseVibe = vibe
+        UserDefaults.standard.set(vibe.rawValue, forKey: "Metal_PulseVibe")
+        myWaveView.setVibe(vibe)
+        updatePulseCustomizeMenu()
+    }
+
+    func openYourVibe(_ vibe: PulseVibe, autoplay: Bool) {
+        loadViewIfNeeded()
+        view.layoutIfNeeded()
+        selectPulseVibe(vibe)
+        setPlayerPresented(false, animated: false)
+        setLibraryCollapsed(true, animated: false)
+        if autoplay, !activatePulseVibe(), tracks.isEmpty {
+            showToast(message: "Import music to play Your Vibe", success: false)
+        }
+    }
+
     @discardableResult
-    func activatePulseVibe() -> Bool {
+    func activatePulseVibe(preferredTrack: Track? = nil) -> Bool {
         updateIntelligenceActivity()
         let current = currentPlaybackTrack()
         let snapshot = playbackQueueSnapshot()
@@ -396,13 +411,17 @@ extension ViewController {
         let oldUpcoming = current == nil ? snapshot.trackIDs
             : Array(snapshot.trackIDs.dropFirst((snapshot.currentIndex ?? -1) + 1))
         let recent = wasPulse ? mixSessionRecentIDs : []
-        let ids = intelligentPulseTracks(from: dailyMixCandidates(),
-            previousTrackID: current?.url.lastPathComponent, recentTrackIDs: pulseRecentListeningIDs,
-            reservedTrackIDs: tracks.count > 1 ? Set(current.map { [$0.url.lastPathComponent] } ?? []) : [],
+        let seedTrack = preferredTrack ?? current
+        let reserved = tracks.count > 1 || preferredTrack != nil
+            ? Set(seedTrack.map { [$0.url.lastPathComponent] } ?? []) : []
+        let ids = intelligentPulseTracks(from: vibeCandidates(),
+            previousTrackID: seedTrack?.url.lastPathComponent, recentTrackIDs: pulseRecentListeningIDs,
+            reservedTrackIDs: reserved,
             previousUpcoming: oldUpcoming, seed: UInt64.random(in: .min ... .max))
         let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
-        let upcoming = ids.compactMap { byID[$0] }
-        guard !upcoming.isEmpty else {
+        let upcoming = preferredTrack.map { [$0] } ?? []
+        let selection = upcoming + ids.compactMap { byID[$0] }
+        guard !selection.isEmpty else {
             if !tracks.isEmpty { showToast(message: "No rested tracks for this vibe yet", success: false) }
             return false
         }
@@ -414,7 +433,8 @@ extension ViewController {
         pulsePreviousUpcoming = Array(oldUpcoming.prefix(24))
         playbackSource = .pulseVibe
         mixSessionRecentIDs = recent
-        playbackQueue = upcoming
+        playbackQueue = selection
+        mixSessionID = UUID().uuidString
         currentTrackIndex = 0
         currentPlaybackContext = "YOUR VIBE · \(pulseVibe.title.uppercased())"
         isShuffleEnabled = false

@@ -12,13 +12,18 @@ import UserNotifications
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
-    private var pendingDailyMixPresentation = false
+    private var pendingVibe: PulseVibe?
+    private var lastNotificationDelivery: String?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        let notificationCenter = UNUserNotificationCenter.current()
-        notificationCenter.delegate = self
-        DailyMixNotificationScheduler.shared.requestAuthorizationAndSchedule()
+        IntelligenceBackgroundAnalysis.shared.register()
+        UNUserNotificationCenter.current().delegate = self
+        YourVibeNotifications.shared.register()
         return true
+    }
+
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        IntelligenceIndexer.shared.memoryWarning()
     }
 
     func userNotificationCenter(
@@ -26,12 +31,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        guard notification.request.content.categoryIdentifier
-                == DailyMixNotificationScheduler.categoryIdentifier else {
-            completionHandler([])
-            return
-        }
-        completionHandler([.banner, .list, .sound])
+        completionHandler(notification.request.content.categoryIdentifier == YourVibeNotifications.category
+            ? [.banner, .list, .sound] : [])
     }
 
     func userNotificationCenter(
@@ -39,42 +40,30 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let content = response.notification.request.content
-        let isDailyMix = content.categoryIdentifier
-                == DailyMixNotificationScheduler.categoryIdentifier
-            || content.userInfo[DailyMixNotificationScheduler.destinationKey] as? String
-                == DailyMixNotificationScheduler.destinationValue
-
-        guard isDailyMix,
-              response.actionIdentifier != UNNotificationDismissActionIdentifier else {
-            completionHandler()
-            return
-        }
-
         DispatchQueue.main.async { [weak self] in
-            self?.pendingDailyMixPresentation = true
-            self?.presentPendingDailyMixIfPossible()
-            NotificationCenter.default.post(name: .metalDailyMixNotificationTapped, object: nil)
+            self?.receiveVibeInvitation(response)
             completionHandler()
         }
     }
 
-    func consumePendingDailyMixPresentation() -> Bool {
-        guard pendingDailyMixPresentation else { return false }
-        pendingDailyMixPresentation = false
-        return true
+    func receiveVibeInvitation(_ response: UNNotificationResponse) {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let vibe = YourVibeNotifications.mode(for: response.notification.request.content) else { return }
+        let key = response.notification.request.identifier + "|" + String(response.notification.date.timeIntervalSince1970)
+        guard lastNotificationDelivery != key else { return }
+        lastNotificationDelivery = key
+        pendingVibe = vibe
+        presentPendingVibe()
     }
 
-    private func presentPendingDailyMixIfPossible() {
-        guard pendingDailyMixPresentation,
-              let windowScene = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene })
+    func presentPendingVibe() {
+        guard let vibe = pendingVibe,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
                 .first(where: { $0.activationState == .foregroundActive }),
-              let sceneDelegate = windowScene.delegate as? SceneDelegate,
-              let viewController = sceneDelegate.window?.rootViewController as? ViewController else { return }
-
-        pendingDailyMixPresentation = false
-        viewController.presentDailyMix(autoplayFirstTrack: true)
+              let delegate = scene.delegate as? SceneDelegate,
+              let controller = delegate.window?.rootViewController as? ViewController else { return }
+        pendingVibe = nil
+        controller.openYourVibe(vibe, autoplay: true)
     }
 
     // MARK: UISceneSession Lifecycle

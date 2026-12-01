@@ -163,7 +163,7 @@ extension ViewController {
 
         applyTableGradientMask()
 
-        // 4. Unified Floating Pill Bar for Filters (All, Daily Mix, Favorites, etc.) - Floats ABOVE the songs list
+        // 4. Unified Floating Pill Bar for Filters (All, Favorites, playlists) - Floats ABOVE the songs list
         floatingFiltersContainer = UIView()
         floatingFiltersContainer.translatesAutoresizingMaskIntoConstraints = false
         floatingFiltersContainer.layer.cornerRadius = 20

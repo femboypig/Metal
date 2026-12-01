@@ -19,6 +19,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // This delegate does not imply the connecting scene or session are new (see `application:configurationForConnectingSceneSession` instead).
         guard let _ = (scene as? UIWindowScene) else { return }
         pendingWidgetURL = connectionOptions.urlContexts.first?.url
+        if let response = connectionOptions.notificationResponse {
+            (UIApplication.shared.delegate as? AppDelegate)?.receiveVibeInvitation(response)
+        }
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
@@ -35,9 +38,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let controller = window?.rootViewController as? ViewController {
             controller.loadViewIfNeeded()
             controller.updateIntelligenceActivity(sceneActive: true)
+            YourVibeNotifications.shared.update(for: controller)
         }
         schedulePendingWidgetURLHandling()
-        schedulePendingDailyMixHandling()
+        DispatchQueue.main.async {
+            (UIApplication.shared.delegate as? AppDelegate)?.presentPendingVibe()
+        }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -73,23 +79,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             viewController.searchBar.text = ""; viewController.filterTracks(); viewController.rebuildFiltersRow()
             viewController.setPlayerPresented(false)
             viewController.scheduleWidgetRecommendationsPublish()
-        case "daily-mix":
+        case "your-vibe", "daily-mix":
             pendingWidgetURL = nil
-            let autoplay = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                .queryItems?.contains { $0.name == "autoplay" && $0.value == "1" } == true
-            viewController.presentDailyMix(autoplayFirstTrack: autoplay)
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let mode = query.first(where: { $0.name == "mode" })?.value.flatMap(PulseVibe.init(rawValue:)) ?? .forYou
+            let autoplay = query.contains { $0.name == "autoplay" && $0.value == "1" }
+            viewController.openYourVibe(mode, autoplay: autoplay)
         default:
             pendingWidgetURL = nil
-        }
-    }
-
-    private func schedulePendingDailyMixHandling() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self,
-                  let appDelegate = UIApplication.shared.delegate as? AppDelegate,
-                  appDelegate.consumePendingDailyMixPresentation(),
-                  let viewController = self.window?.rootViewController as? ViewController else { return }
-            viewController.presentDailyMix(autoplayFirstTrack: true)
         }
     }
 

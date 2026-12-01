@@ -54,6 +54,26 @@ import Foundation
         verify(abs((loaded?.updatedAt.timeIntervalSince1970 ?? 0) - snapshot.updatedAt.timeIntervalSince1970) < 0.001)
         let legacy = try JSONEncoder().encode([track])
         verify(MetalWidgetBridge.decode(legacy)?.tracks == [track])
+        var vibeTrack = track
+        vibeTrack.vibe = "rediscover"
+        let dated = MetalWidgetSnapshot(updatedAt: snapshot.updatedAt, tracks: [track, vibeTrack])
+        try MetalWidgetBridge.write(dated, to: directory)
+        let rotating = MetalWidgetBridge.load(in: directory)!
+        let later = snapshot.updatedAt.addingTimeInterval(MetalWidgetBridge.recommendationInterval)
+        verify(MetalWidgetBridge.recommendationIndex(rotating, at: snapshot.updatedAt) == 0)
+        let index = MetalWidgetBridge.recommendationIndex(rotating, at: later)
+        verify(index == 1 && MetalWidgetBridge.request(from: rotating.tracks[index].deepLinkURL)?.vibe == "rediscover")
+        verify(MetalWidgetBridge.request(from: rotating.tracks[index].deepLinkURL)?.filename == track.id)
+        let ranked = (0..<30).map { "song-\($0)" }
+        var counts: [String: Int] = [:]
+        for seed in 0..<600 {
+            let ids = MetalWidgetBridge.sample(ranked, excluding: [], seed: UInt64(seed), count: 3)
+            verify(ids.count == 3 && Set(ids).count == 3 && ids.allSatisfy(ranked.prefix(10).contains))
+            counts[ids[0], default: 0] += 1
+        }
+        verify(counts.count > 5 && counts["song-0", default: 0] > counts["song-9", default: 0])
+        verify(!MetalWidgetBridge.sample(ranked, excluding: ["song-0"], seed: 1, count: 3).contains("song-0"))
+        verify(MetalWidgetBridge.sample(["one"], excluding: ["one"], seed: 1, count: 1) == ["one"])
         let empty = MetalWidgetSnapshot(updatedAt: Date(), tracks: [])
         try MetalWidgetBridge.write(empty, to: directory)
         // Leave old compatibility data behind deliberately: empty v2 wins.

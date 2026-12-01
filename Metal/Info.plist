@@ -47,6 +47,7 @@
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).analysis.processing</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).analysis.*</string>
 	</array>
 	<key>UIAppFonts</key>

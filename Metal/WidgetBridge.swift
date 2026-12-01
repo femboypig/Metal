@@ -9,6 +9,7 @@ struct MetalWidgetTrack: Codable, Equatable, Identifiable {
     let artworkData: Data?
     var fileSize: Int?
     var modificationDate: TimeInterval?
+    var vibe: String? = nil
 
     var deepLinkURL: URL {
         var components = URLComponents()
@@ -19,6 +20,7 @@ struct MetalWidgetTrack: Codable, Equatable, Identifiable {
                 URLQueryItem(name: "size", value: String(fileSize)),
                 URLQueryItem(name: "modified", value: String(modificationDate))]
         }
+        if let vibe { components.queryItems?.append(URLQueryItem(name: "vibe", value: vibe)) }
         return components.url ?? MetalWidgetBridge.libraryURL
     }
 }
@@ -33,6 +35,7 @@ struct MetalWidgetPlaybackRequest: Equatable {
     let filename: String
     let fileSize: Int?
     let modificationDate: TimeInterval?
+    var vibe: String? = nil
     func matches(fileSize actualSize: Int, modificationDate actualDate: TimeInterval) -> Bool {
         guard actualSize >= 0 else { return false }
         if let fileSize, let modificationDate {
@@ -63,9 +66,9 @@ enum MetalWidgetBridge {
         if items.contains(where: { $0.name == "v" || $0.name == "size" || $0.name == "modified" }) {
             guard value("v") == "2", let size = value("size").flatMap(Int.init), size >= 0,
                   let modified = value("modified").flatMap(Double.init), modified.isFinite, modified > 0 else { return nil }
-            return MetalWidgetPlaybackRequest(filename: id, fileSize: size, modificationDate: modified)
+            return MetalWidgetPlaybackRequest(filename: id, fileSize: size, modificationDate: modified, vibe: value("vibe"))
         }
-        return MetalWidgetPlaybackRequest(filename: id, fileSize: nil, modificationDate: nil)
+        return MetalWidgetPlaybackRequest(filename: id, fileSize: nil, modificationDate: nil, vibe: value("vibe"))
     }
 
     private static func validFilename(_ value: String) -> Bool {
@@ -76,6 +79,40 @@ enum MetalWidgetBridge {
     /// SideStore versions need not inject ALTAppGroups. Apple provisioning
     /// profiles contain an XML plist inside CMS; read its granted group names.
     /// Access is still enforced by containerURL, never by this plist parser.
+    /// Draw without replacement from the highest-ranked positions. Later ranks
+    /// retain a chance of appearing while the ranker's preferences still matter.
+    static func sample(_ ranked: [String], excluding recent: Set<String>, seed: UInt64, count: Int) -> [String] {
+        var seen = Set<String>()
+        var pool = Array(ranked.filter { seen.insert($0).inserted }.prefix(10).enumerated())
+        let fresh = pool.filter { !recent.contains($0.element) }
+        if !fresh.isEmpty { pool = fresh }
+        var state = seed
+        var selected: [String] = []
+        while !pool.isEmpty && selected.count < count {
+            state &+= 0x9e3779b97f4a7c15
+            var bits = state
+            bits = (bits ^ (bits >> 30)) &* 0xbf58476d1ce4e5b9
+            bits = (bits ^ (bits >> 27)) &* 0x94d049bb133111eb
+            bits ^= bits >> 31
+            let weights = pool.map { exp(-0.25 * Double($0.offset)) }
+            var choice = Double(bits >> 11) / 9_007_199_254_740_992 * weights.reduce(0, +)
+            let index = weights.firstIndex { weight in
+                choice -= weight
+                return choice < 0
+            } ?? pool.count - 1
+            selected.append(pool.remove(at: index).element)
+        }
+        return selected
+    }
+
+    static let recommendationInterval: TimeInterval = 8 * 3600
+
+    static func recommendationIndex(_ snapshot: MetalWidgetSnapshot, at date: Date) -> Int {
+        let last = max(0, snapshot.tracks.count - 1)
+        let age = min(Double(last) * recommendationInterval, max(0, date.timeIntervalSince(snapshot.updatedAt)))
+        return Int(age / recommendationInterval)
+    }
+
     static func profileGroups(_ data: Data?) -> [String] {
         guard let data, data.count <= maximumBytes,
               let plistStart = data.range(of: Data("<plist".utf8)),

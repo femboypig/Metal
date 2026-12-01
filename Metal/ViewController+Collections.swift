@@ -1,7 +1,6 @@
 import UIKit
 
 extension ViewController {
-    var dailyMixContextTitle: String { "DAILY MIX" }
 
     private var libraryCollectionItems: [LibraryCollectionItem] {
         tracks.map { track in
@@ -56,18 +55,6 @@ extension ViewController {
             }
         }
         return UIMenu(title: "Your Library", children: actions)
-    }
-
-    func makeDailyMixActions() -> UIMenu {
-        let reshape = UIAction(title: "Reshape next songs", image: UIImage(systemName: "waveform.path"),
-            attributes: tracks.count < 2 ? .disabled : []) { [weak self] _ in
-            guard let self else { return }
-            self.activeFilter = .dailyMix
-            self.filterTracks()
-            self.rebuildFiltersRow()
-            self.shakeDailyMix()
-        }
-        return UIMenu(children: [reshape])
     }
 
     private func animateCollectionChange(_ change: @escaping () -> Void) {

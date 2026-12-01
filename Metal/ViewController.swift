@@ -91,6 +91,10 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     let widgetPublicationQueue = DispatchQueue(label: "metal.widget-publication", qos: .utility)
     var widgetPublicationGeneration = 0
     var lastPublishedWidgetTracks: [MetalWidgetTrack]?
+    var lastWidgetSelection: Date?
+    var widgetLibraryRevision: Int?
+    var widgetPreferenceRevision: Double?
+    var widgetFeatureCount = 0
 
     var lyricsView: LyricsView!
     var lyricsVisible = false
@@ -185,7 +189,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pendingListeningEndReason: ListeningEndReason = .selection
     var pendingManualSelection: String?
     var telemetrySessionSource: ListeningSource = .library
-    let intelligenceIndexer = IntelligenceIndexer()
+    let intelligenceIndexer = IntelligenceIndexer.shared
     var intelligenceRanking: IntelligenceRankingContext?
     var intelligenceLyricProfiles: [String: LyricSemanticProfile] = [:]
     var intelligenceLyricTask: Task<Void, Never>?
@@ -208,18 +212,13 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var telemetrySessionFavoriteAtStart = false
     var telemetrySessionMixID: String?
     var telemetryLastUptime: TimeInterval = 0
-    var dailyMixRevision: Int64 = 0
-    var dailyMixRemixHistory: [[String]] = []
-    var dailyMixID = UUID().uuidString
+    var mixSessionID = UUID().uuidString
     var lastMixShakeTime: TimeInterval = 0
     var telemetrySessionFilename: String?
     var telemetryLastPlaybackTime: TimeInterval = 0
     var telemetrySessionListeningSeconds: TimeInterval = 0
-    var dailyMixTracks: [Track] = []
-    var dailyMixBucket: Int64?
-    var dailyMixRefreshTimer: Timer?
-    var dailyMixVibeCache: [String: CachedAudioVibe] = [:]
-    let dailyMixVibeAnalyzer = AudioVibeAnalyzer()
+    var audioVibeCache: [String: CachedAudioVibe] = [:]
+    let audioVibeAnalyzer = AudioVibeAnalyzer()
     var trackMetadataCache: [String: TrackMetadataSnapshot] = [:]
     var libraryLoadGeneration = 0
     var widgetPublishWorkItem: DispatchWorkItem?
@@ -244,7 +243,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     enum FilterCategory: Equatable {
         case all
-        case dailyMix
         case favorites
         case playlist(String)
     }
@@ -275,7 +273,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         lyricsSyncTask?.cancel()
         intelligenceLyricTask?.cancel()
         intelligenceLyricRestore?.cancel()
-        dailyMixRefreshTimer?.invalidate()
         playerPresentationAnimator?.stopAnimation(true)
         libraryDisplayLink?.invalidate()
         NotificationCenter.default.removeObserver(self)
@@ -302,7 +299,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
 
     override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
         if motion == .motionShake {
-            if !shakePulseVibeIfVisible() { shakeDailyMix() }
+            _ = shakePulseVibeIfVisible()
         }
         else { super.motionEnded(motion, with: event) }
     }
@@ -313,7 +310,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         
         loadLocalUserData()
         loadListeningTelemetry()
-        loadDailyMixVibeCache()
+        loadAudioVibeCache()
         setupUI()
         configureAudioSession()
         NotificationCenter.default.addObserver(self, selector: #selector(trackIntelligenceInterruption(_:)),
@@ -322,8 +319,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         isRestoringPersistentState = true
         loadLocalTracks()
         loadPlaybackState()
-        startDailyMixRefreshTimer()
-        
+
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillShow(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
         
@@ -333,12 +329,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         // Listen for app foregrounding to refresh UI state
         NotificationCenter.default.addObserver(self, selector: #selector(appWillEnterForeground), name: UIApplication.willEnterForegroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleDailyMixNotificationTap),
-            name: .metalDailyMixNotificationTapped,
-            object: nil
-        )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(trackArtworkDidLoad(_:)),
@@ -391,8 +381,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     @objc func appWillEnterForeground() {
         if let deadline = sleepTimerEndDate, deadline <= Date() { stopPlaybackDueToSleepTimer() }
-        refreshDailyMixIfNeeded()
-        startDailyMixRefreshTimer()
         updateMiniPlayerUI()
         scheduleWidgetRecommendationsPublish()
         updatePulseVisibility()
@@ -405,7 +393,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
 
     @objc func appWillResignActive() {
         intelligenceIndexer.setEnabled(false)
-        dailyMixVibeAnalyzer.cancel()
+        audioVibeAnalyzer.cancel()
         intelligenceLyricTask?.cancel()
         if libraryDisplayLink != nil { setLibraryCollapsed(libraryMotionTarget > 0.5, animated: false) }
         myWaveView?.setRenderingActive(false)
@@ -424,7 +412,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
             return
         }
         if audioPlayer?.isPlaying == true { startTimer() }
-        prepareDailyMixVibes()
+        prepareAudioVibes()
         updateIntelligenceActivity()
         prepareUpcomingTrack()
     }
@@ -433,7 +421,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         DispatchQueue.main.async { [weak self] in
             guard let self, UIApplication.shared.applicationState == .active,
                   ProcessInfo.processInfo.thermalState == .nominal else { return }
-            self.prepareDailyMixVibes()
+            self.prepareAudioVibes()
         }
     }
 

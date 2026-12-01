@@ -657,6 +657,17 @@ struct IntelligenceIndexStep: Codable {
 }
 
 struct IntelligenceIndexStats: Codable {
+    var queueReady: Bool?
+    var pendingTrackIDs: Set<String>?
+    var pendingInitialTrackIDs: Set<String>?
+    var completedStages: [String: Int]?
+    var completedTracks: Int?
+    var savedCheckpoints: Int?
+    var activeCheckpoint: String?
+    var hasSchedulableWork: Bool {
+        queueReady == true && !(pendingTrackIDs ?? []).isEmpty
+    }
+
     var snapshotAt: Date?
     var workerState: String?
     var workerReason: String?
@@ -862,7 +873,7 @@ struct IntelligenceRankingContext {
     let candidates: [DailyMixCandidate]
     let profile: MetalIntelligence.Profile
     let analyses: [String: IntelligenceAnalysis]
-    let vibe: PulseVibe
+    var vibe: PulseVibe
     let now: Double
     let previous: String?
     let recent: [String]

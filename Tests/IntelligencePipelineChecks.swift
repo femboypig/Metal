@@ -97,6 +97,8 @@ enum IntelligencePipelineChecks {
             indexer.snapshot().queuedDetail == 1 && records[id]?.embedding.count == 1536
         }
         let restoredPartial = indexer.snapshot()
+        precondition(restoredPartial.hasSchedulableWork && restoredPartial.pendingTrackIDs == [id])
+        precondition(restoredPartial.pendingInitialTrackIDs == [id])
         precondition(restoredPartial.queuedQuick == 0 && restoredPartial.queuedSurvey == 1
             && restoredPartial.mertInferenceSeconds.isEmpty && restoredPartial.lastCheckpointAt != nil)
         precondition(records[id]?.fragmentAnchors?.first?.signature == savedWindow)
@@ -137,7 +139,14 @@ enum IntelligencePipelineChecks {
         precondition(records[id]?.survey?.truePeakComplete == true)
         precondition(records[id]?.acousticDescriptors.contains { $0.id == TruePeakMeter.descriptorID } == true)
         precondition(records[id]?.detailCursor ?? 0 >= 4.79)
-        precondition(indexer.snapshot().lastCheckpointTrack == id)
+        let completedIndex = indexer.snapshot()
+        precondition(completedIndex.lastCheckpointTrack == id && !completedIndex.hasSchedulableWork)
+        precondition(completedIndex.completedTracks == 1)
+        for stage in ["Quick MERT", "DSP survey", "Dense MERT", "Music tags", "Loudness / true peak",
+                      "Basic Pitch", "YAMNet", "Open-Unmix", "Supplemental tags", "Fragment retrieval"] {
+            precondition(completedIndex.completedStages?[stage] == 1 &&
+                completedIndex.pendingStages?[stage] == 0, "Incorrect stage accounting for \(stage)")
+        }
         guard let anchors = records[id]?.fragmentAnchors, let anchor = anchors.first else {
             fatalError("No compact fragment search anchors in the index")
         }
@@ -202,6 +211,27 @@ enum IntelligencePipelineChecks {
         precondition(restored?.survey?.transcription?.checkpoint == records[id]?.survey?.transcription?.checkpoint)
         precondition(reopenedStatus.indexBytes > 0)
 
+        let corrupt = library.appendingPathComponent("invalid.wav")
+        try Data("not an audio file".utf8).write(to: corrupt)
+        reopened.update(urls: imported + [corrupt], root: cache) { _, _ in }
+        reopened.setBackgroundAnalysisEnabled(true)
+        wait("Damaged track did not leave the runnable queue") {
+            reopened.snapshot().skipped[corrupt.lastPathComponent] != nil && !reopened.snapshot().hasSchedulableWork
+        }
+        let failedCheckpoint = reopened.snapshot()
+        precondition(failedCheckpoint.errorCount == 1 && failedCheckpoint.completedTracks == 1)
+        reopened.setBackgroundAnalysisEnabled(false)
+        let retry = IntelligenceIndexer()
+        retry.update(urls: imported + [corrupt], root: cache) { _, _ in }
+        wait("Damaged track retry checkpoint did not survive restart") {
+            retry.snapshot().queueReady == true && retry.snapshot().skipped[corrupt.lastPathComponent] != nil
+        }
+        precondition(retry.snapshot().errorCount == 0 && !retry.snapshot().hasSchedulableWork)
+        try FileManager.default.removeItem(at: corrupt)
+        reopened.update(urls: imported, root: cache) { _, _ in }
+        wait("Removing a bad audio file did not leave existing stages intact") {
+            reopened.snapshot().queueReady == true && reopened.snapshot().completedTracks == 1
+        }
         reopened.reset()
         wait("No reset index status") { reopened.snapshot().coverage.isEmpty && reopened.snapshot().cacheEntries == 0 }
         precondition(reopened.snapshot().total == 1)

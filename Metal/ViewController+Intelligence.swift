@@ -15,8 +15,6 @@ extension ViewController {
         intelligenceAnalyses.removeAll()
         intelligenceDetails.removeAll()
         intelligenceDetailOrder.removeAll()
-        var root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        root.appendPathComponent("MetalIntelligence", isDirectory: true)
         let library = files ?? tracks.map(\.url)
         let byID = Dictionary(library.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()
@@ -26,10 +24,11 @@ extension ViewController {
         let urls = (ordered + library.map(\.lastPathComponent)).compactMap { id in
             seen.insert(id).inserted ? byID[id] : nil
         }
-        intelligenceIndexer.update(urls: urls, root: root) { [weak self] id, analysis in
+        intelligenceIndexer.update(urls: urls, root: IntelligenceBackgroundAnalysis.indexDirectory) { [weak self] id, analysis in
             guard let self, self.intelligenceIndexGeneration == generation else { return }
             self.intelligenceAnalyses[id] = analysis
             self.lastMixExtensionAttempt = nil
+            self.scheduleWidgetRecommendationsPublish(delay: 3)
             if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
         let replayIDs = intelligenceReplayIDs
@@ -110,6 +109,7 @@ extension ViewController {
             ?? (UIApplication.shared.applicationState == .active)
         if active, intelligenceLibraryError != nil { loadLocalTracks() }
         intelligenceIndexer.setEnabled(active)
+        IntelligenceBackgroundAnalysis.shared.setForeground(active)
     }
 
     func loadCurrentIntelligenceProfile(_ completion: @escaping (MetalIntelligence.Profile) -> Void) {
@@ -163,21 +163,20 @@ extension ViewController {
     func intelligenceComparisonWork() -> () -> IntelligenceRankingContext {
         let previous = intelligenceRanking
         let current = currentPlaybackTrack()?.url.lastPathComponent
-        return intelligenceRankingWork(from: dailyMixCandidates(), previousTrackID: previous?.previous ?? current,
+        return intelligenceRankingWork(from: vibeCandidates(), previousTrackID: previous?.previous ?? current,
             recentTrackIDs: previous?.recent ?? [], reservedTrackIDs: previous?.reserved ?? Set(current.map { [$0] } ?? []),
             previousUpcoming: previous?.upcoming ?? [], seed: previous?.seed ?? 1)
     }
 
-    private func intelligenceRankingWork(from candidates: [DailyMixCandidate], previousTrackID: String?,
+    func intelligenceRankingWork(from candidates: [DailyMixCandidate], previousTrackID: String?,
         recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
-        seed: UInt64) -> () -> IntelligenceRankingContext {
-        let date = Date()
+        seed: UInt64, mode: PulseVibe? = nil, date: Date = Date()) -> () -> IntelligenceRankingContext {
         let calendar = Calendar.current
         let history = listeningTelemetry.sessions ?? []
         let analyses = intelligenceLearningCatalog()
         let favorites = favoriteTracks
         let changes = listeningTelemetry.favoriteChanges ?? []
-        let vibe = pulseVibe
+        let vibe = mode ?? pulseVibe
         return {
             let profile = MetalIntelligence.fit(events: history, analyses: analyses,
                 favorites: favorites, previous: previousTrackID, now: date.timeIntervalSince1970,
@@ -219,9 +218,7 @@ extension ViewController {
             self.intelligenceLyricRestore?.cancel()
             self.intelligenceLyricTask?.cancel()
             self.intelligenceLyricProfiles.removeAll()
-            if #available(iOS 26.0, *), IntelligenceBackgroundAnalysis.shared.requested {
-                IntelligenceBackgroundAnalysis.shared.cancel()
-            }
+            IntelligenceBackgroundAnalysis.shared.cancel()
             self.intelligenceIndexer.reset()
             self.listeningTelemetry = ListeningTelemetryDocument()
             self.telemetrySessionFilename = nil
@@ -250,136 +247,295 @@ extension ViewController {
     }
 }
 
-@available(iOS 26.0, *)
 @MainActor
 final class IntelligenceBackgroundAnalysis {
     static let shared = IntelligenceBackgroundAnalysis()
-    private weak var owner: ViewController?
-    private var identifier: String?
-    private var task: BGContinuedProcessingTask?
+    static let title = "Indexing Library"
+    static var indexDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("MetalIntelligence", isDirectory: true)
+    }
+
+    private struct Session: Codable {
+        let identifier: String
+        let date: Date
+        let state: String
+        let reason: String
+        let track: String?
+        let stage: String?
+        let checkpoint: Date?
+        let errorCode: Int?
+
+        var summary: String {
+            [date.formatted(), state, reason, identifier, track, stage,
+             checkpoint.map { "Saved " + $0.formatted() }, errorCode.map { "Error \($0)" }]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+
+    private let worker = IntelligenceIndexer.shared
+    private let scheduler = BGTaskScheduler.shared
+    private let sessionKey = "Metal_IndexingLibraryBackgroundSession"
+    private var lastSession: Session?
     private var timer: Timer?
-    private var pendingAt: Date?
-    private var units = 0
+    private var grant: BGTask?
+    private var foreground = false
+    private var registered = false
+    private var processingQueued = false
+    private var checkingRequests = false
+    private var nextSubmission = Date.distantPast
+    private var submissionRetry = Date.distantPast
+    private var needsLibraryRetry = false
+    private var importRequest: String?
+    private var importIDs: Set<String> = []
 
-    private(set) var status = "Continue indexing when the system allows background work"
-    var requested: Bool { identifier != nil }
+    private var prefix: String { (Bundle.main.bundleIdentifier ?? "") + ".analysis." }
+    private var processingID: String { prefix + "processing" }
+    private var permitted: [String] {
+        Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+    }
+    private(set) var status = "Waiting for library"
+    var interruption: String? { lastSession?.summary }
 
-    func submit(owner: ViewController) {
-        guard !requested, UIApplication.shared.applicationState == .active,
-              let bundle = Bundle.main.bundleIdentifier else { return }
-        let prefix = bundle + ".analysis."
-        let configured = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String]
-        guard configured?.contains(prefix + "*") == true else {
+    func register() {
+        if let data = UserDefaults.standard.data(forKey: sessionKey),
+           let previous = try? JSONDecoder().decode(Session.self, from: data) {
+            lastSession = previous
+            if previous.state == "Running" || previous.state == "Paused" {
+                lastSession = Session(identifier: previous.identifier, date: Date(), state: "Interrupted",
+                    reason: "Process ended. System reason unknown; saved checkpoints retained.",
+                    track: previous.track, stage: previous.stage, checkpoint: previous.checkpoint, errorCode: nil)
+                save()
+            }
+        }
+        guard permitted.contains(processingID) else {
             status = "Background identifiers do not match this signed installation"
             return
         }
-        let snapshot = owner.intelligenceIndexer.snapshot()
-        guard snapshot.libraryRegistered, !owner.tracks.isEmpty, snapshot.workerState != "Completed" else {
-            status = "There is no analysis to continue"
+        registered = scheduler.register(forTaskWithIdentifier: processingID, using: nil) { task in
+            DispatchQueue.main.async { Self.shared.begin(task) }
+        }
+        status = registered ? "Waiting for library" : "iOS rejected registration of Indexing Library"
+    }
+
+    func setForeground(_ active: Bool) {
+        foreground = active
+        reconcile()
+        monitor()
+    }
+
+    /// The continued processing request belongs to this user-initiated import only.
+    /// Deferred processing handles the rest of the library, including subsequent launches.
+    func didImport(_ ids: Set<String>) {
+        guard #available(iOS 26.0, *), ids.count >= 20, foreground,
+              importRequest == nil, grant == nil, permitted.contains(prefix + "*") else { return }
+        let id = prefix + "import." + UUID().uuidString
+        guard scheduler.register(forTaskWithIdentifier: id, using: nil, launchHandler: { task in
+            DispatchQueue.main.async { Self.shared.begin(task) }
+        }) else {
+            record(id, "Failed", "iOS rejected registration of the import request")
             return
         }
-        owner.ensureIntelligenceLibrarySubmitted()
-        self.owner = owner
-        let id = prefix + UUID().uuidString
-        let scheduler = BGTaskScheduler.shared
-        let registered = scheduler.register(forTaskWithIdentifier: id, using: nil) { task in
-            guard let task = task as? BGContinuedProcessingTask else {
-                task.setTaskCompleted(success: false)
-                return
-            }
-            DispatchQueue.main.async { Self.shared.start(task, id: id) }
-        }
-        guard registered else {
-            status = "iOS could not register background analysis"
-            return
-        }
-        let request = BGContinuedProcessingTaskRequest(identifier: id, title: "Finish Library Analysis",
-            subtitle: "Preparing the local audio index")
-        request.strategy = .fail
+        let request = BGContinuedProcessingTaskRequest(identifier: id, title: Self.title,
+            subtitle: "Preparing \(ids.count) imported tracks")
+        request.strategy = .queue
         do {
             try scheduler.submit(request)
-            identifier = id
-            pendingAt = Date()
-            units = 0
-            status = "Waiting for iOS to start analysis"
-            timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-                DispatchQueue.main.async { Self.shared.update() }
-            }
+            importRequest = id
+            importIDs = ids
+            status = "Queued · Waiting for iOS to start the import analysis"
         } catch {
-            status = error.localizedDescription
+            record(id, "Failed", error.localizedDescription, code: (error as NSError).code)
         }
     }
 
-    private func start(_ task: BGContinuedProcessingTask, id: String) {
-        guard identifier == id, let owner else {
-            task.setTaskCompleted(success: false)
+    private func begin(_ task: BGTask) {
+        let id = task.identifier
+        if id == processingID { processingQueued = false }
+        let isImport = id == importRequest
+        guard id == processingID || isImport else {
+            task.setTaskCompleted(success: true)
             return
         }
-        self.task = task
-        let worker = owner.intelligenceIndexer
-        task.expirationHandler = { [weak worker] in
-            worker?.setBackgroundAnalysisEnabled(false)
+        guard grant == nil else {
+            if isImport { importRequest = nil; importIDs.removeAll() }
+            task.setTaskCompleted(success: true)
+            return
+        }
+        grant = task
+        task.expirationHandler = { [worker] in
+            worker.setBackgroundAnalysisEnabled(false)
             DispatchQueue.main.async {
-                guard Self.shared.identifier == id else { return }
-                Self.shared.finish(success: false, "Background analysis ended. Saved checkpoints will resume in Metal.")
+                guard Self.shared.grant?.identifier == id else { return }
+                Self.shared.finish("Expired", "iOS ended the session; system reason unknown. Saved checkpoints will resume.",
+                    success: false, delay: 300)
+            }
+        }
+        needsLibraryRetry = false
+        if !worker.snapshot().libraryRegistered {
+            do {
+                let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                    .appendingPathComponent("All", isDirectory: true)
+                if !FileManager.default.fileExists(atPath: folder.path) {
+                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                }
+                let urls = try LocalAudioFiles.urls(in: folder).sorted { $0.lastPathComponent < $1.lastPathComponent }
+                worker.update(urls: urls, root: Self.indexDirectory) { _, _ in }
+            } catch {
+                needsLibraryRetry = true
+                finish("Interrupted", "Could not open the library: " + error.localizedDescription,
+                    success: true, delay: 900, code: (error as NSError).code)
+                submitProcessing()
+                return
             }
         }
         worker.setBackgroundAnalysisEnabled(true)
-        status = "Background analysis active"
-        update()
+        record(id, "Running", "iOS granted background execution")
+        monitor()
     }
 
-    private func update() {
-        guard requested, let owner else {
-            if requested { finish(success: false, "The library is unavailable") }
-            return
-        }
-        guard let task else {
-            if pendingAt.map({ Date().timeIntervalSince($0) > 30 }) == true {
-                finish(success: false, "iOS did not start background analysis")
+    private func monitor() {
+        let needed = foreground || grant != nil
+        if needed && timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+                DispatchQueue.main.async { Self.shared.reconcile() }
             }
+        } else if !needed {
+            timer?.invalidate()
+            timer = nil
+        }
+    }
+
+    private func reconcile() {
+        let stats = worker.snapshot()
+        guard stats.libraryRegistered, stats.queueReady == true else { return }
+        let hasWork = stats.hasSchedulableWork
+        if let task = grant {
+            let id = task.identifier
+            if let error = stats.storageError {
+                finish("Interrupted", "Index storage: " + error, success: true, delay: 900)
+            } else if !hasWork {
+                let reason = stats.workerState == "Failed" ? "Available stages finished. See skipped tracks and model status." : "Indexing complete"
+                finish("Completed", reason, success: true)
+            } else if !foreground, stats.workerState == "Paused" {
+                let reason = stats.pauseReason ?? "Resource limits"
+                finish("Paused", reason, success: true, delay: 300)
+            } else {
+                status = stats.pauseReason.map { "Paused · " + $0 } ?? "Running · iOS granted background execution"
+                if #available(iOS 26.0, *), let continued = task as? BGContinuedProcessingTask {
+                    let pending = stats.pendingInitialTrackIDs ?? []
+                    let remaining = importIDs.intersection(pending).count
+                    if remaining == 0 {
+                        finish("Completed", "Initial analysis of imported tracks finished. Detailed analysis continues automatically.", success: true)
+                    } else {
+                        continued.progress.totalUnitCount = Int64(importIDs.count)
+                        continued.progress.completedUnitCount = Int64(importIDs.count - remaining)
+                        continued.updateTitle(Self.title, subtitle: stats.pauseReason.map { "Paused · " + $0 }
+                            ?? [stats.inFlightStage ?? stats.phase, stats.activeTrack, "\(remaining) imported tracks remaining"]
+                                .compactMap { $0 }.joined(separator: " · "))
+                    }
+                }
+                if grant != nil, lastSession?.checkpoint != stats.lastCheckpointAt {
+                    let old = lastSession
+                    lastSession = Session(identifier: id, date: old?.date ?? Date(), state: "Running",
+                        reason: old?.reason ?? "iOS granted background execution",
+                        track: stats.lastCheckpointTrack, stage: stats.lastCheckpointStage,
+                        checkpoint: stats.lastCheckpointAt, errorCode: nil)
+                    save()
+                }
+            }
+        }
+        if hasWork, grant == nil { submitProcessing() }
+        else if !hasWork, processingQueued {
+            scheduler.cancel(taskRequestWithIdentifier: processingID)
+            processingQueued = false
+            if grant == nil { status = "No background work remaining" }
+        }
+        if !hasWork, let id = importRequest, grant?.identifier != id {
+            scheduler.cancel(taskRequestWithIdentifier: id)
+            importRequest = nil
+            importIDs.removeAll()
+            record(id, "Completed", "Foreground analysis finished before iOS started the import request")
+        }
+        monitor()
+    }
+
+    private func submitProcessing() {
+        guard registered, !processingQueued, !checkingRequests, Date() >= submissionRetry else { return }
+        checkingRequests = true
+        let id = processingID
+        scheduler.getPendingTaskRequests { requests in
+            let alreadyQueued = requests.contains { $0.identifier == id }
+            DispatchQueue.main.async { Self.shared.submitAfterChecking(alreadyQueued) }
+        }
+    }
+
+    private func submitAfterChecking(_ alreadyQueued: Bool) {
+        checkingRequests = false
+        guard worker.snapshot().hasSchedulableWork || needsLibraryRetry else { return }
+        if alreadyQueued {
+            processingQueued = true
+            if grant == nil { status = "Queued · Waiting for background processing" }
             return
         }
-        let snapshot = owner.intelligenceIndexer.snapshot()
-        if snapshot.workerState == "Completed" {
-            finish(success: true, "Library analysis complete")
-            return
-        }
-        if snapshot.workerState == "Failed" {
-            finish(success: false, snapshot.workerReason ?? "Some analysis stages could not complete")
-            return
-        }
-        let remaining = (snapshot.queuedQuick ?? 0) + snapshot.queuedSurvey + snapshot.queuedDetail
-        units = max(units, max(1, remaining))
-        task.progress.totalUnitCount = Int64(units)
-        task.progress.completedUnitCount = Int64(max(0, units - remaining))
-        let nextStatus = snapshot.pauseReason ?? "\(snapshot.queuedDetail) tracks with detail remaining"
-        if status != nextStatus {
-            status = nextStatus
-            task.updateTitle("Finish Library Analysis", subtitle: status)
+        let request = BGProcessingTaskRequest(identifier: processingID)
+        request.requiresExternalPower = false
+        request.requiresNetworkConnectivity = false
+        request.earliestBeginDate = max(Date().addingTimeInterval(60), nextSubmission)
+        do {
+            try scheduler.submit(request)
+            processingQueued = true
+            if grant == nil { status = "Queued · Waiting for background processing" }
+        } catch {
+            submissionRetry = Date().addingTimeInterval(900)
+            record(processingID, "Failed to schedule", error.localizedDescription, code: (error as NSError).code)
         }
     }
 
     func cancel() {
-        finish(success: false, "Background analysis canceled. Checkpoints saved.")
+        if let id = importRequest { scheduler.cancel(taskRequestWithIdentifier: id) }
+        importRequest = nil
+        importIDs.removeAll()
+        scheduler.cancel(taskRequestWithIdentifier: processingID)
+        processingQueued = false
+        needsLibraryRetry = false
+        if grant != nil { finish("Canceled", "Index was reset at the user's request", success: true) }
     }
 
-    private func finish(success: Bool, _ message: String) {
-        let id = identifier
-        let finishing = task
-        identifier = nil
-        task = nil
-        pendingAt = nil
-        timer?.invalidate()
-        timer = nil
-        owner?.intelligenceIndexer.setBackgroundAnalysisEnabled(false)
-        if let finishing {
-            finishing.expirationHandler = nil
-            if success { finishing.progress.completedUnitCount = finishing.progress.totalUnitCount }
-            finishing.setTaskCompleted(success: success)
-        } else if let id {
-            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id)
+    private func finish(_ state: String, _ reason: String, success: Bool, delay: TimeInterval = 0, code: Int? = nil) {
+        guard let task = grant else { return }
+        grant = nil
+        worker.setBackgroundAnalysisEnabled(false)
+        if task.identifier == importRequest {
+            importRequest = nil
+            importIDs.removeAll()
         }
-        status = message
+        if delay > 0 {
+            nextSubmission = Date().addingTimeInterval(delay)
+            if processingQueued {
+                scheduler.cancel(taskRequestWithIdentifier: processingID)
+                processingQueued = false
+            }
+        }
+        record(task.identifier, state, reason, code: code)
+        task.expirationHandler = nil
+        task.setTaskCompleted(success: success)
+        if delay > 0 { submitProcessing() }
+        monitor()
+    }
+
+    private func record(_ id: String, _ state: String, _ reason: String, code: Int? = nil) {
+        status = state + " · " + reason
+        let stats = worker.snapshot()
+        lastSession = Session(identifier: id, date: Date(), state: state, reason: reason,
+            track: stats.activeTrack ?? stats.lastCheckpointTrack, stage: stats.inFlightStage ?? stats.lastCheckpointStage,
+            checkpoint: stats.lastCheckpointAt, errorCode: code)
+        save()
+    }
+
+    private func save() {
+        if let lastSession, let data = try? JSONEncoder().encode(lastSession) {
+            UserDefaults.standard.set(data, forKey: sessionKey)
+        }
     }
 }

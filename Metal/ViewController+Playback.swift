@@ -134,28 +134,20 @@ extension ViewController {
     // MARK: - Playback Core Engine
 
     func playTrackFromWidget(_ request: MetalWidgetPlaybackRequest) {
-        guard let track = tracks.first(where: { $0.url.lastPathComponent == request.filename }) else {
-            showToast(message: "This song is no longer in your library", success: false)
-            scheduleWidgetRecommendationsPublish(); return
+        let vibe = request.vibe.flatMap(PulseVibe.init(rawValue:)) ?? .forYou
+        let track = tracks.first { $0.url.lastPathComponent == request.filename }
+        if let track {
+            let signature = Track.fileSignature(for: track.url)
+            if request.matches(fileSize: signature.fileSize, modificationDate: signature.modificationDate) {
+                selectPulseVibe(vibe)
+                recordManualSelection(for: track)
+                if activatePulseVibe(preferredTrack: track) { setPlayerPresented(true) }
+                return
+            }
         }
-        let signature = Track.fileSignature(for: track.url)
-        guard request.matches(fileSize: signature.fileSize, modificationDate: signature.modificationDate) else {
-            showToast(message: "This song changed. The widget will refresh.", success: false)
-            scheduleWidgetRecommendationsPublish(); return
-        }
-        if audioPlayer?.url == track.url {
-            if audioPlayer?.isPlaying != true { playOrPause() }
-            setPlayerPresented(true)
-            return
-        }
-        libraryCollection = .all; activeFilter = .all; searchBar.text = ""
-        filterTracks()
-        guard let index = filteredTracks.firstIndex(where: { $0.url == track.url }) else { return }
-        playbackSource = .widget; playbackQueue = filteredTracks; currentPlaybackContext = "ALL SONGS"
-        recordManualSelection(for: track); currentTrackIndex = index
-        if isShuffleEnabled { rebuildShuffleQueue() }
-        playCurrentTrack(); rebuildFiltersRow(); tableView.reloadData()
-        setPlayerPresented(true)
+        showToast(message: "That song is unavailable", success: false)
+        openYourVibe(vibe, autoplay: true)
+        scheduleWidgetRecommendationsPublish()
     }
 
     func playCurrentTrack() {
@@ -209,7 +201,7 @@ extension ViewController {
             }
             audioPlayer?.play()
             startListeningTelemetry(for: track, resumed: (audioPlayer?.currentTime ?? 0) > 1)
-            aidj.prepare(track: track.url, knownBPM: dailyMixVibeCache[track.url.lastPathComponent]?.profile.bpm)
+            aidj.prepare(track: track.url, knownBPM: audioVibeCache[track.url.lastPathComponent]?.profile.bpm)
             prepareUpcomingTrack()
 
             let playbackImpact = UIImpactFeedbackGenerator(style: .medium)
@@ -483,7 +475,7 @@ extension ViewController {
             self.updatePlayerFavoriteButton()
             self.updateRemoteFavoriteCommand()
             self.updatePlayerTheme(with: nextTrack.artwork)
-            self.aidj.prepare(track: nextTrack.url, knownBPM: self.dailyMixVibeCache[nextTrack.url.lastPathComponent]?.profile.bpm)
+            self.aidj.prepare(track: nextTrack.url, knownBPM: self.audioVibeCache[nextTrack.url.lastPathComponent]?.profile.bpm)
             self.prepareUpcomingTrack()
             self.scheduleWidgetRecommendationsPublish()
         }, completion: { [weak self] playerB in

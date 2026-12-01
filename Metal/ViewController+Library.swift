@@ -134,9 +134,6 @@ extension ViewController {
             accessibilityLabel: "Library: \(libraryCollection.title)")
         filtersStackView.addArrangedSubview(allPill)
 
-        let dailyMixPill = createPillButton(title: "Daily Mix", category: .dailyMix)
-        dailyMixPill.menu = makeDailyMixActions()
-        filtersStackView.addArrangedSubview(dailyMixPill)
 
         // 3. "Favorites" Pill
         let favPill = createPillButton(title: "Favorites", category: .favorites)
@@ -261,16 +258,12 @@ extension ViewController {
     @objc func filterPillTapped(_ sender: UIButton) {
         guard let category = objc_getAssociatedObject(sender, &ViewController.categoryAssociationKey) as? FilterCategory else { return }
 
-        let categories: [FilterCategory] = [.all, .dailyMix, .favorites]
+        let categories: [FilterCategory] = [.all, .favorites]
             + playlists.keys.sorted().map { .playlist($0) }
         guard let oldIdx = categories.firstIndex(of: activeFilter),
               let newIdx = categories.firstIndex(of: category) else { return }
 
         activeFilter = category
-        if category == .dailyMix, !UserDefaults.standard.bool(forKey: "Metal_MixShakeHintShown") {
-            UserDefaults.standard.set(true, forKey: "Metal_MixShakeHintShown")
-            showToast(message: "Shake your phone to shake your mix", success: true)
-        }
         filterTracks()
         rebuildFiltersRow()
 
@@ -330,8 +323,6 @@ extension ViewController {
         switch activeFilter {
         case .all:
             return libraryCollection.title.uppercased()
-        case .dailyMix:
-            return dailyMixContextTitle
         case .favorites:
             return "FAVORITES"
         case .playlist(let name):
@@ -347,9 +338,6 @@ extension ViewController {
         switch activeFilter {
         case .all:
             categoryTracks = tracksForLibraryCollection()
-        case .dailyMix:
-            refreshDailyMixIfNeeded()
-            categoryTracks = dailyMixTracks
         case .favorites:
             categoryTracks = tracks.filter { favoriteTracks.contains($0.url.lastPathComponent) }
         case .playlist(let name):
@@ -563,13 +551,12 @@ extension ViewController {
             tracks.sort { $0.title.localizedCompare($1.title) == .orderedAscending }
             refreshIntelligenceIndex(files: audioFiles)
 
-            refreshDailyMixIfNeeded(force: true)
             filterTracks()
             if playbackQueue.isEmpty {
                 playbackSource = .library
                 playbackQueue = tracks
             }
-            prepareDailyMixVibes()
+            prepareAudioVibes()
             Track.preheatArtwork(for: tracks.map(\.url))
             rebuildFiltersRow()
             saveSettings()
@@ -592,6 +579,7 @@ extension ViewController {
         }
 
         scheduleWidgetRecommendationsPublish()
+        if UIApplication.shared.applicationState == .active { YourVibeNotifications.shared.update(for: self) }
     }
 
     func applyLoadedTrackMetadata(_ loaded: [String: TrackMetadataSnapshot]) {
@@ -612,7 +600,6 @@ extension ViewController {
         tracks.sort { $0.title.localizedCompare($1.title) == .orderedAscending }
         let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         playbackQueue = playbackQueue.compactMap { byID[$0.url.lastPathComponent] }
-        refreshDailyMixIfNeeded(force: true)
         filterTracks()
 
         if let currentFilename = playingFilename ?? selectedFilename,
@@ -639,38 +626,74 @@ extension ViewController {
     }
 
     func publishWidgetRecommendations() {
-        widgetPublishWorkItem?.cancel(); widgetPublishWorkItem = nil
+        widgetPublishWorkItem?.cancel()
+        widgetPublishWorkItem = nil
+        let now = Date()
+        let bits = listeningTelemetry.sessions?.last?.timestamp ?? 0
+        let changedFavorites = listeningTelemetry.favoriteChanges?.last?.timestamp ?? 0
+        let preferenceRevision = max(bits, changedFavorites)
+        let featureCount = intelligenceAnalyses.values.filter { !$0.embedding.isEmpty }.count
+        let elapsed = lastWidgetSelection.map { now.timeIntervalSince($0) } ?? .infinity
+        let libraryChanged = widgetLibraryRevision != libraryLoadGeneration
+        let preferencesChanged = widgetPreferenceRevision != preferenceRevision || featureCount != widgetFeatureCount
+        guard libraryChanged || elapsed >= 8 * 3600 ||
+            elapsed >= 15 * 60 && preferencesChanged ||
+            widgetFeatureCount == 0 && featureCount > 0 else { return }
+        lastWidgetSelection = now
+        widgetLibraryRevision = libraryLoadGeneration
+        widgetPreferenceRevision = preferenceRevision
+        widgetFeatureCount = featureCount
         widgetPublicationGeneration += 1
         let generation = widgetPublicationGeneration
-        let playing = currentPlaybackTrack().flatMap { current in tracks.first { $0.url == current.url } }
-        let recent = persistedSettings.lastTrackFile.flatMap { name in tracks.first { $0.url.lastPathComponent == name } }
-        let candidates = [playing, recent].compactMap { $0 } + Array(dailyMixTracks.prefix(3)) + Array(tracks.prefix(3))
-        // Extract and resize only the displayed cover, off the playback/UI thread.
-        widgetPublicationQueue.async { [weak self] in
-            var records: [MetalWidgetTrack] = []
-            for track in candidates {
-                let signature = Track.fileSignature(for: track.url)
-                guard signature.fileSize >= 0 else { continue }
-                records = [MetalWidgetTrack(id: track.url.lastPathComponent, title: String(track.title.prefix(1024)),
-                    artist: track.artist == "Unknown Artist" ? "" : String(track.artist.prefix(1024)),
-                    artworkData: makeWidgetArtworkData(track.artwork),
-                    fileSize: signature.fileSize, modificationDate: signature.modificationDate)]
-                break
+        let playing = currentPlaybackTrack()?.url.lastPathComponent
+        let recent = pulseRecentListeningIDs
+        let vibe = pulseVibe
+        let seed = UInt64(max(0, now.timeIntervalSince1970 / MetalWidgetBridge.recommendationInterval))
+        let work = intelligenceRankingWork(from: vibeCandidates(now: now), previousTrackID: playing,
+            recentTrackIDs: recent, reservedTrackIDs: [], previousUpcoming: [], seed: seed, mode: vibe, date: now)
+        let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+        let pipeline = widgetPublicationQueue
+        pipeline.async { [weak self] in
+            let previous = MetalWidgetBridge.load()?.tracks.map(\.id) ?? []
+            let context = work()
+            var ranked = context.rank(.expanded).map(\.trackID)
+            if ranked.isEmpty, context.vibe != .forYou {
+                var fallback = context
+                fallback.vibe = .forYou
+                ranked = fallback.rank(.expanded).map(\.trackID)
             }
-            let exportedRecords = records
+            // If all tracks were just rejected, preserve the ranker's exclusions
+            // and keep the last valid widget until an eligible candidate exists.
+            if ranked.isEmpty, previous.contains(where: { byID[$0] != nil }) { return }
+            let ids = MetalWidgetBridge.sample(ranked, excluding: Set(previous), seed: seed, count: 3)
+            let records: [MetalWidgetTrack] = ids.compactMap { id in
+                guard let track = byID[id] else { return nil }
+                let signature = Track.fileSignature(for: track.url)
+                guard signature.fileSize >= 0 else { return nil }
+                return MetalWidgetTrack(id: id, title: String(track.title.prefix(1024)),
+                    artist: track.artist == "Unknown Artist" ? "" : String(track.artist.prefix(1024)),
+                    artworkData: makeWidgetArtworkData(track.artwork), fileSize: signature.fileSize,
+                    modificationDate: signature.modificationDate, vibe: vibe.rawValue)
+            }
             DispatchQueue.main.async {
                 guard let self, self.widgetPublicationGeneration == generation,
-                      exportedRecords != self.lastPublishedWidgetTracks else { return }
-                let snapshot = MetalWidgetSnapshot(updatedAt: Date(), tracks: exportedRecords)
-                self.widgetPublicationQueue.async { [weak self] in
+                      records != self.lastPublishedWidgetTracks else { return }
+                let snapshot = MetalWidgetSnapshot(updatedAt: now, tracks: records)
+                pipeline.async { [weak self] in
                     do {
                         try MetalWidgetBridge.save(snapshot)
                         DispatchQueue.main.async {
                             guard let self, self.widgetPublicationGeneration == generation else { return }
-                            self.lastPublishedWidgetTracks = exportedRecords
+                            self.lastPublishedWidgetTracks = records
                             WidgetCenter.shared.reloadTimelines(ofKind: MetalWidgetBridge.kind)
                         }
-                    } catch { print("Widget snapshot could not be shared: \(error.localizedDescription)") }
+                    } catch {
+                        print("Widget snapshot could not be shared: \(error.localizedDescription)")
+                        DispatchQueue.main.async {
+                            guard let self, self.widgetPublicationGeneration == generation else { return }
+                            self.lastWidgetSelection = nil
+                        }
+                    }
                 }
             }
         }
@@ -713,12 +736,12 @@ extension ViewController {
         }
         let songsDir = songsDirectoryURL
 
-        var importCount = 0
+        var imported = Set<String>()
         for url in urls {
             let shouldAccess = url.startAccessingSecurityScopedResource()
             do {
                 try LocalAudioFiles.copy(url, into: songsDir)
-                importCount += 1
+                imported.insert(url.lastPathComponent)
                 trackImportedAt[url.lastPathComponent] = Date().timeIntervalSince1970
             } catch {
                 print("Failed to import audio: \(error)")
@@ -730,7 +753,8 @@ extension ViewController {
         }
 
         loadLocalTracks()
-        showToast(message: "Imported \(importCount) song(s)", success: true)
+        IntelligenceBackgroundAnalysis.shared.didImport(imported)
+        showToast(message: "Imported \(imported.count) song(s)", success: true)
     }
 
     func removeFromPlaylist(track: Track, name: String) {
@@ -767,7 +791,6 @@ extension ViewController {
         }
 
         playbackQueue.removeAll { $0.url == track.url }
-        dailyMixTracks.removeAll { $0.url == track.url }
         if let playingURL, playingURL != track.url {
             currentTrackIndex = playbackQueue.firstIndex { $0.url == playingURL }
         }

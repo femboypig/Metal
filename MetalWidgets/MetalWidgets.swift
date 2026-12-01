@@ -18,12 +18,27 @@ struct MetalTimelineProvider: TimelineProvider {
         completion(context.isPreview ? .preview : current())
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<MetalWidgetEntry>) -> Void) {
-        // The shown track is stable. Never rotate it independently of the app.
-        let entry = current()
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(3600))))
+        let now = Date()
+        guard let snapshot = MetalWidgetBridge.load(), !snapshot.tracks.isEmpty else {
+            completion(Timeline(entries: [MetalWidgetEntry(date: now, track: nil)], policy: .after(now.addingTimeInterval(3600))))
+            return
+        }
+        let index = MetalWidgetBridge.recommendationIndex(snapshot, at: now)
+        let entries = snapshot.tracks.indices.dropFirst(index).map { offset in
+            MetalWidgetEntry(date: offset == index ? now : snapshot.updatedAt.addingTimeInterval(
+                Double(offset) * MetalWidgetBridge.recommendationInterval), track: snapshot.tracks[offset])
+        }
+        completion(Timeline(entries: entries, policy: .after((entries.last?.date ?? now).addingTimeInterval(
+            MetalWidgetBridge.recommendationInterval))))
     }
+
     private func current() -> MetalWidgetEntry {
-        MetalWidgetEntry(date: Date(), track: MetalWidgetBridge.load()?.tracks.first)
+        let now = Date()
+        let track = MetalWidgetBridge.load().flatMap { snapshot in
+            let index = MetalWidgetBridge.recommendationIndex(snapshot, at: now)
+            return snapshot.tracks.indices.contains(index) ? snapshot.tracks[index] : nil
+        }
+        return MetalWidgetEntry(date: now, track: track)
     }
 }
 
@@ -52,12 +67,12 @@ struct MetalSquareWidgetView: View {
                 }
                 Spacer(minLength: 7)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.track?.title ?? "Your music")
+                    Text(entry.track?.title ?? "Your Vibe")
                         .font(.system(size: min(18, side * 0.095), weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
-                    Text(entry.track.map { $0.artist.isEmpty ? "Metal" : $0.artist } ?? "Open Metal")
+                    Text(entry.track.map { $0.artist.isEmpty ? "Metal" : $0.artist } ?? "Open your library")
                         .font(.system(size: min(16, side * 0.085), weight: .regular))
                         .foregroundStyle(.white.opacity(0.65))
                         .lineLimit(1)

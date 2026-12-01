@@ -51,8 +51,8 @@
 		04C7504596FA5DF98520F8F2 /* AIDJEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C766D736C95B5AB14A99E4 /* AIDJEngine.swift */; };
 		A1B2C3D4E5F6000000000001 /* ListeningTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */; };
 		D10000000000000000000001 /* DailyMixEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000011 /* DailyMixEngine.swift */; };
-		D10000000000000000000002 /* DailyMixNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000012 /* DailyMixNotifications.swift */; };
-		D10000000000000000000003 /* ViewController+DailyMix.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000013 /* ViewController+DailyMix.swift */; };
+		D10000000000000000000002 /* YourVibeNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000012 /* YourVibeNotifications.swift */; };
+		D10000000000000000000003 /* ViewController+VibeCandidates.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000013 /* ViewController+VibeCandidates.swift */; };
 		D10000000000000000000004 /* AudioVibeAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000014 /* AudioVibeAnalyzer.swift */; };
 		04C788C49DE35B4C95A22DD0 /* ViewController+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C756E07FB9583797B0D91A /* ViewController+Library.swift */; };
 		04C7931A17715DE793C71547 /* Track.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7BAD1435D5DFEB64C61A0 /* Track.swift */; };
@@ -160,8 +160,8 @@
 		04C766D736C95B5AB14A99E4 /* AIDJEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIDJEngine.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningTelemetry.swift; sourceTree = "<group>"; };
 		D10000000000000000000011 /* DailyMixEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyMixEngine.swift; sourceTree = "<group>"; };
-		D10000000000000000000012 /* DailyMixNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyMixNotifications.swift; sourceTree = "<group>"; };
-		D10000000000000000000013 /* ViewController+DailyMix.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+DailyMix.swift"; sourceTree = "<group>"; };
+		D10000000000000000000012 /* YourVibeNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YourVibeNotifications.swift; sourceTree = "<group>"; };
+		D10000000000000000000013 /* ViewController+VibeCandidates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+VibeCandidates.swift"; sourceTree = "<group>"; };
 		D10000000000000000000014 /* AudioVibeAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioVibeAnalyzer.swift; sourceTree = "<group>"; };
 		04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Playback.swift"; sourceTree = "<group>"; };
 		04C791FFC8FB56E8AEAB06A7 /* InputSubmitWrapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSubmitWrapper.swift; sourceTree = "<group>"; };
@@ -297,8 +297,8 @@
 				F30000000000000000000012 /* ViewController+MixSession.swift */,
 				F30000000000000000000011 /* MixSessionEngine.swift */,
 				D10000000000000000000011 /* DailyMixEngine.swift */,
-				D10000000000000000000012 /* DailyMixNotifications.swift */,
-				D10000000000000000000013 /* ViewController+DailyMix.swift */,
+				D10000000000000000000012 /* YourVibeNotifications.swift */,
+				D10000000000000000000013 /* ViewController+VibeCandidates.swift */,
 				D10000000000000000000014 /* AudioVibeAnalyzer.swift */,
 				04C7BAD1435D5DFEB64C61A0 /* Track.swift */,
 				04C7B9DF903C58FF8783CA0D /* BottomSheetItem.swift */,
@@ -501,8 +501,8 @@
 				F30000000000000000000002 /* ViewController+MixSession.swift in Sources */,
 				F30000000000000000000001 /* MixSessionEngine.swift in Sources */,
 				D10000000000000000000001 /* DailyMixEngine.swift in Sources */,
-				D10000000000000000000002 /* DailyMixNotifications.swift in Sources */,
-				D10000000000000000000003 /* ViewController+DailyMix.swift in Sources */,
+				D10000000000000000000002 /* YourVibeNotifications.swift in Sources */,
+				D10000000000000000000003 /* ViewController+VibeCandidates.swift in Sources */,
 				D10000000000000000000004 /* AudioVibeAnalyzer.swift in Sources */,
 				04C7931A17715DE793C71547 /* Track.swift in Sources */,
 				04C7421C08465A9FA4875C44 /* BottomSheetItem.swift in Sources */,

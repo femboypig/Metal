@@ -4,6 +4,16 @@ import AVFoundation
 @main
 enum PulseExperienceChecks {
     static func main() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let invitation = PulseInvitation.nextDate(after: now, lastScheduled: nil, listeningHours: [12, 12, 19], calendar: calendar)
+        precondition(invitation > now && calendar.component(.hour, from: invitation) == 12)
+        let next = PulseInvitation.nextDate(after: invitation, lastScheduled: invitation, listeningHours: [12], calendar: calendar)
+        precondition(!calendar.isDate(invitation, inSameDayAs: next))
+        precondition(PulseInvitation.modes(hour: 14, recent: []).first == .discover)
+        precondition(PulseInvitation.modes(hour: 14, recent: [.discover]).first == .forYou)
+        precondition(Set(PulseInvitation.modes(hour: 20, recent: [.rediscover, .discover])) == Set(PulseVibe.allCases))
         for isVibe in [false, true] {
             for isPlaying in [false, true] {
                 let state = PulseHeroState(hasPlayer: true, isVibe: isVibe,

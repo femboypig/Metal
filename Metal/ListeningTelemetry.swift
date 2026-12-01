@@ -80,7 +80,7 @@ extension ViewController {
         telemetrySessionWasManual = pendingManualSelection == filename
         telemetrySessionFavoriteAtStart = favoriteTracks.contains(filename)
         pendingManualSelection = nil
-        telemetrySessionMixID = isContinuousMix ? dailyMixID : nil
+        telemetrySessionMixID = isContinuousMix ? mixSessionID : nil
         pendingListeningEndReason = .selection
         telemetryLastUptime = ProcessInfo.processInfo.systemUptime
         telemetrySessionFilename = filename
@@ -175,7 +175,6 @@ extension ViewController {
         listeningTelemetry.sessions = Array(sessions.filter {
             date.timeIntervalSince1970 - $0.timestamp < 90 * 86_400
         }.suffix(1000))
-        listeningTelemetry.dailyMixQuality = ListeningQuality.dailyMix(in: listeningTelemetry.sessions ?? [])
         telemetrySessionFilename = nil
         intelligenceIndexer.setPlaybackTrack(nil)
         telemetryLastPlaybackTime = 0

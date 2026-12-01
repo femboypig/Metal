@@ -237,7 +237,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     private func updateLiveSnapshot() {
         guard let snapshot = owner?.intelligenceIndexer.snapshot() else { return }
         if snapshot.snapshotAt == stats.snapshotAt {
-            if #available(iOS 26.0, *), lastBackgroundStatus != IntelligenceBackgroundAnalysis.shared.status, !picker { rebuild() }
+            if lastBackgroundStatus != IntelligenceBackgroundAnalysis.shared.status, !picker { rebuild() }
             return
         }
         stats = snapshot
@@ -421,6 +421,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         let completed = stats.coverage.filter {
             stats.skipped[$0.key] == nil && ($0.value.completedSurvey ?? ($0.value.dsp >= 0.999))
         }.count
+        let background = IntelligenceBackgroundAnalysis.shared
+        lastBackgroundStatus = background.status
         let progress = expected > 0 ? min(100, 100 * completed / expected) : 0
         rows = [
             ("Models", [
@@ -435,7 +437,14 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Lyric semantics", owner?.intelligenceLyricError ?? "\(owner?.intelligenceLyricProfiles.count ?? 0) indexed texts · CPU · \(LyricSemanticProfile.revision)", nil),
                 ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(TranscribedMusic.descriptorIDs.count) note-derived + \(model?.descriptorIDs.count ?? 0) MERT tags and emotion · \(MusicSourceModel.manifest?.labels.count ?? 0) instrument/voice labels before deduplication · \(VocalAnalysis.ids.count) vocal stem descriptors", nil)
             ]),
-            ("Index & device", [
+            ("Indexing Library", [
+                ("Overall progress", stats.queueReady == true
+                    ? "\(stats.completedTracks ?? 0) complete · \(stats.pendingTrackIDs?.count ?? 0) pending · \(stats.skipped.count) skipped"
+                    : "Restoring checkpoints", nil),
+                ("Background execution", background.status, nil),
+                ("Last background session", background.interruption, nil),
+                ("Current checkpoint", stats.activeCheckpoint, nil),
+                ("Checkpoints saved this session", stats.savedCheckpoints.map(String.init), nil),
                 ("DSP survey", "\(completed)/\(expected) · \(progress)%", nil),
                 ("Library / submitted / discovered / eligible / skipped", "\(owner?.tracks.count ?? 0) / \(stats.submittedFiles) / \(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
                 ("Queued DSP / detail", "\(stats.queuedSurvey) / \(stats.queuedDetail)", nil),
@@ -463,8 +472,12 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Last note inference", "\(format(stats.pitchInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
                 ("Process RSS / peak RSS", "\(device.residentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") / \(device.peakResidentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") MiB", nil),
                 ("Thermal / Low Power", "\(device.thermal) / \(device.lowPower ? "On" : "Off")", nil),
-                ("Errors", "\(stats.errorCount)", nil)
-            ]),
+                ("Recoverable errors and skipped work", "\(stats.errorCount) recorded · \(stats.skipped.count) skipped", nil)
+            ] + (stats.pendingStages ?? [:]).sorted { $0.key < $1.key }.map { name, count in
+                let complete = stats.completedStages?[name] ?? 0
+                let blocked = stats.blockedStages?.contains(name) == true
+                return (name, blocked ? "Unavailable · \(count) pending" : "\(complete) complete · \(count) pending", nil)
+            }),
             ("Track Inspector", [
                 ("Choose a track", inspectorID.map(titleFor), { [weak self] in self?.chooseTrack() }),
                 ("Analyze selected track", inspectorID == nil ? "Select a track first" : "Prioritize analysis without deleting its cache",
@@ -498,17 +511,6 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             }))
         }
         if !stats.skipped.isEmpty { rows.append(("Skipped tracks", stats.skipped.sorted { $0.key < $1.key }.map { (titleFor($0.key), $0.value, nil) })) }
-        if #available(iOS 26.0, *) {
-            let background = IntelligenceBackgroundAnalysis.shared
-            lastBackgroundStatus = background.status
-            let title = background.requested ? "Cancel background analysis" : "Finish Library Analysis"
-            rows.insert(("Background analysis", [(title, background.status, { [weak self] in
-                guard let self, let owner = self.owner else { return }
-                if background.requested { background.cancel() }
-                else { background.submit(owner: owner) }
-                self.rebuild()
-            })]), at: min(2, rows.count))
-        }
         if !stats.errors.isEmpty { rows.append(("Recent errors", stats.errors.suffix(20).map { (titleFor($0.trackID), $0.error, nil) })) }
         if let id = stats.tracedTrack {
             rows.append(("Analysis log · " + titleFor(id), stats.trace.map {

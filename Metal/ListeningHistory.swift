@@ -175,6 +175,8 @@ struct ListeningSessionEvent: Codable {
 
 enum ListeningSource: String, Codable {
     case library, dailyMix, favorites, playlist, widget, trackVibe, pulseVibe
+
+    var restoredPlaybackSource: Self { self == .dailyMix ? .pulseVibe : self }
 }
 
 enum ListeningEndReason: String, Codable {

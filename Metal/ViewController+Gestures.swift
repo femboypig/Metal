@@ -11,7 +11,7 @@ extension ViewController {
     // MARK: - Gestures & Category Swipe Actions
     
     @objc func handleSwipe(_ gesture: UISwipeGestureRecognizer) {
-        let categories: [FilterCategory] = [.all, .dailyMix, .favorites]
+        let categories: [FilterCategory] = [.all, .favorites]
             + playlists.keys.sorted().map { .playlist($0) }
         guard let currentIndex = categories.firstIndex(of: activeFilter) else { return }
         
@@ -345,13 +345,16 @@ extension ViewController {
             let restored = savedQueue.restored(availableIDs: Set(byID.keys), currentTrackID: persistedSettings.lastTrackFile)
             playbackQueue = restored.ids.compactMap { byID[$0] }
             if playbackQueue.isEmpty { playbackQueue = tracks }
-            playbackSource = ListeningSource(rawValue: savedQueue.source) ?? .library
+            let savedSource = ListeningSource(rawValue: savedQueue.source) ?? .library
+            playbackSource = savedSource.restoredPlaybackSource
             vibeSeedFilename = savedQueue.seedTrackID.flatMap { byID[$0] == nil ? nil : $0 }
             if playbackSource == .trackVibe && vibeSeedFilename == nil { playbackSource = .library }
-            currentPlaybackContext = playbackSource == .library ? "ALL SONGS" : savedQueue.context
+            if savedSource == .dailyMix { pulseVibe = .forYou }
+            currentPlaybackContext = playbackSource == .pulseVibe ? "YOUR VIBE · \(pulseVibe.title.uppercased())"
+                : playbackSource == .library ? "ALL SONGS" : savedQueue.context
             currentTrackIndex = restored.index
             mixSessionRecentIDs = Array((listeningTelemetry.sessions ?? [])
-                .filter { $0.source == playbackSource }.suffix(MixSessionEngine.retainedHistoryCount).map(\.filename))
+                .filter { $0.source.restoredPlaybackSource == playbackSource }.suffix(MixSessionEngine.retainedHistoryCount).map(\.filename))
         }
         isShuffleEnabled = persistedSettings.shuffleEnabled
         isRepeatEnabled = persistedSettings.repeatEnabled
@@ -359,7 +362,6 @@ extension ViewController {
             shuffledIndices = Array(playbackQueue.indices)
             shuffledPosition = currentTrackIndex ?? 0
         }
-        if playbackSource == .dailyMix { currentPlaybackContext = dailyMixContextTitle }
         playerHeaderLabel?.text = currentPlaybackContext
 
         if let lastFile = persistedSettings.lastTrackFile {

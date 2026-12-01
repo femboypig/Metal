@@ -76,6 +76,7 @@ final class IntelligenceModelCall {
 
 /// Single worker, short PCM windows, no audio session or playback engine changes.
 final class IntelligenceIndexer {
+    static let shared = IntelligenceIndexer()
     struct AudioWindow {
         let samples: [Float]
         let stereoSideEnergy: Float?
@@ -95,9 +96,33 @@ final class IntelligenceIndexer {
         var id: String { url.lastPathComponent }
     }
 
+    private struct FailureCheckpoint: Codable {
+        let trackID: String
+        let size: Int
+        let modified: Date
+        let revision: String
+        let stage: String
+        let attempts: Int
+        let lastError: String
+        let lastAttempt: Date
+        let lastSuccessfulCheckpoint: Date?
+    }
+
+    private var retryRecords: [String: FailureCheckpoint] = [:]
+    private var retryAt: Date?
+    private static var failureRevision: String {
+        [String(describing: IntelligenceAnalysis.revision), String(describing: MusicDSP.rhythmRevision),
+         String(describing: TranscribedMusic.revision), String(describing: VocalAnalysis.revision),
+         String(describing: FragmentRetrieval.revision), MusicTagModel.manifest?.revision ?? "",
+         MusicSourceModel.manifest?.revision ?? ""].joined(separator: "|")
+    }
+
     private let queue = DispatchQueue(label: "metal.intelligence.index", qos: .utility)
     private let logger = Logger(subsystem: "Metal", category: "Intelligence")
     private var jobs: [Job] = []
+    private static let detailStages = ["Dense MERT", "Loudness / true peak", "Basic Pitch", "YAMNet", "Open-Unmix",
+        "Music tags", "Supplemental tags", "Fragment retrieval"]
+
     private struct Pending {
         let quick: Bool
         let survey: Bool
@@ -184,15 +209,19 @@ final class IntelligenceIndexer {
         snapshotLock.lock()
         submittedRevision += 1
         let revision = submittedRevision
+        published.queueReady = false
         published.submittedFiles = urls.count
         published.phase = "Library submitted"
         published.snapshotAt = Date()
         snapshotLock.unlock()
         queue.async {
             self.workerRevision = revision
+            self.hydrating = true
             self.root = root
             self.report = report
             self.pending.removeAll()
+            self.retryRecords.removeAll()
+            self.retryAt = nil
             self.stalledBatches.removeAll()
             self.detailOrder.removeAll()
             self.richCache.removeAll()
@@ -252,6 +281,7 @@ final class IntelligenceIndexer {
         for job in jobs[offset..<end] {
             autoreleasepool {
                 let cached = read(job)
+                restoreRetry(for: job)
                 updatePending(job.id, from: cached)
                 if let cached {
                     if let file = cacheURL(for: job.id),
@@ -319,6 +349,8 @@ final class IntelligenceIndexer {
             self.hydrating = false
             self.releaseModels()
             self.pending.removeAll()
+            self.retryRecords.removeAll()
+            self.retryAt = nil
             self.stalledBatches.removeAll()
             self.detailOrder.removeAll()
             self.richCache.removeAll()
@@ -522,7 +554,28 @@ final class IntelligenceIndexer {
             for entry in entries {
                 for step in entry.detail { allStages[step, default: 0] += 1 }
             }
-            result.pendingStages = allStages
+            result.queueReady = !hydrating && result.libraryRegistered
+            result.pendingTrackIDs = Set(pending.compactMap { id, work in
+                (work.quick && !neuralUnavailable) || work.survey || !work.detail.subtracting(blocked).isEmpty ? id : nil
+            }).union(priorityIDs).union(neuralUnavailable ? [] : Array(replayWindows.keys))
+            result.pendingInitialTrackIDs = Set(pending.compactMap { id, work in
+                (work.quick && !neuralUnavailable) || work.survey ? id : nil
+            })
+            let stages = ["Quick MERT", "DSP survey"] + Self.detailStages
+            result.pendingStages = Dictionary(uniqueKeysWithValues: stages.map { ($0, allStages[$0, default: 0]) })
+            var completed: [String: Int] = [:]
+            var completedTracks = 0
+            for (id, work) in pending {
+                guard let coverage = result.coverage[id] else { continue }
+                if coverage.segments > 0 { completed["Quick MERT", default: 0] += 1 }
+                if !work.survey { completed["DSP survey", default: 0] += 1 }
+                for name in Self.detailStages where !blocked.contains(name) && !work.detail.contains(name) {
+                    completed[name, default: 0] += 1
+                }
+                if !work.quick && !work.survey && work.detail.isEmpty { completedTracks += 1 }
+            }
+            result.completedStages = completed
+            result.completedTracks = completedTracks
             result.blockedStages = blocked.sorted()
             result.priorityTracks = self.priorityIDs
             result.playbackTrack = self.playbackID
@@ -544,7 +597,7 @@ final class IntelligenceIndexer {
             } else if result.inFlightStage != nil {
                 result.workerState = "Running"
             } else if result.queuedQuick == 0 && result.queuedSurvey == 0 && result.queuedDetail == 0 {
-                let failures = !result.skipped.isEmpty || allStages.keys.contains { blocked.contains($0) }
+                let failures = !result.skipped.isEmpty || allStages.contains { blocked.contains($0.key) && $0.value > 0 }
                 result.workerState = failures ? "Failed" : "Completed"
                 if failures { result.workerReason = "Some tracks or models could not complete. See Errors and model status." }
             } else {
@@ -562,6 +615,7 @@ final class IntelligenceIndexer {
         if let error = diagnostics.storageError { return "Index storage: " + error }
         if !enabled { return "App inactive" }
         if ProcessInfo.processInfo.systemUptime < memoryResumeAt { return "Memory warning cooldown" }
+        if let retryAt, retryAt > Date() { return "Waiting to retry a recoverable file access error" }
         let (thermal, lowPower) = environment()
         if lowPower { return "Low Power Mode" }
         if thermal.rawValue >= ProcessInfo.ThermalState.critical.rawValue { return "Thermal limit (Critical)" }
@@ -599,6 +653,9 @@ final class IntelligenceIndexer {
             result = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: bytes)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             return nil
+        } catch let error as CocoaError where error.code == .fileReadNoPermission {
+            diagnostics.storageError = error.localizedDescription
+            return nil
         } catch {
             diagnostics.skipped[job.id] = "Existing checkpoint is unreadable and was preserved: " + error.localizedDescription
             return nil
@@ -607,6 +664,26 @@ final class IntelligenceIndexer {
               result.embedding.count == 1536 || result.embedding.isEmpty else { return nil }
         remember(result, id: job.id)
         return result
+    }
+
+    private func retryURL(_ job: Job) -> URL? {
+        cacheURL(for: job.id)?.deletingPathExtension().appendingPathExtension("retry")
+    }
+
+    private func restoreRetry(for job: Job) {
+        guard let url = retryURL(job), let data = try? Data(contentsOf: url),
+              let record = try? PropertyListDecoder().decode(FailureCheckpoint.self, from: data),
+              record.trackID == job.id, record.size == job.size, record.modified == job.modified,
+              record.revision == Self.failureRevision else { return }
+        retryRecords[job.id] = record
+        if record.attempts >= 3 {
+            diagnostics.skipped[job.id] = "\(record.stage) · \(record.lastError)"
+        }
+    }
+
+    private func clearRetry(for job: Job) {
+        guard retryRecords.removeValue(forKey: job.id) != nil, let url = retryURL(job) else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     private func persist(_ result: IntelligenceAnalysis, for job: Job) throws {
@@ -625,9 +702,17 @@ final class IntelligenceIndexer {
         diagnostics.cacheEntries += previousSize == nil ? 1 : 0
         diagnostics.indexBytes += data.count - (previousSize ?? 0)
         remember(result, id: job.id)
+        diagnostics.savedCheckpoints = (diagnostics.savedCheckpoints ?? 0) + 1
+        diagnostics.activeCheckpoint = checkpointDescription(result)
         diagnostics.lastCheckpointAt = Date()
         diagnostics.lastCheckpointTrack = job.id
         diagnostics.lastCheckpointStage = result.checkpointStage ?? diagnostics.phase
+    }
+
+    private func checkpointDescription(_ result: IntelligenceAnalysis?) -> String? {
+        guard let result else { return nil }
+        let survey = result.survey
+        return "\(result.segments.count) MERT windows · DSP \(Int(survey?.coveredUntil ?? 0)) s · dense \(Int(result.detailCursor ?? 0)) s · \(survey?.soundSources?.frames.count ?? 0) YAMNet windows · \(survey?.vocal?.windows.count ?? 0) vocal windows"
     }
 
     private func probesCurrent(_ result: IntelligenceAnalysis) -> Bool {
@@ -641,8 +726,12 @@ final class IntelligenceIndexer {
 
     private func unavailableDetails() -> Set<String> {
         var unavailable = Set<String>()
-        if neuralUnavailable { unavailable.insert("Dense MERT") }
-        if diagnostics.tagError != nil { unavailable.insert("Music tags") }
+        if neuralUnavailable {
+            unavailable.formUnion(["Quick MERT", "Dense MERT"])
+        }
+        if FragmentRetrieval.matrix == nil { unavailable.insert("Fragment retrieval") }
+        if diagnostics.tagError != nil || MusicTagModel.manifest == nil { unavailable.insert("Music tags") }
+        if MusicTagModel.supplemental == nil { unavailable.insert("Supplemental tags") }
         if pitchUnavailable || pitchURL == nil { unavailable.insert("Basic Pitch") }
         if sourceUnavailable || soundSources == nil || MusicSourceModel.manifest == nil { unavailable.insert("YAMNet") }
         if sourceUnavailable || vocalUnavailable || vocalSeparator == nil || soundSources == nil
@@ -670,7 +759,8 @@ final class IntelligenceIndexer {
             (survey?.soundSources?.cursor ?? 0) < duration - 0.0001 { stages.insert("YAMNet") }
         if result == nil || survey?.vocal?.revision != VocalAnalysis.revision ||
             (survey?.vocal?.cursor ?? 0) < duration - 0.0001 { stages.insert("Open-Unmix") }
-        if let result, !probesCurrent(result) { stages.insert("Music tags") }
+        if result == nil || result.map({ !probesCurrent($0) }) == true { stages.insert("Music tags") }
+        if result == nil || result.map({ !fragmentsCurrent($0) }) == true { stages.insert("Fragment retrieval") }
         if let result, !result.segments.isEmpty, MusicTagModel.supplemental != nil,
            result.supplementalProbeRevision != MusicTagModel.manifest?.supplementalRevision {
             stages.insert("Supplemental tags")
@@ -678,7 +768,7 @@ final class IntelligenceIndexer {
         let rawSurvey = result.map { candidate in
             let dspDone = candidate.survey?.dspComplete ?? ((candidate.survey?.coveredUntil ?? 0) >= duration - 0.02)
             return !dspDone || candidate.survey?.rhythmRevision != MusicDSP.rhythmRevision
-                || !fragmentsCurrent(candidate) || !probesCurrent(candidate)
+
         } ?? true
         pending[id] = Pending(quick: result.map { $0.embedding.isEmpty && ($0.quickScanAttempts ?? 0) < 3 } ?? true,
                               survey: rawSurvey, detail: stages)
@@ -759,6 +849,7 @@ final class IntelligenceIndexer {
         }
         preferPriority = special == nil
         let cached = read(job)
+        if diagnostics.storageError != nil { schedule(delay: 30); return }
         if diagnostics.skipped[job.id] != nil {
             pending.removeValue(forKey: job.id)
             replayWindows.removeValue(forKey: job.id)
@@ -774,8 +865,10 @@ final class IntelligenceIndexer {
             schedule()
             return
         }
-        let surveying = replay == nil && pending[job.id]?.survey == true
-        diagnostics.phase = surveying ? "DSP survey" : "Detailed analysis"
+        let surveying = replay == nil && (pending[job.id]?.survey == true ||
+            pending[job.id]?.detail.contains("Music tags") == true && diagnostics.tagError == nil)
+        diagnostics.phase = surveying ? "DSP Survey" : "Detailed analysis"
+        diagnostics.activeCheckpoint = checkpointDescription(cached)
         stage(job.id, "Open audio and decode")
         log(job.id, "Checkpoint", cached == nil ? "Starting with an empty cache" : "Resuming saved windows")
         let queuedReplays = replay == nil ? [] : replayWindows[job.id] ?? []
@@ -817,35 +910,72 @@ final class IntelligenceIndexer {
                 detailOrder.removeAll { $0 == job.id }
                 detailOrder.append(job.id)
             }
+            clearRetry(for: job)
             publish(result, id: job.id)
         } catch {
-            record(error, job: job)
-            pending.removeValue(forKey: job.id)
-            replayWindows.removeValue(forKey: job.id)
-            priorityIDs.removeAll { $0 == job.id }
+            if record(error, job: job) {
+                pending.removeValue(forKey: job.id)
+                replayWindows.removeValue(forKey: job.id)
+                priorityIDs.removeAll { $0 == job.id }
+            }
         }
         continueAfterBatch(seconds: ProcessInfo.processInfo.systemUptime - start)
         endStage()
     }
 
-    private func record(_ error: Error, job: Job) {
-        let message = String(describing: error)
+    @discardableResult
+    private func record(_ error: Error, job: Job) -> Bool {
+        let message = error.localizedDescription
+        let stage = diagnostics.inFlightStage ?? diagnostics.phase
         logger.error("Audio indexing failed: \(message, privacy: .private)")
-        diagnostics.errors.append(IntelligenceIndexError(trackID: job.id, error: message))
+        diagnostics.errors.append(IntelligenceIndexError(trackID: job.id, error: "\(stage) · \(message)"))
         diagnostics.errorCount += 1
         diagnostics.errors = Array(diagnostics.errors.suffix(50))
-        diagnostics.skipped[job.id] = message
-        pending.removeValue(forKey: job.id)
-        log(job.id, "Failed", message)
+        let code = (error as? CocoaError)?.code
+        if code == .fileReadNoPermission || code == .fileWriteNoPermission || code == .fileWriteOutOfSpace {
+            // Protection and capacity may change outside Metal. Keep the
+            // queue and checkpoint intact and let a later execution retry.
+            retryAt = Date().addingTimeInterval(60)
+            log(job.id, "Paused", message)
+            return false
+        }
+        let previous = retryRecords[job.id]
+        let failedCheckpoint = error is IndexFailure
+        let terminal = stage == "Open audio and decode" || failedCheckpoint
+        let attempts = terminal ? 3 : (previous?.stage == stage ? previous?.attempts ?? 0 : 0) + 1
+        let record = FailureCheckpoint(trackID: job.id, size: job.size, modified: job.modified,
+            revision: Self.failureRevision, stage: stage, attempts: attempts, lastError: message, lastAttempt: Date(),
+            lastSuccessfulCheckpoint: cacheURL(for: job.id).flatMap {
+                try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            })
+        retryRecords[job.id] = record
+        if let url = retryURL(job), let data = try? PropertyListEncoder().encode(record) {
+            var options: Data.WritingOptions = .atomic
+            #if os(iOS)
+            options.insert(.completeFileProtectionUntilFirstUserAuthentication)
+            #endif
+            do { try data.write(to: url, options: options) }
+            catch { log(job.id, "Retry checkpoint", error.localizedDescription) }
+        }
+        if attempts >= 3 {
+            diagnostics.skipped[job.id] = "\(stage) · \(message)"
+            pending.removeValue(forKey: job.id)
+            log(job.id, "Skipped", message)
+            return true
+        }
+        log(job.id, "Retry \(attempts)/3", message)
+        return false
     }
 
     private func runQuick(_ job: Job) {
         guard canAnalyze else { schedule(); return }
         let start = ProcessInfo.processInfo.systemUptime
-        diagnostics.phase = "First MERT window"
+        diagnostics.phase = "Quick MERT"
+        diagnostics.activeCheckpoint = "Preparing a short MERT window"
         stage(job.id, "Open audio and decode")
         do {
             let existing = read(job)
+            if diagnostics.storageError != nil { endStage(); schedule(delay: 30); return }
             guard diagnostics.skipped[job.id] == nil else {
                 pending.removeValue(forKey: job.id)
                 endStage()
@@ -857,6 +987,7 @@ final class IntelligenceIndexer {
             try persist(result, for: job)
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
             updatePending(job.id, from: result)
+            clearRetry(for: job)
             log(job.id, "Saved", "Quick scan · \(result.segments.count) MERT windows")
             publish(result, id: job.id)
         } catch { record(error, job: job) }
@@ -938,11 +1069,13 @@ final class IntelligenceIndexer {
         var starts = replay.map { min(max(0, duration - 3), max(0, $0)) }
         if quick {
             if canAnalyze && quickAttempts < 3 {
+                stage(job.id, "Quick MERT")
                 let time = max(0, duration - 3) * [0.45, 0.18, 0.72][quickAttempts]
                 quickAttempts += 1
                 if let segment = try measureSegment(file, at: time, duration: duration, existing: segments) { segments.append(segment) }
             }
         } else if !surveying && starts.isEmpty {
+            if !neuralUnavailable && cursor < duration { stage(job.id, "Dense MERT") }
             // 0.5 s overlap avoids losing context exactly on a window edge.
             for _ in 0..<(reduced ? 1 : 2) where !neuralUnavailable && cursor < duration && canAnalyze {
                 usedStage = true
@@ -956,6 +1089,7 @@ final class IntelligenceIndexer {
             }
             if revision != nil && (survey.dspComplete ?? (survey.coveredUntil >= duration - 0.02)) {
                 for index in segments.indices.filter({ segments[$0].tags == nil }).prefix(reduced ? 1 : 12) where canAnalyze {
+                    stage(job.id, "Music tags")
                     segments[index].tags = tag(segments[index].embedding)
                     usedStage = true
                 }
@@ -972,6 +1106,7 @@ final class IntelligenceIndexer {
         if let model = MusicTagModel.supplemental, let probes = MusicTagModel.manifest?.supplementalProbes,
            previous?.supplementalProbeRevision != supplementalRevision || previous?.segments.count != segments.count
             || previous?.probeRevision != revision {
+            stage(job.id, "Supplemental tags")
             let supplementalIDs = Set(probes.map(\.label))
             for index in segments.indices {
                 let existing = (segments[index].tags ?? []).filter { !supplementalIDs.contains($0.id) }
@@ -1049,6 +1184,7 @@ final class IntelligenceIndexer {
         if !segments.isEmpty, let projection = FragmentRetrieval.matrix {
             let changed = fragmentRevision != FragmentRetrieval.revision || segments.count != (previous?.segments.count ?? 0)
             if changed {
+                stage(job.id, "Fragment retrieval")
                 if fragmentRevision != FragmentRetrieval.revision {
                     for i in segments.indices { segments[i].fragmentSignature = nil }
                 }
