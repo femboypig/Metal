@@ -425,8 +425,7 @@ final class IntelligenceBackgroundAnalysis {
             } else if !hasWork {
                 let reason = stats.workerState == "Failed" ? "Available stages finished. See skipped tracks and model status." : "Indexing complete"
                 finish("Completed", reason, success: true)
-            } else if !foreground, stats.workerState == "Paused" {
-                let reason = stats.pauseReason ?? "Resource limits"
+            } else if !foreground, let reason = stats.pauseReason, reason != "App inactive" {
                 finish("Paused", reason, success: true, delay: 300)
             } else {
                 status = stats.pauseReason.map { "Paused · " + $0 } ?? "Running · iOS granted background execution"
