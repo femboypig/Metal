@@ -29,6 +29,6 @@ enum MetalShaderChecks {
             pipeline.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
             _ = try device.makeRenderPipelineState(descriptor: pipeline)
         }
-        print("Wave and remix Metal shader pipelines compiled successfully")
+        print("Wave, remix and Intelligence Metal shader pipelines compiled successfully")
     }
 }

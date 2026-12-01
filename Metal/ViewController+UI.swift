@@ -1504,9 +1504,9 @@ fragment float4 intelligenceWaveFragmentShader(
 
     float3 fuchsia = float3(1.0, 0.11, 0.84);
     float3 ultraviolet = float3(0.49, 0.05, 0.99);
-    float3 body = float3(0.090, 0.021, 0.121);
-    body += float3(0.16, 0.036, 0.12) * intelligenceLight(p, float2(-0.27, 0.23), float2(0.73, 0.46));
-    body += ultraviolet * right * 0.25;
+    float3 body = float3(0.083, 0.020, 0.102);
+    body += float3(0.14, 0.029, 0.085) * intelligenceLight(p, float2(-0.27, 0.23), float2(0.73, 0.46));
+    body += ultraviolet * right * 0.17;
     body += fuchsia * foot * foot * 0.44;
     body += float3(0.26, 0.054, 0.57) * upperRight * 0.36;
 
@@ -1516,15 +1516,20 @@ fragment float4 intelligenceWaveFragmentShader(
     float innerFold = exp(-foldDistance * foldDistance) * leftFold;
     body += fuchsia * (gloss * (leftFold * 0.65 + foot * 0.72) + innerFold * 0.81) * glowRhythm;
     body += ultraviolet * gloss * (0.25 + 0.62 * right + 0.64 * upperRight + 0.46 * upperLeft) * glowRhythm;
-    body += float3(1.0, 0.40, 0.95) * (gloss * upperLeft * 0.65 + gloss * upperRight * 0.48);
+    body += float3(1.0, 0.55, 0.95) * (gloss * upperLeft * 0.78 + gloss * upperRight * 0.48);
     body += float3(0.67, 0.36, 0.98) * rim * (0.49 + 0.45 * right);
-    body += float3(1.0, 0.77, 1.0) * (gloss * pow(foot, 2.0) * 0.58 + rim * upperLeft * 0.17);
+    body += float3(1.0, 0.86, 1.0) * (gloss * foot * foot * 0.68 + rim * upperLeft * 0.24);
+    float sideFoldX = -0.645 + 0.85 * (p.y - 0.13) * (p.y - 0.13);
+    float sideFold = intelligenceLight(p, float2(sideFoldX, 0.105), float2(0.063, 0.18));
+    body += fuchsia * sideFold * 0.36 * (0.90 + 0.10 * cos(t * 0.7));
+    float violetTip = intelligenceLight(p, float2(0.53, 0.45), float2(0.20, 0.15));
+    body += float3(0.32, 0.22, 1.0) * gloss * violetTip * 0.62;
 
     float distance = max(0.0, edge);
     float narrow = exp(-distance * distance / 0.0016);
     float bloom = exp(-distance * distance / 0.0105);
     float haze = exp(-distance * distance / 0.060);
-    float3 aura = fuchsia * (leftFold * 0.38 + foot * 0.46 + upperLeft * 0.12);
+    float3 aura = fuchsia * (leftFold * 0.50 + foot * 0.55 + upperLeft * 0.13);
     aura += ultraviolet * (right * 0.32 + upperRight * 0.28 + 0.095);
     float3 outside = aura * (narrow * 0.67 + bloom * 0.38 + haze * 0.18) * glowRhythm;
     float vignette = 1.0 - smoothstep(0.87, 1.04, max(abs(p.x) * 0.70, abs(p.y) * 1.19));
