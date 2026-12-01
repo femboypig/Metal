@@ -16,6 +16,7 @@ struct TrackMetadataSnapshot: Codable, Equatable {
     let title: String
     let artist: String
     let duration: TimeInterval
+    var explicitMoodLabels: [String]?
 
     func matches(_ signature: (fileSize: Int, modificationDate: TimeInterval)) -> Bool {
         fileSize == signature.fileSize && modificationDate == signature.modificationDate
@@ -27,6 +28,7 @@ struct Track {
     var title: String
     var artist: String
     var duration: TimeInterval
+    let explicitMoodLabels: [String]
 
     private static let artworkCache: NSCache<NSURL, UIImage> = {
         let cache = NSCache<NSURL, UIImage>()
@@ -55,6 +57,7 @@ struct Track {
         self.title = metadata?.title ?? url.deletingPathExtension().lastPathComponent
         self.artist = metadata?.artist ?? "Unknown Artist"
         self.duration = metadata?.duration ?? 0
+        self.explicitMoodLabels = metadata?.explicitMoodLabels ?? []
     }
 
     static func fileSignature(for url: URL) -> (fileSize: Int, modificationDate: TimeInterval) {
@@ -71,11 +74,22 @@ struct Track {
         var title = url.deletingPathExtension().lastPathComponent
         var artist = "Unknown Artist"
         var duration: TimeInterval = 0
+        var moodLabels = Set<String>()
+        func isID3Mood(_ item: AVMetadataItem) -> Bool {
+            item.keySpace == .id3 && (item.key as? String) == "TMOO"
+        }
 
         if #available(iOS 16.0, *) {
             let loadedDuration = try? await asset.load(.duration)
             duration = loadedDuration.map { CMTimeGetSeconds($0) } ?? 0
             let metadata = (try? await asset.load(.commonMetadata)) ?? []
+            if url.pathExtension.lowercased() == "mp3" {
+                for item in ((try? await asset.load(.metadata)) ?? []) where isID3Mood(item) {
+                    if let text = try? await item.load(.stringValue) {
+                        moodLabels.formUnion(PulseMood.explicitLabels(text))
+                    }
+                }
+            }
             for item in metadata {
                 switch item.commonKey {
                 case .commonKeyTitle:
@@ -93,6 +107,11 @@ struct Track {
         } else {
             duration = CMTimeGetSeconds(asset.duration)
             let metadata = asset.commonMetadata
+            if url.pathExtension.lowercased() == "mp3" {
+                for item in asset.metadata where isID3Mood(item) {
+                    if let text = item.stringValue { moodLabels.formUnion(PulseMood.explicitLabels(text)) }
+                }
+            }
             for item in metadata {
                 switch item.commonKey {
                 case .commonKeyTitle:
@@ -117,7 +136,8 @@ struct Track {
             modificationDate: signature.modificationDate,
             title: title,
             artist: artist,
-            duration: duration
+            duration: duration,
+            explicitMoodLabels: moodLabels.sorted()
         )
     }
 

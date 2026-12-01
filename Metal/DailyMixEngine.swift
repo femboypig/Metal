@@ -57,6 +57,7 @@ struct DailyMixCandidate: Equatable {
     var equivalentPlays: Double = 0
     var isRediscovery: Bool = false
     var availableSince: Double?
+    var explicitMoodLabels: [String] = []
 }
 
 enum VibeAudioSimilarity {

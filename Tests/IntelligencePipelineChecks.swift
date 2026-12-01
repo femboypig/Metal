@@ -52,6 +52,9 @@ enum IntelligencePipelineChecks {
         precondition(sourceManifest.labels.last?.name == "strings")
         precondition(sourceManifest.preservesVocalAnalysis(from: "yamnet-audioset-13c3308-fp16-v2"))
         precondition(!sourceManifest.preservesVocalAnalysis(from: "incompatible"))
+        let atmos = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_Atmos_7_1_4)!
+        let atmosFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: atmos)
+        precondition(IntelligenceIndexer.surroundGains(atmosFormat) == [1, 1, 1, 0, 1.41, 1.41, 1, 1, 1, 1, 1, 1])
         let audio = root.appendingPathComponent("импорт — music.wav")
         let library = root.appendingPathComponent("All")
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)

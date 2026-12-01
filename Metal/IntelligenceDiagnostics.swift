@@ -197,7 +197,7 @@ private final class MetalIntelligenceController: UIViewController {
         "Emotion labels without qualified models, within-track valence dynamics and lyric–audio emotion alignment",
         "Lead/backing-vocal separation, singing technique and vocal processing",
         "Slowed/sped-up, reverb time, compression ratio, live/studio verification",
-        "Loudness for unrecognized channel layouts, true peak outside 8–384 kHz or above 8 channels, lead-melody separation, perceived groove, syncopation outside a reliable binary beat grid",
+        "Loudness for unrecognized channel layouts, true peak outside 8–384 kHz or above 32 PCM channels, lead-melody separation, perceived groove, syncopation outside a reliable binary beat grid",
         "Semantic intro/verse/chorus/bridge/drop labels",
         "Measured CPU/GPU/Neural Engine placement (requires device Instruments)"
         ]
@@ -317,7 +317,7 @@ private final class MetalIntelligenceController: UIViewController {
             let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
             sheet.popoverPresentationController?.sourceView = view
             sheet.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.maxX - 40,
-                y: view.safeAreaInsets.top + 16, width: 32, height: 32)
+                y: view.safeAreaInsets.top + 28, width: 32, height: 32)
             sheet.completionWithItemsHandler = { _, _, _, _ in try? FileManager.default.removeItem(at: file) }
             present(sheet, animated: true)
         } catch {
@@ -432,7 +432,7 @@ private struct MetalIntelligenceScreen: View {
                             .hidden()
                             .accessibilityHidden(true)
                     }
-                    .padding(.top, 49 * unit)
+                    .padding(.top, max(73, 65 * unit))
                     .frame(minHeight: geometry.size.height)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 470)
@@ -444,11 +444,11 @@ private struct MetalIntelligenceScreen: View {
         .background(Color.black.ignoresSafeArea())
         .foregroundStyle(Color.white)
         .preferredColorScheme(.dark)
-        .alert("No matching tracks yet", isPresented: Binding(
+        .alert("Mood unavailable", isPresented: Binding(
             get: { unavailableMood != nil }, set: { if !$0 { unavailableMood = nil } })) {
             Button("OK", role: .cancel) { unavailableMood = nil }
         } message: {
-            Text("Metal needs more analyzed music that matches \(unavailableMood?.rawValue ?? "this mood").")
+            Text("No imported tracks have the \(unavailableMood?.rawValue ?? "selected") mood tag, and automatic detection is unavailable for it.")
         }
     }
 
@@ -493,7 +493,15 @@ private struct MetalIntelligenceScreen: View {
 
             IntelligenceShareButton(exporting: state.exporting, action: share)
                 .frame(width: 44, height: 44)
-                .padding(.top, 10)
+                .overlay {
+                    if state.exporting {
+                        ProgressView().tint(.white).controlSize(.small)
+                            .frame(width: 44, height: 44, alignment: .center)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .padding(.top, 22)
                 .padding(.trailing, 14)
         }
     }
@@ -610,10 +618,12 @@ private struct IntelligenceShareButton: UIViewRepresentable {
 
     func updateUIView(_ button: UIButton, context: Context) {
         context.coordinator.action = action
-        if button.configuration?.showsActivityIndicator != exporting {
-            button.configuration?.showsActivityIndicator = exporting
+        let image = exporting ? nil : UIImage(systemName: "square.and.arrow.up")
+        if (button.configuration?.image == nil) != exporting {
+            button.configuration?.image = image
         }
-        button.isEnabled = !exporting
+        button.isUserInteractionEnabled = !exporting
+        button.accessibilityLabel = exporting ? "Preparing report" : "Share diagnostic report"
     }
 }
 

@@ -978,22 +978,23 @@ struct IntelligenceRankingContext {
     var favoriteChanges: [ListeningFavoriteChange] = []
     var mood: PulseMood?
 
+    var moodThresholds: [String: Double] = [:]
+
+    private func belongsToMode(_ candidate: DailyMixCandidate) -> Bool {
+        switch vibe {
+        case .forYou: return true
+        case .favorites: return candidate.isFavorite || (candidate.equivalentPlays >= 2 && candidate.taste >= 0.58)
+        case .discover: return !candidate.isFavorite && (candidate.isUnheard || candidate.equivalentPlays < 1)
+        case .rediscover: return candidate.isRediscovery
+        }
+    }
+
     private func moodScore(_ mood: PulseMood, candidate: DailyMixCandidate) -> Double? {
-        let tags = analyses[candidate.id]?.tags ?? []
-        func descriptor(_ label: String) -> MusicDescriptor? {
-            tags.first { $0.id == "mood/theme---" + label && $0.value.isFinite }
-        }
-        func axis(_ label: String) -> Double? {
-            descriptor(label).map { min(1, max(0, (Double($0.value) + 1) / 2)) }
-        }
-        let evidence = mood.tags.compactMap(descriptor).map {
-            min(1, max(0, Double($0.value))) * Double($0.confidence ?? 0)
-        }.max()
-        let valence = axis("valence")
-        let arousal = axis("arousal")
-        let energy = candidate.hasAnalyzedVibe ? candidate.vibe.energy : nil
-        guard mood.matches(valence: valence, arousal: arousal, acousticEnergy: energy) else { return nil }
-        return mood.adjustment(valence: valence, arousal: arousal, tag: evidence, acousticEnergy: energy)
+        let id = mood.descriptorID
+        if candidate.explicitMoodLabels.contains(id) { return 1 }
+        guard let threshold = moodThresholds[id], let tag = analyses[candidate.id]?.tags?.first(where: { $0.id == id }),
+              let confidence = tag.confidence else { return nil }
+        return mood.boost(score: Double(tag.value), threshold: threshold, reliability: Double(confidence))
     }
 
     func rank(_ variant: Variant) -> [IntelligenceRankItem] {
@@ -1001,11 +1002,15 @@ struct IntelligenceRankingContext {
         var components: [String: [String: Double]] = [:]
         var adjustment: [String: Double] = [:]
         var eligible: [DailyMixCandidate] = []
+        let selectedMood = mood.flatMap { value in
+            moodThresholds[value.descriptorID] != nil || candidates.contains { $0.explicitMoodLabels.contains(value.descriptorID) }
+                ? value : nil
+        }
         for candidate in candidates {
             var parts: [String: Double] = [:]
-            if variant == .expanded, let mood {
-                guard let score = moodScore(mood, candidate: candidate) else { continue }
-                parts["Mood · " + mood.rawValue] = score
+            if variant == .expanded, let mood = selectedMood {
+                guard belongsToMode(candidate) else { continue }
+                if let score = moodScore(mood, candidate: candidate) { parts["Mood · " + mood.rawValue] = score }
             }
             eligible.append(candidate)
             if variant != .legacy, let analysis = analyses[candidate.id],
@@ -1154,7 +1159,7 @@ struct IntelligenceRankingContext {
 struct IntegratedLoudness: Codable {
     static let descriptorID = "integrated_lufs"
     static let source = "DSP / ITU-R BS.1770-5"
-    static let layoutRevision = 3
+    static let layoutRevision = 4
     private struct Biquad: Codable {
         let b0: Double
         let b1: Double
@@ -1269,7 +1274,7 @@ struct TruePeakMeter: Codable {
     static let descriptorID = "true_peak_dbtp"
     // The Annex 2 interpolator operates on normalized sample times. Its
     // filter coefficients do not depend on the input PCM sample rate.
-    static let rateRevision = 1
+    static let rateRevision = 2
     static let source = "DSP / ITU-R BS.1770-5 Annex 2"
     private static let phases: [[Float]] = [
         [0.0017089843750, 0.0109863281250, -0.0196533203125, 0.0332031250000, -0.0594482421875, 0.1373291015625,
@@ -1286,7 +1291,7 @@ struct TruePeakMeter: Codable {
     private(set) var frames = 0
 
     init?(rate: Double, channels: Int) {
-        guard rate.isFinite, (8_000...384_000).contains(rate), (1...8).contains(channels) else { return nil }
+        guard rate.isFinite, (8_000...384_000).contains(rate), (1...32).contains(channels) else { return nil }
         tails = Array(repeating: Array(repeating: 0, count: 11), count: channels)
     }
 

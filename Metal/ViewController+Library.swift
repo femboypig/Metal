@@ -559,7 +559,8 @@ extension ViewController {
             tracks = audioFiles.map { url in
                 let filename = url.lastPathComponent
                 let signature = Track.fileSignature(for: url)
-                if let cached = trackMetadataCache[filename], cached.matches(signature) {
+                if let cached = trackMetadataCache[filename], cached.matches(signature),
+                   cached.explicitMoodLabels != nil || url.pathExtension.lowercased() != "mp3" {
                     return Track(url: url, metadata: cached)
                 }
                 uncachedURLs.append(url)
@@ -674,7 +675,7 @@ extension ViewController {
             let previous = MetalWidgetBridge.load()?.tracks.map(\.id) ?? []
             let context = work()
             var ranked = context.rank(.expanded).map(\.trackID)
-            if ranked.isEmpty, context.vibe != .forYou {
+            if ranked.isEmpty, context.vibe != .forYou, context.mood == nil {
                 var fallback = context
                 fallback.vibe = .forYou
                 ranked = fallback.rank(.expanded).map(\.trackID)

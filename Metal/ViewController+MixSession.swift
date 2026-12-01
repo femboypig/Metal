@@ -179,8 +179,10 @@ extension ViewController {
 
     /// Used after explicit negative feedback or a shake in a track-vibe session.
     /// Preserve a useful Previous history while regenerating only upcoming songs.
-    func replaceMixUpcoming() {
+    func replaceMixUpcoming(keepQueueIfEmpty: Bool = false) {
         guard isContinuousMix, let current = currentPlaybackTrack(), !isUpdatingMixQueue else { return }
+        let added = nextMixTracks(reserving: [current.url.lastPathComponent])
+        if keepQueueIfEmpty && added.isEmpty { return }
         pulseContinuationRequest = nil
         isUpdatingMixQueue = true
         defer { isUpdatingMixQueue = false }
@@ -193,7 +195,6 @@ extension ViewController {
         var history = position.map { p in order.prefix(p + 1).map { playbackQueue[$0] } } ?? [current]
         history = Array(history.suffix(21))
         if history.last?.url != current.url { history.append(current) }
-        let added = nextMixTracks(reserving: [current.url.lastPathComponent])
         playbackQueue = history + added
         currentTrackIndex = history.count - 1
         if isShuffleEnabled {

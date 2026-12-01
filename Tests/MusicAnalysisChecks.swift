@@ -38,7 +38,12 @@ enum MusicAnalysisChecks {
             precondition(abs((meter.integrated() ?? -100) - peak) < 0.0001)
         }
         precondition(TruePeakMeter(rate: 7_999, channels: 1) == nil)
-        precondition(TruePeakMeter(rate: 48_000, channels: 9) == nil)
+        precondition(TruePeakMeter(rate: 48_000, channels: 33) == nil)
+        var twelveChannels = TruePeakMeter(rate: 48_000, channels: 12)!
+        let zeroPeak = Array(repeating: Float(0), count: peakSamples.count)
+        zeroPeak.withUnsafeBufferPointer { twelveChannels.consume(channel: 0, samples: $0) }
+        peakSamples.withUnsafeBufferPointer { twelveChannels.consume(channel: 11, samples: $0) }
+        precondition(abs((twelveChannels.integrated() ?? -100) - peak) < 0.0001)
         let syncBeats = (0..<13).map { Double($0) * 0.5 }
         let straightOnsets = (0..<13).map { $0 * 25 }
         let anticipations = [0, 12, 50, 62, 100, 112, 150, 162, 200, 212, 250, 262, 300]

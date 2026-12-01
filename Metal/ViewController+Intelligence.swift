@@ -153,25 +153,29 @@ extension ViewController {
         UserDefaults.standard.string(forKey: PulseMood.preferenceKey).flatMap(PulseMood.init(rawValue:))
     }
 
+    private var moodThresholds: [String: Double] {
+        let manifest = MusicTagModel.manifest
+        let rows = (manifest?.metrics ?? []) + (manifest?.supplementalProbes ?? [])
+        let moodIDs = Set(PulseMood.allCases.map(\.descriptorID))
+        return Dictionary(rows.compactMap { row -> (String, Double)? in
+            guard moodIDs.contains(row.label), let threshold = row.validationThreshold,
+                  (0..<1).contains(threshold), threshold > 0 else { return nil }
+            return (row.label, threshold)
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     @discardableResult
     func setIntelligenceMood(_ mood: PulseMood?) -> Bool {
-        let previous = intelligenceMood
-        if let mood {
-            UserDefaults.standard.set(mood.rawValue, forKey: PulseMood.preferenceKey)
-            guard activatePulseVibe(moodSelection: true) else {
-                UserDefaults.standard.set(previous?.rawValue, forKey: PulseMood.preferenceKey)
-                return false
-            }
-        } else {
-            guard previous != nil else { return true }
-            UserDefaults.standard.removeObject(forKey: PulseMood.preferenceKey)
-            pulseContinuationRequest = nil
-            lastMixExtensionAttempt = nil
-            if playbackSource == .pulseVibe {
-                currentPlaybackContext = pulsePlaybackContext
-                playerHeaderLabel?.text = currentPlaybackContext
-                replaceMixUpcoming()
-            }
+        if let mood, moodThresholds[mood.descriptorID] == nil,
+           !tracks.contains(where: { $0.explicitMoodLabels.contains(mood.descriptorID) }) { return false }
+        guard intelligenceMood != mood else { return true }
+        UserDefaults.standard.set(mood?.rawValue, forKey: PulseMood.preferenceKey)
+        pulseContinuationRequest = nil
+        lastMixExtensionAttempt = nil
+        if playbackSource == .pulseVibe {
+            currentPlaybackContext = pulsePlaybackContext
+            playerHeaderLabel?.text = currentPlaybackContext
+            replaceMixUpcoming(keepQueueIfEmpty: true)
         }
         lastWidgetSelection = nil
         scheduleWidgetRecommendationsPublish()
@@ -179,8 +183,7 @@ extension ViewController {
     }
 
     var pulsePlaybackContext: String {
-        if let mood = intelligenceMood { return "BY MOOD · " + mood.rawValue.uppercased() }
-        return "YOUR VIBE · " + pulseVibe.title.uppercased()
+        "YOUR VIBE · " + pulseVibe.title.uppercased()
     }
 
     func pulseRankingWork(from candidates: [DailyMixCandidate], previousTrackID: String?,
@@ -212,6 +215,7 @@ extension ViewController {
         let changes = listeningTelemetry.favoriteChanges ?? []
         let vibe = mode ?? pulseVibe
         let mood = intelligenceMood
+        let thresholds = moodThresholds
         return {
             let profile = MetalIntelligence.fit(events: history, analyses: analyses,
                 favorites: favorites, previous: previousTrackID, now: date.timeIntervalSince1970,
@@ -220,7 +224,7 @@ extension ViewController {
             return IntelligenceRankingContext(candidates: candidates, profile: profile,
                 analyses: analyses, vibe: vibe, now: date.timeIntervalSince1970, previous: previousTrackID,
                 recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history,
-                favoriteChanges: changes, mood: mood)
+                favoriteChanges: changes, mood: mood, moodThresholds: thresholds)
         }
     }
 

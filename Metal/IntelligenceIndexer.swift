@@ -1444,7 +1444,7 @@ final class IntelligenceIndexer {
         survey.truePeakRateRevision = TruePeakMeter.rateRevision
         let loudnessStart = survey.loudnessComplete == true ? file.length : state.map { Int64($0.frames) } ?? file.length
         let peakStart = survey.truePeakComplete == true ? file.length : peak.map { Int64($0.frames) } ?? file.length
-        let capacity = AVAudioFrameCount(min(96_000, format.sampleRate))
+        let capacity = AVAudioFrameCount(min(format.sampleRate, 96_000, Double(384_000 / max(1, channelCount))))
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity),
               let values = buffer.floatChannelData else { throw CocoaError(.fileReadCorruptFile) }
         file.framePosition = min(loudnessStart, peakStart, file.length)
@@ -1481,6 +1481,11 @@ final class IntelligenceIndexer {
     static func surroundGains(_ format: AVAudioFormat) -> [Double]? {
         guard let tag = format.channelLayout?.layoutTag else { return nil }
         switch tag {
+        // Core Audio PCM channel order, with BS.1770-5 position weights.
+        case kAudioChannelLayoutTag_Atmos_5_1_2: return [1, 1, 1, 0, 1.41, 1.41, 1, 1]
+        case kAudioChannelLayoutTag_Atmos_5_1_4: return [1, 1, 1, 0, 1.41, 1.41, 1, 1, 1, 1]
+        case kAudioChannelLayoutTag_Atmos_7_1_2: return [1, 1, 1, 0, 1.41, 1.41, 1, 1, 1, 1]
+        case kAudioChannelLayoutTag_Atmos_7_1_4: return [1, 1, 1, 0, 1.41, 1.41, 1, 1, 1, 1, 1, 1]
         case kAudioChannelLayoutTag_MPEG_3_0_A, kAudioChannelLayoutTag_MPEG_3_0_B: return [1, 1, 1]
         case kAudioChannelLayoutTag_MPEG_4_0_A: return [1, 1, 1, 1]
         case kAudioChannelLayoutTag_MPEG_5_0_A, kAudioChannelLayoutTag_AAC_5_0: return [1, 1, 1, 1.41, 1.41]

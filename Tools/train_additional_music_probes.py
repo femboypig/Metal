@@ -53,9 +53,11 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--expand", action="store_true", help="keep shipped probes and tune new labels on validation only")
+    parser.add_argument("--mood-expansion", action="store_true", help="expand with exact Energetic, Calm and Sad labels")
     parser.add_argument("--balanced-label", action="append", default=[],
                         help="compare positive-class weights using validation average precision for this label")
     args = parser.parse_args()
+    args.expand |= args.mood_expansion
     torch.manual_seed(2044)
     torch.set_num_threads(3)
     records = catalog(args.corpus)
@@ -71,7 +73,7 @@ def main():
     prior = json.loads(args.manifest.read_text())
     released = {item["label"] for item in prior.get("supplementalProbes", [])} if args.expand else set()
     report = []
-    for group, names in CANDIDATES.items():
+    for group, names in ({"Mood": ["energetic", "calm", "sad"]} if args.mood_expansion else CANDIDATES).items():
         partitions = [[p for p in vectors if records[p].get(group, (None,))[0] == split]
                       for split in ("train", "val", "test")]
         train_windows, val_windows, test_windows = [[vectors[p] for p in part] for part in partitions]
@@ -89,10 +91,14 @@ def main():
             regularizers = [.00015, .0005, .002] if args.expand else [.0005]
             choices = [(train(train_windows, y, balance, regularizer), balance, regularizer)
                        for balance in strengths for regularizer in regularizers]
-            model, balance, regularizer = max(choices, key=lambda x: metrics(predict(x[0], val_windows), yv)["AP"])
-            val = predict(model, val_windows)
-            candidates = np.quantile(val, np.linspace(.5, .998, 120))
-            threshold = float(max(candidates, key=lambda x: metrics(val, yv, x)["F1_at_validation_threshold"]))
+            models = []
+            for model, balance, regularizer in choices:
+                scores = predict(model, val_windows)
+                threshold = float(max(np.quantile(scores, np.linspace(.5, .998, 120)),
+                                      key=lambda cut: metrics(scores, yv, cut)["F1_at_validation_threshold"]))
+                quality = metrics(scores, yv, threshold)
+                models.append((quality["F1_at_validation_threshold"], quality["AP"], model, balance, regularizer, threshold, scores))
+            _, _, model, balance, regularizer, threshold, val = max(models, key=lambda row: row[:2])
             v = metrics(val, yv, threshold)
             t = metrics(predict(model, test_windows), yt, threshold)
             print(label, "validation", v, "test", t)

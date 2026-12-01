@@ -403,7 +403,7 @@ extension ViewController {
     }
 
     @discardableResult
-    func activatePulseVibe(preferredTrack: Track? = nil, moodSelection: Bool = false) -> Bool {
+    func activatePulseVibe(preferredTrack: Track? = nil) -> Bool {
         updateIntelligenceActivity()
         let current = currentPlaybackTrack()
         let snapshot = playbackQueueSnapshot()
@@ -412,7 +412,7 @@ extension ViewController {
             : Array(snapshot.trackIDs.dropFirst((snapshot.currentIndex ?? -1) + 1))
         let recent = wasPulse ? mixSessionRecentIDs : []
         let seedTrack = preferredTrack ?? current
-        let reserved = !moodSelection && (tracks.count > 1 || preferredTrack != nil)
+        let reserved = tracks.count > 1 || preferredTrack != nil
             ? Set(seedTrack.map { [$0.url.lastPathComponent] } ?? []) : []
         let ids = intelligentPulseTracks(from: vibeCandidates(),
             previousTrackID: seedTrack?.url.lastPathComponent, recentTrackIDs: pulseRecentListeningIDs,
@@ -422,7 +422,7 @@ extension ViewController {
         let upcoming = preferredTrack.map { [$0] } ?? []
         let selection = upcoming + ids.compactMap { byID[$0] }
         guard !selection.isEmpty else {
-            if !moodSelection, !tracks.isEmpty { showToast(message: "No matching tracks for this vibe yet", success: false) }
+            if !tracks.isEmpty { showToast(message: "No matching tracks for this vibe yet", success: false) }
             return false
         }
         pulseContinuationRequest = nil
