@@ -185,7 +185,8 @@ extension ViewController {
                 favoriteChanges: changes)
             return IntelligenceRankingContext(candidates: candidates, profile: profile,
                 analyses: analyses, vibe: vibe, now: date.timeIntervalSince1970, previous: previousTrackID,
-                recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history)
+                recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history,
+                favoriteChanges: changes)
         }
     }
 

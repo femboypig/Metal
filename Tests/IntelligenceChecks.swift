@@ -122,12 +122,13 @@ enum IntelligenceChecks {
         afterWindow.availableSince = now + 86_400
         let auditedFuture = IntelligenceRankingContext(candidates: candidates + [afterWindow], profile: profile,
             analyses: heldOutCatalog, vibe: .discover, now: now, previous: "a", recent: [], reserved: [],
-            upcoming: [], seed: 17, events: replayEvents).comparison()
+            upcoming: [], seed: 17, events: replayEvents,
+            favoriteChanges: [.init(filename: "a", timestamp: now + 86_400, added: true)]).comparison()
         for mode in PulseVibe.allCases {
             for name in ["legacy", "mert", "expanded"] {
                 expect(audit.holdoutByVibe?[mode.rawValue]?[name]?.ndcgAt10 ==
                     auditedFuture.holdoutByVibe?[mode.rawValue]?[name]?.ndcgAt10,
-                    "A future import changed a historical queue")
+                    "A future import or favorite changed a historical queue")
             }
         }
         var lyricA = analysis([1, 0, 0])

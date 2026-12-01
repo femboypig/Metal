@@ -870,6 +870,7 @@ struct IntelligenceRankingContext {
     let upcoming: [String]
     let seed: UInt64
     var events: [ListeningSessionEvent] = []
+    var favoriteChanges: [ListeningFavoriteChange] = []
 
     func rank(_ variant: Variant) -> [IntelligenceRankItem] {
         var evidenceByID: [String: MetalIntelligence.Evidence] = [:]
@@ -901,13 +902,13 @@ struct IntelligenceRankingContext {
         return selected
     }
 
-    private func holdout(for mode: PulseVibe) -> [String: IntelligenceHoldout]? {
+    private func holdout() -> [String: [String: IntelligenceHoldout]] {
         let ordered = events.sorted { $0.timestamp < $1.timestamp }
-        guard ordered.count >= 24 else { return nil }
+        guard ordered.count >= 24 else { return [:] }
         let cutoff = ordered.count * 4 / 5
         let windowSize = max(5, (ordered.count - cutoff + 5) / 6)
         let variants: [(String, Variant)] = [("legacy", .legacy), ("mert", .mert), ("expanded", .expanded)]
-        var totals: [String: (recall: Double, ndcg: Double)] = [:]
+        var totals: [PulseVibe: [String: (recall: Double, ndcg: Double)]] = [:]
         var relevantTracks = Set<String>()
         var interactions = 0
         var windows = 0
@@ -929,42 +930,69 @@ struct IntelligenceRankingContext {
             windows += 1
             interactions += suffix.count
             relevantTracks.formUnion(relevant)
+            let changes = favoriteChanges.filter { $0.timestamp <= date }
+            var observations: [String: (time: Double, favorite: Bool)] = [:]
+            for event in prefix {
+                guard let favorite = event.favorited else { continue }
+                let time = event.startedAt ?? event.timestamp
+                if observations[event.filename].map({ $0.time <= time }) ?? true {
+                    observations[event.filename] = (time, favorite)
+                }
+            }
+            for change in changes {
+                if observations[change.filename].map({ $0.time <= change.timestamp }) ?? true {
+                    observations[change.filename] = (change.timestamp, change.added)
+                }
+            }
+            let favorites = Set(observations.filter { $0.value.favorite }.keys)
             let historicalCandidates = available.map { candidate -> DailyMixCandidate in
                 let events = history[candidate.id] ?? []
                 let reward = events.reduce(0) { $0 + MetalIntelligence.reward($1) }
                 let taste = max(0, min(1, 0.55 + 0.35 * reward / Double(events.count + 2)))
+                let listened = events.reduce(0) { $0 + $1.listenedSeconds }
+                let completions = events.filter { $0.reason == .completed || $0.engagement >= 0.85 }.count
+                let isFavorite = favorites.contains(candidate.id)
+                let isUnheard = completions == 0 && listened < min(30, candidate.duration > 0 ? candidate.duration / 2 : 30)
+                let last = events.last?.timestamp
+                let rediscover = !isUnheard && (last.map { date - $0 >= 14 * 86_400 } ?? false) &&
+                    (isFavorite || (completions >= 2 && completions * 2 >= events.count) ||
+                     events.filter { $0.manuallySelected == true }.count >= 3)
                 return DailyMixCandidate(id: candidate.id, artist: candidate.artist, duration: candidate.duration,
-                    taste: taste, isUnheard: events.isEmpty, lastPlayedAt: events.last?.timestamp, vibe: candidate.vibe,
-                    hasAnalyzedVibe: candidate.hasAnalyzedVibe,
-                    equivalentPlays: events.reduce(0) { $0 + $1.engagement })
+                    taste: taste, isUnheard: isUnheard, lastPlayedAt: last, vibe: candidate.vibe,
+                    hasAnalyzedVibe: candidate.hasAnalyzedVibe, isFavorite: isFavorite,
+                    equivalentPlays: events.reduce(0) { $0 + $1.engagement }, isRediscovery: rediscover)
             }
-            let learned = MetalIntelligence.fit(events: prefix, analyses: analyses, favorites: [],
-                previous: prior, now: date, hour: first.hour, weekday: first.weekday)
-            let replay = IntelligenceRankingContext(candidates: historicalCandidates, profile: learned, analyses: analyses,
-                vibe: mode, now: date, previous: prior, recent: prefix.suffix(40).map(\.filename),
-                reserved: Set(prior.map { [$0] } ?? []), upcoming: [], seed: seed ^ UInt64(start))
-            for (name, variant) in variants {
-                let metrics = MetalIntelligence.metrics(ranked: replay.rank(variant).map(\.trackID), relevant: relevant, k: 10)
-                let previous = totals[name] ?? (0, 0)
-                totals[name] = (previous.recall + metrics.recall, previous.ndcg + metrics.ndcg)
+            let learned = MetalIntelligence.fit(events: prefix, analyses: analyses, favorites: favorites,
+                previous: prior, now: date, hour: first.hour, weekday: first.weekday, favoriteChanges: changes)
+            let recentTracks = prefix.suffix(40).map(\.filename)
+            for mode in PulseVibe.allCases {
+                let replay = IntelligenceRankingContext(candidates: historicalCandidates, profile: learned, analyses: analyses,
+                    vibe: mode, now: date, previous: prior, recent: recentTracks,
+                    reserved: Set(prior.map { [$0] } ?? []), upcoming: [], seed: seed ^ UInt64(start))
+                for (name, variant) in variants {
+                    let metrics = MetalIntelligence.metrics(ranked: replay.rank(variant).map(\.trackID), relevant: relevant, k: 10)
+                    let previous = totals[mode]?[name] ?? (0, 0)
+                    totals[mode, default: [:]][name] = (previous.recall + metrics.recall, previous.ndcg + metrics.ndcg)
+                }
             }
         }
-        guard windows > 0 else { return nil }
-        return totals.mapValues {
-            IntelligenceHoldout(recallAt10: $0.recall / Double(windows), ndcgAt10: $0.ndcg / Double(windows),
-                relevantTracks: relevantTracks.count, holdoutInteractions: interactions, windows: windows)
-        }
+        guard windows > 0 else { return [:] }
+        return Dictionary(uniqueKeysWithValues: totals.map { mode, scores in
+            (mode.rawValue, scores.mapValues {
+                IntelligenceHoldout(recallAt10: $0.recall / Double(windows), ndcgAt10: $0.ndcg / Double(windows),
+                    relevantTracks: relevantTracks.count, holdoutInteractions: interactions, windows: windows)
+            })
+        })
     }
 
     func comparison() -> IntelligenceRankComparison {
         let outputs = rank(.expanded)
         let candidateAnalyses = candidates.compactMap { analyses[$0.id] }
-        var evaluations: [String: [String: IntelligenceHoldout]] = [:]
+        let evaluations = holdout()
         var diversity: [String: [String: Double]] = [:]
         let byID = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let recentIDs = Set(recent.suffix(40))
         for mode in PulseVibe.allCases {
-            evaluations[mode.rawValue] = holdout(for: mode)
             let ranked = mode == vibe ? outputs : IntelligenceRankingContext(candidates: candidates, profile: profile,
                 analyses: analyses, vibe: mode, now: now, previous: previous, recent: recent,
                 reserved: reserved, upcoming: upcoming, seed: seed).rank(.expanded)
