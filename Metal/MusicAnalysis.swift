@@ -710,11 +710,17 @@ struct IntelligenceCoverage: Codable {
     let segments: Int
     let characteristics: Int
     var completedSurvey: Bool?
+    var denseCursor: Double?
+    var soundSourceCursor: Double?
+    var vocalCursor: Double?
     init(_ result: IntelligenceAnalysis) {
         let duration = max(0.001, result.duration ?? 0)
         dsp = min(1, (result.survey?.coveredUntil ?? 0) / duration)
         completedSurvey = result.survey?.dspComplete ?? (dsp >= 0.999)
         mert = result.neuralCoverage ?? 0
+        denseCursor = result.detailCursor.map { min(1, max(0, $0 / duration)) }
+        soundSourceCursor = result.survey?.soundSources.map { min(1, $0.cursor / duration) }
+        vocalCursor = result.survey?.vocal.map { min(1, $0.cursor / duration) }
         vocalCoverage = result.survey?.vocal.map {
             min(1, $0.windows.reduce(0) { $0 + $1.end - $1.start } / duration)
         }
@@ -725,6 +731,21 @@ struct IntelligenceCoverage: Codable {
         segments = result.segments.count
         characteristics = result.descriptorCount
     }
+
+    func fraction(for stage: String) -> Double? {
+        switch stage {
+        case "Dense MERT": return denseCursor
+        case "Basic Pitch": return pitch
+        case "YAMNet": return soundSourceCursor
+        case "Open-Unmix": return vocalCursor
+        default: return nil
+        }
+    }
+}
+
+struct IntelligenceStageProgress: Codable {
+    let name: String
+    let fraction: Double?
 }
 
 struct IntelligenceIndexError: Codable {
@@ -757,6 +778,8 @@ struct IntelligenceIndexStats: Codable {
     var completedStages: [String: Int]?
     var completedTracks: Int?
     var savedCheckpoints: Int?
+    var detailProgress: IntelligenceStageProgress?
+    var lastBackgroundCheckpointAt: Date?
     var activeCheckpoint: String?
     var hasSchedulableWork: Bool {
         queueReady == true && !(pendingTrackIDs ?? []).isEmpty
@@ -820,6 +843,26 @@ struct IntelligenceIndexStats: Codable {
     var pauseReason: String?
 
     var completedDSP: Int { coverage.values.filter { $0.completedSurvey ?? ($0.dsp >= 0.999) }.count }
+
+    var visibleProgress: IntelligenceStageProgress? {
+        let files = max(0, total - skipped.count)
+        guard queueReady == true, files > 0 else { return nil }
+        if let quick = queuedQuick, quick > 0 {
+            return IntelligenceStageProgress(name: "Quick MERT",
+                fraction: Double(max(0, files - quick)) / Double(files))
+        }
+        if queuedSurvey > 0 {
+            let finished = Double(max(0, files - queuedSurvey))
+            let partial = coverage.reduce(0.0) { value, entry in
+                let (id, track) = entry
+                return value + (skipped[id] != nil || track.completedSurvey == true ? 0 : track.dsp)
+            }
+            return IntelligenceStageProgress(name: "DSP Survey", fraction: min(1, (finished + partial) / Double(files)))
+        }
+        if completedTracks == files { return IntelligenceStageProgress(name: "Indexing complete", fraction: 1) }
+        return detailProgress
+    }
+
     var averageAnalysisSeconds: Double? {
         let completed = analysisSeconds.filter { coverage[$0.key]?.completedSurvey == true }
         return completed.isEmpty ? nil : completed.values.reduce(0, +) / Double(completed.count)

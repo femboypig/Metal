@@ -317,8 +317,10 @@ final class IntelligenceBackgroundAnalysis {
     private let sessionKey = "Metal_IndexingLibraryBackgroundSession"
     private(set) var lastSession: Session?
     private(set) var lastInterruption: Session?
+    private(set) var lastBackgroundCheckpointAt: Date?
     private var timer: Timer?
     private var grant: BGTask?
+    private var grantToken: UUID?
     private var foreground = false
     private var registered = false
     private var processingQueued = false
@@ -337,6 +339,7 @@ final class IntelligenceBackgroundAnalysis {
     private(set) var status = "Waiting for library"
 
     func register() {
+        lastBackgroundCheckpointAt = UserDefaults.standard.object(forKey: sessionKey + ".checkpoint") as? Date
         if let data = UserDefaults.standard.data(forKey: sessionKey + ".interruption") {
             lastInterruption = try? JSONDecoder().decode(Session.self, from: data)
         }
@@ -362,6 +365,10 @@ final class IntelligenceBackgroundAnalysis {
     }
 
     func setForeground(_ active: Bool) {
+        if foreground != active {
+            // The scheduler may have removed the request while Metal was suspended.
+            processingQueued = false
+        }
         foreground = active
         reconcile()
         if !active { submitProcessing(allowBeforeHydration: true) }
@@ -407,10 +414,11 @@ final class IntelligenceBackgroundAnalysis {
             return
         }
         grant = task
-        task.expirationHandler = { [worker] in
-            worker.setBackgroundAnalysisEnabled(false)
+        let token = UUID()
+        grantToken = token
+        task.expirationHandler = {
             DispatchQueue.main.async {
-                guard Self.shared.grant?.identifier == id else { return }
+                guard Self.shared.grantToken == token else { return }
                 Self.shared.finish("Expired", "iOS ended the session; system reason unknown. Saved checkpoints will resume.",
                     success: false, delay: 300)
             }
@@ -444,9 +452,11 @@ final class IntelligenceBackgroundAnalysis {
         let needed = grant != nil || (foreground && (stats.queueReady != true ||
             stats.hasSchedulableWork || processingQueued || importRequest != nil))
         if needed && timer == nil {
-            timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
+            let timer = Timer(timeInterval: 3, repeats: true) { _ in
                 DispatchQueue.main.async { Self.shared.reconcile() }
             }
+            self.timer = timer
+            RunLoop.main.add(timer, forMode: .common)
         } else if !needed {
             timer?.invalidate()
             timer = nil
@@ -455,6 +465,7 @@ final class IntelligenceBackgroundAnalysis {
 
     private func reconcile() {
         let stats = worker.snapshot()
+        saveBackgroundCheckpoint(stats)
         guard stats.libraryRegistered, stats.queueReady == true else { return }
         let hasWork = stats.hasSchedulableWork
         if let task = grant {
@@ -561,7 +572,9 @@ final class IntelligenceBackgroundAnalysis {
     private func finish(_ state: String, _ reason: String, success: Bool, delay: TimeInterval = 0, code: Int? = nil) {
         guard let task = grant else { return }
         grant = nil
+        grantToken = nil
         worker.setBackgroundAnalysisEnabled(false)
+        saveBackgroundCheckpoint(worker.snapshot())
         if task.identifier == importRequest {
             importRequest = nil
             importIDs.removeAll()
@@ -578,6 +591,13 @@ final class IntelligenceBackgroundAnalysis {
         task.setTaskCompleted(success: success)
         if delay > 0 { submitProcessing() }
         monitor()
+    }
+
+    private func saveBackgroundCheckpoint(_ stats: IntelligenceIndexStats) {
+        guard let date = stats.lastBackgroundCheckpointAt,
+              lastBackgroundCheckpointAt.map({ $0 < date }) ?? true else { return }
+        lastBackgroundCheckpointAt = date
+        UserDefaults.standard.set(date, forKey: sessionKey + ".checkpoint")
     }
 
     private func record(_ id: String, _ state: String, _ reason: String, code: Int? = nil) {

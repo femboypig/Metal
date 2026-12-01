@@ -354,6 +354,12 @@ final class IntelligenceIndexer {
         return foregroundPermission || backgroundPermission
     }
 
+    private var hasOnlyBackgroundPermission: Bool {
+        permissionLock.lock()
+        defer { permissionLock.unlock() }
+        return backgroundPermission && !foregroundPermission
+    }
+
     func reset() {
         setForegroundPermission(false)
         queue.async {
@@ -590,6 +596,12 @@ final class IntelligenceIndexer {
             result.completedStages = completed
             result.completedTracks = completedTracks
             result.blockedStages = blocked.sorted()
+            let detailTrack = result.activeTrack ?? nextDetailJob?.id
+            result.detailProgress = detailTrack.flatMap { id in
+                let outstanding = availableDetails(pending[id]?.detail ?? [])
+                guard let name = Self.detailStages.first(where: { outstanding.contains($0) }) else { return nil }
+                return IntelligenceStageProgress(name: name, fraction: result.coverage[id]?.fraction(for: name))
+            }
             result.priorityTracks = self.priorityIDs
             result.playbackTrack = self.playbackID
             result.pauseReason = self.pauseReason
@@ -716,6 +728,7 @@ final class IntelligenceIndexer {
         #endif
         let previousSize = try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize
         let data = try encoder.encode(result)
+        let backgroundCheckpoint = hasOnlyBackgroundPermission
         try data.write(to: output, options: options)
         diagnostics.cacheEntries += previousSize == nil ? 1 : 0
         diagnostics.indexBytes += data.count - (previousSize ?? 0)
@@ -723,6 +736,9 @@ final class IntelligenceIndexer {
         diagnostics.savedCheckpoints = (diagnostics.savedCheckpoints ?? 0) + 1
         diagnostics.activeCheckpoint = checkpointDescription(result)
         diagnostics.lastCheckpointAt = Date()
+        if backgroundCheckpoint {
+            diagnostics.lastBackgroundCheckpointAt = diagnostics.lastCheckpointAt
+        }
         diagnostics.lastCheckpointTrack = job.id
         diagnostics.lastCheckpointStage = result.checkpointStage ?? diagnostics.phase
     }
@@ -829,6 +845,12 @@ final class IntelligenceIndexer {
         schedule(delay: max(fair ? 0.6 : 0.18, min(20, seconds * costMultiplier)))
     }
 
+    private var nextDetailJob: Job? {
+        detailOrder.lazy.first { id in
+            self.pending[id].map { !self.availableDetails($0.detail).isEmpty } ?? false
+        }.flatMap { byID[$0] }
+    }
+
     private func runOne() {
         guard enabled, diagnostics.libraryRegistered, !hydrating else { return }
         defer { publishDiagnostics() }
@@ -858,9 +880,7 @@ final class IntelligenceIndexer {
             return
         }
         let surveyJob = jobs.first { pending[$0.id]?.survey == true }
-        let detailJob = detailOrder.lazy.first { id in
-            self.pending[id].map { !self.availableDetails($0.detail).isEmpty } ?? false
-        }.flatMap { byID[$0] }
+        let detailJob = nextDetailJob
         let replayID = preferPriority && !neuralUnavailable ? replayWindows.keys.sorted().first : nil
         let replay = replayID.flatMap { byID[$0] }
         let priority = preferredID.flatMap { byID[$0] }
@@ -934,10 +954,8 @@ final class IntelligenceIndexer {
                     }
                 } else { stalledBatches.removeValue(forKey: job.id) }
             }
-            if special == nil && !surveying, detailOrder.first != nil {
-                detailOrder.removeAll { $0 == job.id }
-                detailOrder.append(job.id)
-            }
+            // Keep the detail checkpoint hot until the track is complete.
+            // Urgent playback/replay work still runs between batches.
             clearRetry(for: job)
             publish(result, id: job.id)
         } catch {

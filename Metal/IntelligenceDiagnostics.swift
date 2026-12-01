@@ -86,6 +86,7 @@ private struct IntelligenceDiagnosticReport: Encodable {
     let index: IntelligenceIndexStats
     let backgroundStatus: String
     let backgroundSession: IntelligenceBackgroundAnalysis.Session?
+    let lastBackgroundCheckpointAt: Date?
     let lastInterruption: IntelligenceBackgroundAnalysis.Session?
     let libraryTracks: Int
     let libraryScanError: String?
@@ -303,6 +304,8 @@ private final class MetalIntelligenceController: UIViewController {
             soundSourceTraining: MusicSourceModel.manifest, fragmentProjection: FragmentRetrieval.report, vocalBenchmark: VocalBenchmark.bundled, device: IntelligenceDeviceReport(),
             index: snapshot, backgroundStatus: IntelligenceBackgroundAnalysis.shared.status,
             backgroundSession: IntelligenceBackgroundAnalysis.shared.lastSession,
+            lastBackgroundCheckpointAt: IntelligenceBackgroundAnalysis.shared.lastBackgroundCheckpointAt
+                ?? snapshot.lastBackgroundCheckpointAt,
             lastInterruption: IntelligenceBackgroundAnalysis.shared.lastInterruption,
             libraryTracks: owner.tracks.count, libraryScanError: owner.intelligenceLibraryError,
             historyWithMERT: events.filter { catalog[$0.filename]?.embedding.isEmpty == false }.count,
@@ -351,7 +354,8 @@ private struct MetalIntelligenceScreenStatus: Equatable {
             let eligible = max(0, stats.total - stats.skipped.count)
             let complete = min(eligible, stats.completedTracks ?? 0)
             let remaining = max(0, eligible - complete)
-            fraction = eligible > 0 ? Double(complete) / Double(eligible) : nil
+            let stage = stats.visibleProgress
+            fraction = stage?.fraction
             if remaining == 0 {
                 if eligible == 0 { subtitle = "No tracks could be indexed." }
                 else { subtitle = stats.skipped.isEmpty ? "Your library is ready." : "Your available music is indexed." }
@@ -360,10 +364,16 @@ private struct MetalIntelligenceScreenStatus: Equatable {
                 subtitle = "Some tracks could not be indexed."
                 detail = "\(remaining) tracks remaining"
             } else {
-                subtitle = stats.pauseReason == nil ? "Analyzing your music library." : "Indexing is paused."
+                subtitle = stats.pauseReason.map { "Paused · " + $0 }
+                    ?? stage?.name ?? "Analyzing your music library."
                 let tracks = remaining == 1 ? "1 track remaining" : "\(remaining) tracks remaining"
-                let backgroundQueued = backgroundStatus.contains("Waiting for background processing")
-                detail = backgroundQueued ? tracks + "  ·  Background queued" : tracks
+                if backgroundStatus.hasPrefix("Running") {
+                    detail = tracks + "  ·  Background session active"
+                } else if backgroundStatus.hasPrefix("Queued") {
+                    detail = tracks + "  ·  Waiting for iOS"
+                } else {
+                    detail = tracks
+                }
             }
         }
     }
@@ -533,7 +543,7 @@ private struct MetalIntelligenceScreen: View {
             .accessibilityHidden(true)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Library indexed")
+        .accessibilityLabel("Current indexing stage progress")
         .accessibilityValue(fraction == nil ? "Progress unavailable" : percent)
     }
 

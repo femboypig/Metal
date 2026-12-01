@@ -166,6 +166,8 @@ enum IntelligencePipelineChecks {
         precondition(records[id]?.detailCursor ?? 0 >= 4.79)
         let completedIndex = indexer.snapshot()
         precondition(completedIndex.lastCheckpointTrack == id && !completedIndex.hasSchedulableWork)
+        precondition(completedIndex.lastBackgroundCheckpointAt == completedIndex.lastCheckpointAt)
+        precondition(completedIndex.visibleProgress?.fraction == 1)
         precondition(completedIndex.completedTracks == 1)
         for stage in ["Quick MERT", "DSP survey", "Dense MERT", "Music tags", "Loudness / true peak",
                       "Basic Pitch", "YAMNet", "Open-Unmix", "Supplemental tags", "Fragment retrieval"] {
