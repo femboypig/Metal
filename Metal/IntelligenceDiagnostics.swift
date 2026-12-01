@@ -344,7 +344,8 @@ private struct MetalIntelligenceScreen: View {
     let share: () -> Void
     let close: () -> Void
     @AppStorage("Metal_IntelligenceMoodPreview") private var mood = ""
-    @ScaledMetric(relativeTo: .title) private var headingSize = 24.0
+    @ScaledMetric(relativeTo: .title) private var titleSize = 25.0
+    @ScaledMetric(relativeTo: .title2) private var sectionSize = 22.5
     @ScaledMetric(relativeTo: .body) private var bodySize = 14.0
     @ScaledMetric(relativeTo: .largeTitle) private var percentSize = 27.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -359,20 +360,22 @@ private struct MetalIntelligenceScreen: View {
             ZStack(alignment: .top) {
                 ScrollView {
                     VStack(spacing: 0) {
-                        heading("Metal Intelligence")
-                        Text("Metal learns your music to make\nYour Vibe more personal.")
-                            .font(.system(size: bodySize * unit, weight: .medium))
+                        heading("Metal Intelligence", size: titleSize * unit)
+                        Text("Metal learns your music to make Your Vibe more personal.")
+                            .font(.system(size: bodySize * unit))
+                            .lineSpacing(2)
                             .foregroundStyle(secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 28)
-                            .padding(.top, 9 * unit)
+                            .frame(maxWidth: 250 * unit)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 8 * unit)
                         wave
                             .frame(height: 204 * unit)
                             .accessibilityHidden(true)
                             .padding(.top, 6 * unit)
-                        heading("Indexing Library")
+                        heading("Indexing Library", size: sectionSize * unit)
                         Text(state.status.subtitle)
-                            .font(.system(size: bodySize * unit, weight: .medium))
+                            .font(.system(size: bodySize * unit))
                             .foregroundStyle(secondary)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 22)
@@ -384,21 +387,22 @@ private struct MetalIntelligenceScreen: View {
 
                         if !state.status.detail.isEmpty {
                             Text(state.status.detail)
-                                .font(.system(size: bodySize * unit, weight: .medium))
+                                .font(.system(size: bodySize * unit * 0.94))
                                 .foregroundStyle(secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 20)
                                 .padding(.top, 13 * unit)
                         }
 
+                        Spacer(minLength: 32 * unit)
                         customize
-                            .padding(.top, 40 * unit)
                     }
+                    .padding(.top, 49 * unit)
+                    .padding(.bottom, 40 * unit)
+                    .frame(minHeight: geometry.size.height)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 470)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 49 * unit)
-                    .padding(.bottom, 30)
                 }
                 toolbar
             }
@@ -424,9 +428,10 @@ private struct MetalIntelligenceScreen: View {
         }
     }
 
-    private func heading(_ title: String) -> some View {
+    private func heading(_ title: String, size: CGFloat) -> some View {
         Text(title)
-            .font(.system(size: headingSize, weight: .heavy))
+            .font(.system(size: size, weight: .heavy))
+            .tracking(-0.45)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 20)
             .accessibilityAddTraits(.isHeader)
@@ -446,54 +451,42 @@ private struct MetalIntelligenceScreen: View {
             .frame(maxWidth: .infinity)
             .padding(.top, -9)
 
-            Button(action: share) {
-                Group {
-                    if state.exporting {
-                        ProgressView().tint(.white).controlSize(.small)
-                    } else {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 16, weight: .medium))
-                    }
-                }
-                .frame(width: 33, height: 33)
-                .background(Color(white: 0.10), in: Circle())
+            IntelligenceShareButton(exporting: state.exporting, action: share)
                 .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(state.exporting)
-            .accessibilityLabel("Share diagnostic report")
-            .padding(.trailing, 14)
+                .padding(.trailing, 14)
         }
     }
 
-    @ViewBuilder private var progress: some View {
-        if let fraction = state.status.fraction {
-            let percent = "\(Int(fraction * 100))%"
-            VStack(spacing: 9) {
-                Text(percent)
-                    .font(.system(size: percentSize, weight: .heavy).monospacedDigit())
-                GeometryReader { geometry in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color(red: 0.16, green: 0.14, blue: 0.17))
-                        if fraction > 0 {
-                            Capsule()
-                                .fill(LinearGradient(colors: [purple, Color(red: 0.86, green: 0.22, blue: 0.99), pink],
-                                    startPoint: .leading, endPoint: .trailing))
-                                .frame(width: geometry.size.width * fraction)
-                                .shadow(color: pink.opacity(0.23), radius: 11)
-                        }
-                    }
-                    .clipped()
+    private var progress: some View {
+        let fraction = state.status.fraction
+        let percent = fraction.map { "\(Int($0 * 100))%" } ?? "—"
+        return VStack(spacing: 10) {
+            Text(percent)
+                .font(.system(size: percentSize, weight: .heavy).monospacedDigit())
+                .tracking(-0.6)
+                .foregroundStyle(fraction == nil ? secondary : .white)
+            GeometryReader { geometry in
+                let height = geometry.size.height
+                let width = geometry.size.width
+                let fill = width * (fraction ?? 0)
+                let visibleFill = fill > 0 ? min(width, max(3, fill)) : 0
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color(red: 0.16, green: 0.14, blue: 0.17))
+                    Capsule()
+                        .fill(LinearGradient(colors: [purple, Color(red: 0.86, green: 0.22, blue: 0.99), pink],
+                            startPoint: .leading, endPoint: .trailing))
+                        .frame(width: visibleFill, height: min(height, visibleFill))
                 }
-                .frame(height: 15)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: fraction)
-                .accessibilityHidden(true)
+                .clipShape(Capsule())
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Library indexed")
-            .accessibilityValue(percent)
+            .frame(height: 15)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: fraction)
+            .accessibilityHidden(true)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Library indexed")
+        .accessibilityValue(fraction == nil ? "Progress unavailable" : percent)
     }
 
     private var customize: some View {
@@ -516,16 +509,59 @@ private struct MetalIntelligenceScreen: View {
                     .foregroundStyle(LinearGradient(colors: [pink, purple], startPoint: .topTrailing, endPoint: .bottomLeading))
                     .accessibilityHidden(true)
                 Text("Customize")
-                    .font(.system(size: bodySize, weight: .semibold))
+                    .font(.system(size: bodySize, weight: .medium))
             }
             .padding(.horizontal, 17)
-            .padding(.vertical, 11)
-            .frame(minHeight: 44)
+            .padding(.vertical, 9)
+            .frame(minHeight: 42)
             .background(LinearGradient(colors: [Color(red: 0.115, green: 0.086, blue: 0.13), Color(white: 0.10)],
                 startPoint: .leading, endPoint: .trailing), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityValue(mood.isEmpty ? "Your Vibe" : mood)
+    }
+}
+
+private struct IntelligenceShareButton: UIViewRepresentable {
+    let exporting: Bool
+    let action: () -> Void
+
+    final class Coordinator {
+        var action: () -> Void
+
+        init(action: @escaping () -> Void) {
+            self.action = action
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    func makeUIView(context: Context) -> UIButton {
+        let button = UIButton(type: .system)
+        button.addAction(UIAction { [weak coordinator = context.coordinator] _ in
+            coordinator?.action()
+        }, for: .touchUpInside)
+        button.accessibilityLabel = "Share diagnostic report"
+        var configuration: UIButton.Configuration
+        if #available(iOS 26.0, *) {
+            configuration = .glass()
+        } else {
+            configuration = .tinted()
+        }
+        configuration.cornerStyle = .capsule
+        configuration.baseForegroundColor = .white
+        configuration.image = UIImage(systemName: "square.and.arrow.up")
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
+        button.configuration = configuration
+        return button
+    }
+
+    func updateUIView(_ button: UIButton, context: Context) {
+        context.coordinator.action = action
+        if button.configuration?.showsActivityIndicator != exporting {
+            button.configuration?.showsActivityIndicator = exporting
+        }
+        button.isEnabled = !exporting
     }
 }
 

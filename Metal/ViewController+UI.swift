@@ -1484,15 +1484,27 @@ fragment float4 intelligenceWaveFragmentShader(
     float2 p = (in.position.xy - u.resolution * float2(0.5, 0.51)) / (u.resolution.x * 0.3613);
     float t = u.time;
     // Keep the silhouette recognizable as light and volume travel around it.
-    p.x -= 0.012 * sin(t * 0.8 + p.y * 3.0) + 0.012 * sin(t * 0.51);
-    p.y -= 0.023 * (sin(t * 0.69 + p.x * 4.2) - sin(p.x * 4.2))
-         + 0.012 * sin(t * 1.12);
+    p.x -= 0.010 * (sin(t * 0.8 + p.y * 3.0) - sin(p.y * 3.0)) + 0.010 * sin(t * 0.51);
+    p.y -= 0.018 * (sin(t * 0.69 + p.x * 4.2) - sin(p.x * 4.2))
+         + 0.010 * sin(t * 1.12);
     float angle = atan2(p.y, p.x);
     float index = (angle + 3.14159265) * (96.0 / 6.2831853);
-    int bucket = int(floor(index));
-    float radius = mix(intelligenceOutline[bucket % 96], intelligenceOutline[(bucket + 1) % 96], fract(index));
-    float edge = length(p) - radius;
-    float inside = 1.0 - smoothstep(-0.0025, 0.0030, edge);
+    int bucket = (int(floor(index)) + 96) % 96;
+    float u0 = fract(index);
+    float r0 = intelligenceOutline[(bucket + 95) % 96];
+    float r1 = intelligenceOutline[bucket];
+    float r2 = intelligenceOutline[(bucket + 1) % 96];
+    float r3 = intelligenceOutline[(bucket + 2) % 96];
+    float m1 = 0.5 * (r2 - r0);
+    float m2 = 0.5 * (r3 - r1);
+    float quadratic = 3.0 * (r2 - r1) - 2.0 * m1 - m2;
+    float cubic = 2.0 * (r1 - r2) + m1 + m2;
+    float radius = r1 + u0 * (m1 + u0 * (quadratic + u0 * cubic));
+    // Measure the glow along the local normal, including on the steep folds.
+    float slope = (m1 + u0 * (2.0 * quadratic + u0 * 3.0 * cubic)) * (96.0 / 6.2831853) / radius;
+    float edge = (length(p) - radius) * rsqrt(1.0 + slope * slope);
+    float antialias = 1.3 / max(u.resolution.x * 0.3613, 1.0);
+    float inside = 1.0 - smoothstep(-antialias, antialias, edge);
     float depth = max(0.0, -edge);
 
     float leftFold = intelligenceLight(p, float2(-0.48, -0.07), float2(0.29, 0.23));
@@ -1505,13 +1517,14 @@ fragment float4 intelligenceWaveFragmentShader(
     float3 fuchsia = float3(1.0, 0.11, 0.84);
     float3 ultraviolet = float3(0.49, 0.05, 0.99);
     float3 body = float3(0.083, 0.020, 0.102);
-    body += float3(0.14, 0.029, 0.085) * intelligenceLight(p, float2(-0.27, 0.23), float2(0.73, 0.46));
+    body += float3(0.16, 0.033, 0.075) * intelligenceLight(p, float2(-0.25, 0.28), float2(0.66, 0.39));
+    body *= 1.0 - 0.28 * intelligenceLight(p, float2(0.04, -0.26), float2(0.42, 0.21));
     body += ultraviolet * right * 0.17;
     body += fuchsia * foot * foot * 0.44;
     body += float3(0.26, 0.054, 0.57) * upperRight * 0.36;
 
-    float gloss = exp(-depth * depth / 0.0033);
-    float rim = exp(-depth * depth / 0.00006);
+    float gloss = exp(-depth * depth / 0.0025);
+    float rim = exp(-depth * depth / 0.000035);
     float foldDistance = (edge + 0.051) / 0.026;
     float innerFold = exp(-foldDistance * foldDistance) * leftFold;
     body += fuchsia * (gloss * (leftFold * 0.65 + foot * 0.72) + innerFold * 0.81) * glowRhythm;
@@ -1519,9 +1532,10 @@ fragment float4 intelligenceWaveFragmentShader(
     body += float3(1.0, 0.55, 0.95) * (gloss * upperLeft * 0.78 + gloss * upperRight * 0.48);
     body += float3(0.67, 0.36, 0.98) * rim * (0.49 + 0.45 * right);
     body += float3(1.0, 0.86, 1.0) * (gloss * foot * foot * 0.68 + rim * upperLeft * 0.24);
-    float sideFoldX = -0.645 + 0.85 * (p.y - 0.13) * (p.y - 0.13);
-    float sideFold = intelligenceLight(p, float2(sideFoldX, 0.105), float2(0.063, 0.18));
-    body += fuchsia * sideFold * 0.36 * (0.90 + 0.10 * cos(t * 0.7));
+    float sideFoldX = -0.63 + 1.85 * (p.y - 0.16) * (p.y - 0.16);
+    float sideFold = intelligenceLight(p, float2(sideFoldX, 0.12), float2(0.046, 0.17));
+    float edgeLip = intelligenceLight(p, float2(-0.71, 0.075), float2(0.10, 0.12));
+    body += fuchsia * (sideFold * 0.47 + edgeLip * 0.38) * (0.90 + 0.10 * cos(t * 0.7));
     float violetTip = intelligenceLight(p, float2(0.53, 0.45), float2(0.20, 0.15));
     body += float3(0.32, 0.22, 1.0) * gloss * violetTip * 0.62;
 
@@ -1531,8 +1545,12 @@ fragment float4 intelligenceWaveFragmentShader(
     float haze = exp(-distance * distance / 0.060);
     float3 aura = fuchsia * (leftFold * 0.50 + foot * 0.55 + upperLeft * 0.13);
     aura += ultraviolet * (right * 0.32 + upperRight * 0.28 + 0.095);
-    float3 outside = aura * (narrow * 0.67 + bloom * 0.38 + haze * 0.18) * glowRhythm;
-    float vignette = 1.0 - smoothstep(0.87, 1.04, max(abs(p.x) * 0.70, abs(p.y) * 1.19));
+    float3 outside = aura * (narrow * 0.55 + bloom * 0.38 + haze * 0.18);
+    outside += fuchsia * (0.095 * intelligenceLight(p, float2(-0.69, 0.10), float2(0.47, 0.32))
+        + 0.075 * intelligenceLight(p, float2(0.03, 0.45), float2(0.53, 0.27)));
+    outside += ultraviolet * 0.056 * intelligenceLight(p, float2(0.03, -0.54), float2(0.52, 0.22));
+    outside *= glowRhythm;
+    float vignette = 1.0 - smoothstep(0.65, 0.76, max(abs(p.x) * 0.55, abs(p.y)));
     return float4(clamp(mix(outside, body, inside) * vignette, 0.0, 1.0), 1.0);
 }
 """
