@@ -354,7 +354,7 @@ extension ViewController {
                 : playbackSource == .library ? "ALL SONGS" : savedQueue.context
             currentTrackIndex = restored.index
             mixSessionRecentIDs = Array((listeningTelemetry.sessions ?? [])
-                .filter { $0.source.restoredPlaybackSource == playbackSource }.suffix(MixSessionEngine.retainedHistoryCount).map(\.filename))
+                .filter { $0.source?.restoredPlaybackSource == playbackSource }.suffix(MixSessionEngine.retainedHistoryCount).map(\.filename))
         }
         isShuffleEnabled = persistedSettings.shuffleEnabled
         isRepeatEnabled = persistedSettings.repeatEnabled

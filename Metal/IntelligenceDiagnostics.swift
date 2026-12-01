@@ -427,6 +427,50 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         let background = IntelligenceBackgroundAnalysis.shared
         lastBackgroundStatus = background.status
         let progress = expected > 0 ? min(100, 100 * completed / expected) : 0
+        var indexRows: [(String, String?, (() -> Void)?)] = [
+            ("Overall progress", stats.queueReady == true
+                ? "\(stats.completedTracks ?? 0) complete · \(stats.pendingTrackIDs?.count ?? 0) pending · \(stats.skipped.count) skipped"
+                : "Restoring checkpoints", nil),
+            ("Background execution", background.status, nil),
+            ("Last background session", background.lastSession?.summary, nil),
+            ("Last interruption", background.lastInterruption?.summary, nil),
+            ("Current checkpoint", stats.activeCheckpoint, nil),
+            ("Checkpoints saved this session", stats.savedCheckpoints.map(String.init), nil),
+            ("DSP survey", "\(completed)/\(expected) · \(progress)%", nil),
+            ("Library / submitted / discovered / eligible / skipped", "\(owner?.tracks.count ?? 0) / \(stats.submittedFiles) / \(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
+            ("Queued DSP / detail", "\(stats.queuedSurvey) / \(stats.queuedDetail)", nil),
+            ("Worker", [stats.workerState, stats.workerReason].compactMap { $0 }.joined(separator: " · "), nil),
+            ("Pending by stage", stats.pendingStages?.sorted { $0.key < $1.key }
+                .map { "\($0.key) \($0.value)" }.joined(separator: " · "), nil),
+            ("Last saved checkpoint", [stats.lastCheckpointTrack.map(titleFor), stats.lastCheckpointStage,
+                stats.lastCheckpointAt?.formatted()].compactMap { $0 }.joined(separator: " · "), nil),
+            ("Playback priority", stats.playbackTrack.map(titleFor), nil),
+            ("MERT fallback", stats.mertFallbackReason.map { "CPU-only retry · " + $0 } ?? "None recorded", nil),
+            ("MERT failed at", stats.mertFailureStage, nil),
+            ("Last MERT model load", stats.mertLoadSeconds.last.map { format($0) + " s" }, nil),
+            ("Index activity", owner?.intelligenceLibraryError ?? stats.phase, nil),
+            ("Current stage", stats.inFlightStage.map { stage in
+                (stats.activeTrack.map(titleFor).map { $0 + " · " } ?? "") + stage +
+                    (stats.stageStartedAt.map { " · \(Int(max(0, Date().timeIntervalSince($0)))) s" } ?? "")
+            }, nil),
+            ("Analysis pace", stats.analysisPace, nil),
+            ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records · \(stats.richCacheEntries) in memory", nil),
+            ("Tracks with MERT", "\(stats.coverage.values.filter { $0.segments > 0 }.count)", nil),
+            ("Average compute per track", format(avg) + " s", nil),
+            ("Last MERT / tag inference", "\(format(stats.mertInferenceSeconds.last.map { $0 * 1000 })) / \(format(stats.tagInferenceSeconds.last.map { $0 * 1000 })) ms", nil),
+            ("Last vocal model / window", "\(format(stats.vocalInferenceSeconds?.last.map { $0 * 1000 })) / \(format(stats.vocalWindowSeconds?.last.map { $0 * 1000 })) ms", nil),
+            ("Last YAMNet inference", "\(format(stats.soundSourceInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
+            ("Last note inference", "\(format(stats.pitchInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
+            ("Process RSS / peak RSS", "\(device.residentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") / \(device.peakResidentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") MiB", nil),
+            ("Thermal / Low Power", "\(device.thermal) / \(device.lowPower ? "On" : "Off")", nil),
+            ("Recoverable errors and skipped work", "\(stats.errorCount) recorded · \(stats.skipped.count) skipped", nil)
+        ]
+        for (name, count) in (stats.pendingStages ?? [:]).sorted(by: { $0.key < $1.key }) {
+            let complete = stats.completedStages?[name] ?? 0
+            let blocked = stats.blockedStages?.contains(name) == true
+            let detail = blocked ? "Unavailable · \(count) pending" : "\(complete) complete · \(count) pending"
+            indexRows.append((name, detail, nil))
+        }
         rows = [
             ("Models", [
                 ("MERT-v1-95M", "\(stats.mertStatus) · \(stats.mertLoaded ? "resident" : "unloaded") · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
@@ -440,48 +484,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Lyric semantics", owner?.intelligenceLyricError ?? "\(owner?.intelligenceLyricProfiles.count ?? 0) indexed texts · CPU · \(LyricSemanticProfile.revision)", nil),
                 ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(TranscribedMusic.descriptorIDs.count) note-derived + \(model?.descriptorIDs.count ?? 0) MERT tags and emotion · \(MusicSourceModel.manifest?.labels.count ?? 0) instrument/voice labels before deduplication · \(VocalAnalysis.ids.count) vocal stem descriptors", nil)
             ]),
-            ("Indexing Library", [
-                ("Overall progress", stats.queueReady == true
-                    ? "\(stats.completedTracks ?? 0) complete · \(stats.pendingTrackIDs?.count ?? 0) pending · \(stats.skipped.count) skipped"
-                    : "Restoring checkpoints", nil),
-                ("Background execution", background.status, nil),
-                ("Last background session", background.lastSession?.summary, nil),
-                ("Last interruption", background.lastInterruption?.summary, nil),
-                ("Current checkpoint", stats.activeCheckpoint, nil),
-                ("Checkpoints saved this session", stats.savedCheckpoints.map(String.init), nil),
-                ("DSP survey", "\(completed)/\(expected) · \(progress)%", nil),
-                ("Library / submitted / discovered / eligible / skipped", "\(owner?.tracks.count ?? 0) / \(stats.submittedFiles) / \(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
-                ("Queued DSP / detail", "\(stats.queuedSurvey) / \(stats.queuedDetail)", nil),
-                ("Worker", [stats.workerState, stats.workerReason].compactMap { $0 }.joined(separator: " · "), nil),
-                ("Pending by stage", stats.pendingStages?.sorted { $0.key < $1.key }
-                    .map { "\($0.key) \($0.value)" }.joined(separator: " · "), nil),
-                ("Last saved checkpoint", [stats.lastCheckpointTrack.map(titleFor), stats.lastCheckpointStage,
-                    stats.lastCheckpointAt?.formatted()].compactMap { $0 }.joined(separator: " · "), nil),
-                ("Playback priority", stats.playbackTrack.map(titleFor), nil),
-                ("MERT fallback", stats.mertFallbackReason.map { "CPU-only retry · " + $0 } ?? "None recorded", nil),
-                ("MERT failed at", stats.mertFailureStage, nil),
-                ("Last MERT model load", stats.mertLoadSeconds.last.map { format($0) + " s" }, nil),
-                ("Index activity", owner?.intelligenceLibraryError ?? stats.phase, nil),
-                ("Current stage", stats.inFlightStage.map { stage in
-                    (stats.activeTrack.map(titleFor).map { $0 + " · " } ?? "") + stage +
-                        (stats.stageStartedAt.map { " · \(Int(max(0, Date().timeIntervalSince($0)))) s" } ?? "")
-                }, nil),
-                ("Analysis pace", stats.analysisPace, nil),
-                ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records · \(stats.richCacheEntries) in memory", nil),
-                ("Tracks with MERT", "\(stats.coverage.values.filter { $0.segments > 0 }.count)", nil),
-                ("Average compute per track", format(avg) + " s", nil),
-                ("Last MERT / tag inference", "\(format(stats.mertInferenceSeconds.last.map { $0 * 1000 })) / \(format(stats.tagInferenceSeconds.last.map { $0 * 1000 })) ms", nil),
-                ("Last vocal model / window", "\(format(stats.vocalInferenceSeconds?.last.map { $0 * 1000 })) / \(format(stats.vocalWindowSeconds?.last.map { $0 * 1000 })) ms", nil),
-                ("Last YAMNet inference", "\(format(stats.soundSourceInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
-                ("Last note inference", "\(format(stats.pitchInferenceSeconds?.last.map { $0 * 1000 })) ms", nil),
-                ("Process RSS / peak RSS", "\(device.residentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") / \(device.peakResidentBytes.map { "\($0 / 1_048_576)" } ?? "Unavailable") MiB", nil),
-                ("Thermal / Low Power", "\(device.thermal) / \(device.lowPower ? "On" : "Off")", nil),
-                ("Recoverable errors and skipped work", "\(stats.errorCount) recorded · \(stats.skipped.count) skipped", nil)
-            ] + (stats.pendingStages ?? [:]).sorted { $0.key < $1.key }.map { name, count in
-                let complete = stats.completedStages?[name] ?? 0
-                let blocked = stats.blockedStages?.contains(name) == true
-                return (name, blocked ? "Unavailable · \(count) pending" : "\(complete) complete · \(count) pending", nil)
-            }),
+            ("Indexing Library", indexRows),
             ("Track Inspector", [
                 ("Choose a track", inspectorID.map(titleFor), { [weak self] in self?.chooseTrack() }),
                 ("Analyze selected track", inspectorID == nil ? "Select a track first" : "Prioritize analysis without deleting its cache",

@@ -68,11 +68,11 @@ enum LibraryCollectionChecks {
         precondition(!favoriteMix.isEmpty && Set(favoriteMix).isSubset(of: favoriteIDs))
         precondition(DailyMixEngine.select(from: [song("new", unheard: true)], dayKey: 20261104,
             now: now, mode: .favorites).isEmpty, "Do not invent favorites in a cold-start library")
-        let discovery = MixSessionEngine.nextTracks(from: songs, seedTrackID: "rare", previousTrackID: "rare",
-            recentTrackIDs: [], reservedTrackIDs: ["rare"], randomSeed: 1, mode: .discovery)
+        let discovery = MixSessionEngine.nextTracks(from: DailyMixEngine.candidates(for: .discovery, from: songs), seedTrackID: "rare", previousTrackID: "rare",
+            recentTrackIDs: [], reservedTrackIDs: ["rare"], randomSeed: 1)
         precondition(discovery == ["new"], "Continuous generation must keep the selected mode")
-        let returnMix = MixSessionEngine.nextTracks(from: songs, seedTrackID: "favorite", previousTrackID: "favorite",
-            recentTrackIDs: [], reservedTrackIDs: ["favorite"], randomSeed: 2, mode: .rediscover)
+        let returnMix = MixSessionEngine.nextTracks(from: DailyMixEngine.candidates(for: .rediscover, from: songs), seedTrackID: "favorite", previousTrackID: "favorite",
+            recentTrackIDs: [], reservedTrackIDs: ["favorite"], randomSeed: 2)
         precondition(returnMix == ["forgotten"])
         print("Smart library collections and daily mix mode checks passed")
     }
