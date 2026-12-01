@@ -8,6 +8,7 @@ struct MusicSourceManifest: Codable {
         let threshold: Float
         let validation: [String: Double]
         let test: [String: Double]
+        var evaluatedWith: [String]?
 
         var id: String { "instrument---" + name }
         var reliability: Float { Float(max(0, 2 * (test["AUROC"] ?? 0.5) - 1)) }

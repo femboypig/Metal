@@ -1,5 +1,5 @@
 {
-  "revision": "yamnet-audioset-13c3308-fp16-v1",
+  "revision": "yamnet-audioset-13c3308-fp16-v2",
   "dataset": "https://doi.org/10.5281/zenodo.1432913",
   "checkpoint": "sha256:13c3308955bbfaef262f175ac9c40e47b134573a93984f009220dd7cc12a1744",
   "excerpts": 1258,
@@ -407,6 +407,33 @@
         "samples": 240,
         "positives": 146
       }
+    },
+    {
+      "name": "brass",
+      "indices": [
+        180,
+        182,
+        183
+      ],
+      "threshold": 0.026791118537470446,
+      "validation": {
+        "AP": 0.9321969696969697,
+        "AUROC": 0.924342105263158,
+        "F1": 0.8571428571428571,
+        "samples": 35,
+        "positives": 16
+      },
+      "test": {
+        "AP": 0.8478827123905481,
+        "AUROC": 0.798611111111111,
+        "F1": 0.7294117647058823,
+        "samples": 81,
+        "positives": 48
+      },
+      "evaluatedWith": [
+        "trumpet",
+        "trombone"
+      ]
     }
   ]
 }

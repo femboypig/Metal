@@ -489,6 +489,7 @@ extension ViewController {
         }, completion: { [weak self] playerB in
             guard let self, self.audioPlayer === playerB else { return }
             self.updateNowPlayingInfo()
+            self.ensureMixContinuation()
         })
 
         if !didStart {
@@ -1160,6 +1161,7 @@ extension ViewController {
                     self.applyCarouselLayout(isPlaying: self.audioPlayer?.isPlaying == true, animated: false)
 
                     CATransaction.commit()
+                    self.ensureMixContinuation()
                 }
             )
 
@@ -1218,6 +1220,7 @@ extension ViewController {
                     self.applyCarouselLayout(isPlaying: self.audioPlayer?.isPlaying == true, animated: false)
 
                     CATransaction.commit()
+                    self.ensureMixContinuation()
                 }
             )
         }

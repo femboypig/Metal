@@ -13,6 +13,10 @@ VOCAB = ["accordion", "banjo", "bass", "cello", "clarinet", "cymbals", "drums", 
          "trumpet", "ukulele", "violin", "voice"]
 SOURCES = [[204], [142], [137], [188], [193], [166], [157, 159], [191], [135], [174], [144],
            [150], [148], [192], [153], [183], [182], [146], [186], [24, 25, 31, 32, 249]]
+FAMILIES = {
+    "strings": (["cello", "violin"], [184, 185, 186, 188]),
+    "brass": (["trombone", "trumpet"], [180, 182, 183]),
+}
 FRAMES = 15600
 
 
@@ -62,7 +66,8 @@ def main():
                 positions = np.linspace(0,signal.size-FRAMES,5,dtype=int)
                 samples = np.stack([signal[p:p+FRAMES] for p in positions])
                 prediction = model(torch.from_numpy(samples)).numpy()
-                probs.append([prediction[:, source].max(axis=1).mean() for source in SOURCES])
+                indices = SOURCES + [family[1] for family in FAMILIES.values()]
+                probs.append([prediction[:, source].max(axis=1).mean() for source in indices])
                 labels.append(row["true"])
                 masks.append(row["mask"])
                 ids.append(row["filename"])
@@ -71,6 +76,26 @@ def main():
     labels, masks, probs = np.asarray(labels), np.asarray(masks), np.asarray(probs)
     val = np.arange(len(labels)) % 3 == 0
     result = {}
+    for offset, (name, (members, sources)) in enumerate(FAMILIES.items()):
+        columns = [VOCAB.index(member) for member in members]
+        target = labels[:, columns] >= 0.5
+        observed = masks[:, columns] > 0
+        # A family example is positive when a member is labelled present.
+        # Negatives require confirmed absence of every reference instrument.
+        positive = (target & observed).any(axis=1)
+        known = positive | ((~target) & observed).all(axis=1)
+        a, b = val & known, ~val & known
+        if min(positive[a].sum(), (~positive[a]).sum(), positive[b].sum(), (~positive[b]).sum()) < 8:
+            print(name, "insufficient confirmed positives or negatives", flush=True)
+            continue
+        activations = probs[:, len(VOCAB) + offset]
+        options = [(cut, scores(positive[a], activations[a], cut))
+                   for cut in np.quantile(activations[a], np.linspace(.1, .98, 60))]
+        threshold, validation = max(options, key=lambda row: row[1]["F1"])
+        holdout = scores(positive[b], activations[b], threshold)
+        if holdout["AUROC"] >= .65 and holdout["F1"] >= .5:
+            result[name] = dict(indices=sources, threshold=float(threshold), validation=validation,
+                                test=holdout, evaluatedWith=members)
     for i,name in enumerate(VOCAB):
         a,b = val & (masks[:,i]>0), (~val) & (masks[:,i]>0)
         inputs = probs[a,i]

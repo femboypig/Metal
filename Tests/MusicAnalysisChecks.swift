@@ -12,24 +12,24 @@ enum MusicAnalysisChecks {
                 rmsDBFS: -12, peakDBFS: -2, zeroCrossingRate: 0.01, crestFactorDB: 10,
                 tags: [MusicDescriptor(id: valence, value: i.isMultiple(of: 2) ? 1 : -1, source: "fixture")])
         }
-        let samples = (0..<48_000).map { i in
+        let peakSamples = (0..<48_000).map { i in
             let ramp = min(1, Double(min(i, 47_999 - i)) / 500)
             return Float(ramp * 0.8 * sin(Double(i % 4) * .pi / 2 + .pi / 4))
         }
         var truePeak = TruePeakMeter(rate: 48_000, channels: 1)!
         var whole = truePeak
-        samples.withUnsafeBufferPointer { whole.consume(channel: 0, samples: $0) }
+        peakSamples.withUnsafeBufferPointer { whole.consume(channel: 0, samples: $0) }
         let split = 17_979
-        samples.withUnsafeBufferPointer {
+        peakSamples.withUnsafeBufferPointer {
             truePeak.consume(channel: 0, samples: UnsafeBufferPointer(rebasing: $0[..<split]))
         }
         truePeak = try PropertyListDecoder().decode(TruePeakMeter.self, from: PropertyListEncoder().encode(truePeak))
-        samples.withUnsafeBufferPointer {
+        peakSamples.withUnsafeBufferPointer {
             truePeak.consume(channel: 0, samples: UnsafeBufferPointer(rebasing: $0[split...]))
         }
         guard let peak = truePeak.integrated(), abs(Double(peak) - 20 * log10(0.8)) < 0.3,
               let wholePeak = whole.integrated(), abs(peak - wholePeak) < 0.0001,
-              truePeak.frames == samples.count else {
+              truePeak.frames == peakSamples.count else {
             fatalError("True peak checkpoint parity or intersample sine level is incorrect")
         }
         var surround = IntegratedLoudness(rate: 48_000, channels: 6, surroundGains: [1, 1, 1, 0, 1.41, 1.41])!

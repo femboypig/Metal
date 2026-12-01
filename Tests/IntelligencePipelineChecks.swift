@@ -106,7 +106,8 @@ enum IntelligencePipelineChecks {
             fatalError("Note analysis did not complete: \(clues.joined(separator: " | "))")
         }
         wait("No persisted YAMNet voice and instrument scores") {
-            records[id]?.tags?.contains(where: { $0.id == "instrument---voice" && $0.source.contains("YAMNet") }) == true
+            let yamnet = records[id]?.tags?.filter { $0.source.contains("YAMNet") }.map(\.id) ?? []
+            return yamnet.contains("instrument---voice") && yamnet.contains("instrument---brass")
         }
         guard let anchors = records[id]?.fragmentAnchors, let anchor = anchors.first else {
             fatalError("No compact fragment search anchors in the index")

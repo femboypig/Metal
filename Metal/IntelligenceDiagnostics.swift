@@ -169,7 +169,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         let requested = [
             "mood/theme": ["melancholic", "nostalgic", "sad", "happy", "euphoric", "anxious", "aggressive", "romantic", "serene", "tense", "dark", "atmospheric"],
             "genre": ["pop", "rock", "hiphop", "rap", "trap", "electronic", "house", "techno", "ambient", "phonk", "indie", "alternative", "metal", "punk", "jazz", "classical", "rnb", "soul", "experimental"],
-            "instrument": ["acousticguitar", "electricguitar", "bassguitar", "synthesizer", "piano", "keyboard", "strings", "brass", "drums", "drummachine", "percussion", "voice"]
+            "instrument": ["acousticguitar", "electricguitar", "bass", "synthesizer", "piano", "keyboard", "strings", "brass", "drums", "drummachine", "percussion", "voice"]
         ]
         let missing = requested.sorted { $0.key < $1.key }.compactMap { group, labels -> String? in
             let absent = labels.filter { !supported.contains(group + "---" + $0) }
