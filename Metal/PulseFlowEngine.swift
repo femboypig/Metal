@@ -43,8 +43,11 @@ enum PulseFlowEngine {
                 brightness: clamp(baseline.brightness - 0.2, 0.15, 0.42),
                 dynamics: clamp(baseline.dynamics - 0.18, 0.15, 0.42))
         }
-        let cooldownCount = min(8, max(1, pool.count / 2))
-        let cooldown = Set(recentTrackIDs.suffix(cooldownCount))
+        var heard = Set<String>()
+        let recency = Array(recentTrackIDs.reversed().filter { heard.insert($0).inserted })
+        let recentPosition = Dictionary(uniqueKeysWithValues: recency.enumerated().map { ($0.element, $0.offset) })
+        let cooldownCount = min(40, max(1, pool.count - limit))
+        let cooldown = Set(recency.prefix(cooldownCount))
         let rested = pool.filter { !cooldown.contains($0.id) }
         if !rested.isEmpty { pool = rested }
         let byID = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -64,7 +67,7 @@ enum PulseFlowEngine {
         }
         while !pool.isEmpty && selected.count < limit {
             let previous = selected.last ?? previousTrackID.flatMap { byID[$0] }
-            let ranked = pool.lazy.map { candidate -> (track: DailyMixCandidate, score: Double, transition: Double, mood: Double, flow: Double, familiarity: Double, jitter: Double) in
+            let ranked = pool.lazy.map { candidate -> (track: DailyMixCandidate, score: Double, transition: Double, mood: Double, flow: Double, familiarity: Double, jitter: Double, replayCost: Double) in
                 let distance = abs(candidate.vibe.bpm - target.bpm) / 100 * 0.25
                     + abs(candidate.vibe.energy - target.energy) * 0.43
                     + abs(candidate.vibe.brightness - target.brightness) * 0.17
@@ -88,14 +91,15 @@ enum PulseFlowEngine {
                     acousticFlow = max(0, similarity) * 0.10 - max(0, similarity - 0.88) * 0.9
                 } else { acousticFlow = 0 }
                 let jitter = noise(candidate.id, step: selected.count) * 0.045
+                let replayCost = recentPosition[candidate.id].map { 0.42 * exp(-Double($0) / 24) } ?? 0
                 let score = moodFit * 0.48 + candidate.taste * 0.32
                     + personalization[candidate.id, default: 0] + acousticFlow
                     + flowFit * 0.10 + candidate.contextAffinity * 0.04 + candidate.sessionAffinity * 0.12
                     + familiarity - candidate.recentRejection * 0.65 - candidate.fatiguePenalty * 0.6
                     - (oldUpcoming.contains(candidate.id) ? 0.16 : 0)
                     - (repeatingArtist ? 0.1 : 0) - Double(artists[artist(candidate), default: 0]) * 0.045
-                    + jitter
-                return (candidate, score, acousticFlow, moodFit, flowFit, familiarity, jitter)
+                    + jitter - replayCost
+                return (candidate, score, acousticFlow, moodFit, flowFit, familiarity, jitter, replayCost)
             }.max { $0.1 != $1.1 ? $0.1 < $1.1 : $0.0.id > $1.0.id }
             guard let best = ranked?.0 else { break }
             if let ranked, let onSelection {
@@ -111,6 +115,7 @@ enum PulseFlowEngine {
                     "Recent rejection": -best.recentRejection * 0.65,
                     "Fatigue": -best.fatiguePenalty * 0.6,
                     "Recent queue": oldUpcoming.contains(best.id) ? -0.16 : 0,
+                    "Recent listening": -ranked.replayCost,
                     "Artist repetition": (repeatingArtist ? -0.1 : 0) - Double(artists[artist(best), default: 0]) * 0.045,
                     "Seeded exploration": ranked.jitter
                 ])

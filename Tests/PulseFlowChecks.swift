@@ -34,6 +34,14 @@ enum PulseFlowChecks {
         let reserved = Set(lively)
         precondition(Set(next(.discover, reserved: reserved)).isDisjoint(with: reserved))
         precondition(Set(next(.rediscover, recent: calm)).isDisjoint(with: Set(calm)))
+        let recent = pool.prefix(25).map(\.id)
+        let repeated = recent + Array(repeating: recent.last!, count: 20)
+        let rested = next(.forYou, recent: repeated, limit: 6)
+        precondition(rested.count == 6 && Set(rested).isDisjoint(with: Set(recent)),
+            "Repeated resumes must not shrink the cooldown")
+        let small = Array(pool.prefix(3))
+        precondition(next(.forYou, candidates: small, recent: small.map(\.id), limit: 1) == [small[0].id],
+            "When the library is exhausted, prefer the least recent song")
         pool[0].recentRejection = 1
         pool[1].fatiguePenalty = 1
         for vibe in PulseVibe.allCases {

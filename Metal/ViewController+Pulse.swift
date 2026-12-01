@@ -395,10 +395,9 @@ extension ViewController {
         let wasPulse = playbackSource == .pulseVibe
         let oldUpcoming = current == nil ? snapshot.trackIDs
             : Array(snapshot.trackIDs.dropFirst((snapshot.currentIndex ?? -1) + 1))
-        let recent = wasPulse ? mixSessionRecentIDs : Array((listeningTelemetry.sessions ?? [])
-            .filter { $0.source == .pulseVibe }.suffix(64).map(\.filename))
+        let recent = wasPulse ? mixSessionRecentIDs : []
         let ids = intelligentPulseTracks(from: dailyMixCandidates(),
-            previousTrackID: current?.url.lastPathComponent, recentTrackIDs: recent,
+            previousTrackID: current?.url.lastPathComponent, recentTrackIDs: pulseRecentListeningIDs,
             reservedTrackIDs: tracks.count > 1 ? Set(current.map { [$0.url.lastPathComponent] } ?? []) : [],
             previousUpcoming: oldUpcoming, seed: UInt64.random(in: .min ... .max))
         let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })

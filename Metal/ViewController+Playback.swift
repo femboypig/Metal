@@ -338,18 +338,20 @@ extension ViewController {
             let reason: ListeningEndReason = pendingListeningEndReason == .dislike ? .dislike : (currentQueue.count > 1 ? .next : .selection)
             finishListeningTelemetry(completed: false, skipped: true,
                 progress: player.duration > 0 ? player.currentTime / player.duration : 0, reason: reason)
-            if !isCommittingCoverSwipe { adaptDailyMixQueueIfNeeded() }
         }
+        ensureMixContinuation(minimumUpcoming: 0)
         if !lyricsVisible && !isCommittingCoverSwipe && isPlayerPageVisible && currentQueue.count > 1 {
-            let nextTrack = getNextTrack()
-            let trackAfterNext = getTrackAfterNext()
-            if nextTrack != nil {
-                animateCarouselSlide(direction: .forward, incomingTrack: trackAfterNext)
-            }
+            animateNextCoverIfVisible()
         }
 
         forcePlayNextTrack()
-        if isCommittingCoverSwipe { adaptDailyMixQueueIfNeeded() }
+    }
+
+    private func animateNextCoverIfVisible() {
+        guard isPlayerPageVisible, !lyricsVisible, !isCarouselAnimating, !isCoverDragging,
+              !UIAccessibility.isReduceMotionEnabled, getNextTrack() != nil else { return }
+        updateCarouselArtworks()
+        animateCarouselSlide(direction: .forward, incomingTrack: getTrackAfterNext())
     }
 
     func forcePlayNextTrack() {
@@ -434,6 +436,7 @@ extension ViewController {
 
         let didStart = aidj.startTransition(from: currentPlayer, toTrack: nextTrack.url, onPlayStarted: { [weak self] playerB in
             guard let self else { return }
+            self.animateNextCoverIfVisible()
             self.updateListeningTelemetry(with: currentPlayer)
             let completedProgress = currentPlayer.duration > 0
                 ? currentPlayer.currentTime / currentPlayer.duration
@@ -467,7 +470,7 @@ extension ViewController {
                 self.artistLabel.isHidden = true
             }
 
-            self.updateCarouselArtworks(animated: true)
+            self.updateCarouselArtworks()
 
             self.progressSlider.maximumValue = Float(playerB.duration)
             self.progressSlider.value = 0
@@ -490,6 +493,7 @@ extension ViewController {
 
         if !didStart {
             currentPlayer.delegate = self
+            animateNextCoverIfVisible()
             forcePlayNextTrack()
         }
     }
@@ -813,7 +817,7 @@ extension ViewController {
             scheduleWidgetRecommendationsPublish()
             return
         }
-        coverImageView.image = artwork
+        if !isCarouselAnimating && !isCoverDragging { coverImageView.image = artwork }
         miniCoverView.image = artwork
         updatePlayerTheme(with: artwork)
         updateNowPlayingInfo()

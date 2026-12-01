@@ -250,7 +250,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     }
     var activeFilter: FilterCategory = .all
     var libraryCollection: LibraryCollection = .all
-    var dailyMixMode: DailyMixMode = .forYou
     var trackImportedAt: [String: TimeInterval] = [:]
     
     var isShuffleEnabled = false {

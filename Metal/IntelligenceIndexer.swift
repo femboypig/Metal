@@ -567,7 +567,10 @@ final class IntelligenceIndexer {
         let vocalComplete = vocalUnavailable || vocalSeparator == nil || soundSources == nil || sourceUnavailable
             || MusicSourceModel.manifest?.labels.contains(where: { $0.name == "voice" }) != true
             || (vocal?.revision == VocalAnalysis.revision && (vocal?.cursor ?? 0) >= audioDuration - 0.0001)
-        return mertComplete && pitchComplete && sourcesComplete && vocalComplete
+        let supplementalComplete = result.segments.isEmpty || MusicTagModel.supplemental == nil
+            || result.supplementalProbeRevision == MusicTagModel.manifest?.supplementalRevision
+        return mertComplete && pitchComplete && sourcesComplete && vocalComplete && supplementalComplete
+            && result.survey?.truePeakComplete == true && result.survey?.loudnessLayoutChecked == true
     }
 
     private func quickCurrent(_ result: IntelligenceAnalysis?) -> Bool {
@@ -801,7 +804,9 @@ final class IntelligenceIndexer {
         if surveying, survey.dspComplete == true, survey.rhythmRevision != MusicDSP.rhythmRevision {
             MusicDSP.complete(&survey, neural: segments)
         }
-        if surveying, survey.loudnessComplete != true, !reduced || !usedStage {
+        let scanLevels = surveying || (!quick && replay.isEmpty && (neuralUnavailable || cursor >= duration))
+        if scanLevels, survey.loudnessComplete != true || survey.truePeakComplete != true ||
+            survey.loudnessLayoutChecked != true, !reduced || !usedStage {
             try advanceLoudness(file, survey: &survey)
             usedStage = true
             log(job.id, "Loudness", "\(survey.loudness?.frames ?? 0) PCM frames")
@@ -839,6 +844,18 @@ final class IntelligenceIndexer {
             }
         }
         segments.sort { $0.start < $1.start }
+        let supplementalRevision = MusicTagModel.manifest?.supplementalRevision
+        if let model = MusicTagModel.supplemental, let probes = MusicTagModel.manifest?.supplementalProbes,
+           previous?.supplementalProbeRevision != supplementalRevision || previous?.segments.count != segments.count
+            || previous?.probeRevision != revision {
+            let supplementalIDs = Set(probes.map(\.label))
+            for index in segments.indices {
+                let existing = (segments[index].tags ?? []).filter { !supplementalIDs.contains($0.id) }
+                // Preserve nil as the base model's retry marker.
+                guard segments[index].tags != nil else { continue }
+                segments[index].tags = existing + model.classify(segments[index].embedding, using: probes)
+            }
+        }
         log(job.id, "MERT / tags", "\(segments.count) embeddings · \(segments.filter { !($0.tags ?? []).isEmpty }.count) tagged · \(diagnostics.mertStatus) / \(diagnostics.tagStatus)")
         if before < duration && cursor >= duration && (survey.dspComplete ?? (survey.coveredUntil >= duration - 0.02)) {
             MusicDSP.complete(&survey, neural: segments)
@@ -847,6 +864,11 @@ final class IntelligenceIndexer {
            !survey.descriptors.contains(where: { $0.id == IntegratedLoudness.descriptorID }) {
             survey.descriptors.append(MusicDescriptor(id: IntegratedLoudness.descriptorID,
                 value: lufs, source: IntegratedLoudness.source))
+        }
+        if survey.truePeakComplete == true, let peak = survey.truePeak?.integrated(),
+           !survey.descriptors.contains(where: { $0.id == TruePeakMeter.descriptorID }) {
+            survey.descriptors.append(MusicDescriptor(id: TruePeakMeter.descriptorID,
+                value: peak, source: TruePeakMeter.source))
         }
         let specialize = !quick && !surveying && starts.isEmpty && (neuralUnavailable || cursor >= duration)
         if specialize, !pitchUnavailable, let pitchURL, !reduced || !usedStage,
@@ -917,7 +939,7 @@ final class IntelligenceIndexer {
         }
         return IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: job.size, modified: job.modified,
             embedding: aggregate(segments) ?? [], segments: segments, survey: survey,
-            detailCursor: cursor, duration: duration, probeRevision: revision,
+            detailCursor: cursor, duration: duration, probeRevision: revision, supplementalProbeRevision: supplementalRevision,
             tags: MusicSourceTimeline.merge(MusicTagModel.average(segments), detected),
             fragmentRevision: fragmentRevision, fragmentAnchors: anchors, quickScanAttempts: quickAttempts)
     }
@@ -1095,24 +1117,66 @@ final class IntelligenceIndexer {
     private func advanceLoudness(_ file: AVAudioFile, survey: inout MusicSurvey) throws {
         let format = file.processingFormat
         let channelCount = Int(format.channelCount)
-        guard var state = survey.loudness ?? IntegratedLoudness(rate: format.sampleRate, channels: channelCount) else {
-            survey.loudnessComplete = true
-            return
+        let gains = Self.surroundGains(format)
+        if survey.loudnessLayoutChecked != true {
+            if gains != nil && survey.loudness == nil { survey.loudnessComplete = false }
+            survey.loudnessLayoutChecked = true
         }
+        var state = survey.loudness
+        if survey.loudnessComplete != true, state == nil {
+            state = IntegratedLoudness(rate: format.sampleRate, channels: channelCount, surroundGains: gains)
+        }
+        var peak = survey.truePeak
+        if survey.truePeakComplete != true, peak == nil {
+            peak = TruePeakMeter(rate: format.sampleRate, channels: channelCount)
+        }
+        let loudnessStart = survey.loudnessComplete == true ? file.length : state.map { Int64($0.frames) } ?? file.length
+        let peakStart = survey.truePeakComplete == true ? file.length : peak.map { Int64($0.frames) } ?? file.length
         let capacity = AVAudioFrameCount(format.sampleRate)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity),
               let values = buffer.floatChannelData else { throw CocoaError(.fileReadCorruptFile) }
-        file.framePosition = AVAudioFramePosition(state.frames)
+        file.framePosition = min(loudnessStart, peakStart, file.length)
         for _ in 0..<(environment().0 == .serious ? 2 : 12) where canAnalyze && file.framePosition < file.length {
+            let origin = file.framePosition
             let count = min(Int64(capacity), file.length - file.framePosition)
             try file.read(into: buffer, frameCount: AVAudioFrameCount(count))
             guard buffer.frameLength > 0 else { throw CocoaError(.fileReadCorruptFile) }
-            for position in 0..<Int(buffer.frameLength) {
-                state.consume(values[0][position], channelCount == 2 ? values[1][position] : 0)
+            let end = Int(buffer.frameLength)
+            let loudnessOffset = Int(max(0, loudnessStart - origin))
+            if loudnessOffset < end {
+                for position in loudnessOffset..<end {
+                    if channelCount <= 2 {
+                        state?.consume(values[0][position], channelCount == 2 ? values[1][position] : 0)
+                    } else {
+                        state?.consumeSurround { values[$0][position] }
+                    }
+                }
+            }
+            let peakOffset = Int(max(0, peakStart - origin))
+            if peakOffset < end {
+                for channel in 0..<channelCount {
+                    peak?.consume(channel: channel,
+                        samples: UnsafeBufferPointer(start: values[channel] + peakOffset, count: end - peakOffset))
+                }
             }
         }
         survey.loudness = state
-        survey.loudnessComplete = file.framePosition >= file.length
+        survey.truePeak = peak
+        survey.loudnessComplete = state == nil || max(loudnessStart, file.framePosition) >= file.length
+        survey.truePeakComplete = peak == nil || max(peakStart, file.framePosition) >= file.length
+    }
+
+    private static func surroundGains(_ format: AVAudioFormat) -> [Double]? {
+        guard let tag = format.channelLayout?.layoutTag, format.channelCount == 6 else { return nil }
+        switch tag {
+        // Core Audio's four PCM orders for MPEG 5.1. In BS.1770,
+        // surrounds carry a 1.41 power weight and LFE is excluded.
+        case kAudioChannelLayoutTag_MPEG_5_1_A: return [1, 1, 1, 0, 1.41, 1.41]
+        case kAudioChannelLayoutTag_MPEG_5_1_B: return [1, 1, 1.41, 1.41, 1, 0]
+        case kAudioChannelLayoutTag_MPEG_5_1_C: return [1, 1, 1, 1.41, 1.41, 0]
+        case kAudioChannelLayoutTag_MPEG_5_1_D: return [1, 1, 1, 1.41, 1.41, 0]
+        default: return nil
+        }
     }
 
     private func aggregate(_ segments: [IntelligenceSegment]) -> [Float]? {
@@ -1315,9 +1379,14 @@ final class MusicTagModel {
         return try? JSONDecoder().decode(MusicTagManifest.self, from: data)
     }()
     private static let validationReliability: [String: Float] = Dictionary(
-        uniqueKeysWithValues: (manifest?.metrics ?? []).compactMap { entry in
+        uniqueKeysWithValues: ((manifest?.metrics ?? []) + (manifest?.supplementalProbes ?? [])).compactMap { entry in
             entry.validation["AUROC"].map { (entry.label, Float(max(0, 2 * $0 - 1))) }
         })
+    static let supplemental: SupplementalMusicWeights? = {
+        guard let url = Bundle.main.url(forResource: "MusicTags", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(SupplementalMusicWeights.self, from: data)
+    }()
     private static let emotionSource = manifest?.emotion?.dataset.contains("/DEAM/") == true ? "DEAM / MERT" : "MERP / MERT"
     private static let emotionReliability: [String: Float] = Dictionary(uniqueKeysWithValues:
         (manifest?.emotion?.metrics ?? []).map { ($0.label, Float(max(0, $0.concordance) * 0.75)) })

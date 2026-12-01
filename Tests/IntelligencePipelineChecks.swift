@@ -68,6 +68,7 @@ enum IntelligencePipelineChecks {
         wait("No real embeddings or classifier values were published") {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
+        precondition(records[id]?.tags?.contains(where: { $0.id == "genre---house" }) == true)
         wait("No saved inference snapshot while indexing in Serious") {
             indexer.snapshot().coverage[id]?.segments == 1
         }

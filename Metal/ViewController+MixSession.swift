@@ -3,6 +3,13 @@ import UIKit
 extension ViewController {
     var isContinuousMix: Bool { playbackSource == .dailyMix || playbackSource == .trackVibe || playbackSource == .pulseVibe }
 
+    var pulseRecentListeningIDs: [String] {
+        let since = Date().timeIntervalSince1970 - 6 * 3600
+        let history = (listeningTelemetry.sessions ?? []).suffix(180)
+            .filter { $0.timestamp >= since && $0.reason != .failure }.map(\.filename)
+        return history + mixSessionRecentIDs
+    }
+
     /// Starts from the song already playing, including its current position and pause state.
     func continueTrackVibe(from track: Track) {
         guard audioPlayer?.url == track.url else { return }
@@ -60,7 +67,7 @@ extension ViewController {
         let seedID = playbackSource == .trackVibe ? vibeSeedFilename : previousID
         if playbackSource == .pulseVibe {
             let ids = intelligentPulseTracks(from: candidates,
-                previousTrackID: previousID, recentTrackIDs: mixSessionRecentIDs,
+                previousTrackID: previousID, recentTrackIDs: pulseRecentListeningIDs,
                 reservedTrackIDs: reserved, previousUpcoming: pulsePreviousUpcoming,
                 seed: UInt64.random(in: .min ... .max))
             let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
@@ -69,14 +76,14 @@ extension ViewController {
         let ids = MixSessionEngine.nextTracks(from: candidates, seedTrackID: seedID,
             previousTrackID: previousID, recentTrackIDs: mixSessionRecentIDs,
             reservedTrackIDs: reserved, randomSeed: UInt64.random(in: .min ... .max),
-            mode: playbackSource == .dailyMix ? dailyMixMode : .forYou)
+            mode: .forYou)
         let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byID[$0] }
     }
 
     /// Called before preloading, advancing and crossfading. Append only: current
     /// playback and already scheduled songs stay intact.
-    func ensureMixContinuation(minimumUpcoming: Int = 3) {
+    func ensureMixContinuation(minimumUpcoming: Int = 5) {
         guard isContinuousMix, !playbackQueue.isEmpty, !isRepeatEnabled, sleepFadeTimer == nil,
               !aidj.isTransitioning, !isUpdatingMixQueue else { return }
         let order = mixPlaybackOrder
@@ -85,7 +92,7 @@ extension ViewController {
         guard remaining.count <= minimumUpcoming else { return }
         let reserved = Set(remaining.map { playbackQueue[$0].url.lastPathComponent } + [current.url.lastPathComponent])
         let lastEvent = listeningTelemetry.sessions?.last?.timestamp ?? 0
-        let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(tracks.count)|\(dailyMixVibeCache.count)|\(lastEvent)|\(playbackSource == .pulseVibe ? intelligenceAnalyses.count : 0)|\(dailyMixMode.rawValue)|\(pulseVibe.rawValue)"
+        let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(tracks.count)|\(dailyMixVibeCache.count)|\(lastEvent)|\(playbackSource == .pulseVibe ? intelligenceAnalyses.count : 0)|\(pulseVibe.rawValue)"
         guard lastMixExtensionAttempt != attempt else { return }
         if playbackSource == .pulseVibe, !remaining.isEmpty {
             guard pulseContinuationRequest == nil else { return }
@@ -110,7 +117,7 @@ extension ViewController {
         let libraryCount = tracks.count
         let shuffle = isShuffleEnabled
         let work = pulseRankingWork(from: dailyMixCandidates(), previousTrackID: source,
-            recentTrackIDs: mixSessionRecentIDs, reservedTrackIDs: reserved,
+            recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
             previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let (context, ids) = work()
@@ -123,10 +130,10 @@ extension ViewController {
                       self.isShuffleEnabled == shuffle, self.mixPosition(in: order) == position,
                       self.tracks.count == libraryCount, self.sleepFadeTimer == nil,
                       !self.isRepeatEnabled, !self.isUpdatingMixQueue, !self.aidj.isTransitioning,
+                      !self.isCarouselAnimating, !self.isCoverDragging,
                       self.listeningTelemetry.sessions?.last?.timestamp == historyEnd,
                       self.listeningTelemetry.favoriteChanges?.last?.timestamp == favoriteVersion else {
                     self.lastMixExtensionAttempt = nil
-                    self.ensureMixContinuation()
                     return
                 }
                 let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
@@ -148,6 +155,8 @@ extension ViewController {
         }
         trimMixHistoryIfNeeded()
         publishMixQueueChange()
+        prepareUpcomingTrack()
+        updateCarouselArtworks()
     }
 
     /// Used after explicit negative feedback or a shake in a track-vibe session.

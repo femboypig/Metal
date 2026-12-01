@@ -4,13 +4,45 @@ import Foundation
 enum MusicAnalysisChecks {
     static func main() throws {
         let ids = MusicDSP.descriptorIDs
-        guard ids.count == 88, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
+        guard ids.count == 89, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
 
         let valence = "mood/theme---valence"
         let samples = (0..<6).map { i in
             IntelligenceSegment(start: Double(i * 3), end: Double(i * 3 + 3), embedding: [],
                 rmsDBFS: -12, peakDBFS: -2, zeroCrossingRate: 0.01, crestFactorDB: 10,
                 tags: [MusicDescriptor(id: valence, value: i.isMultiple(of: 2) ? 1 : -1, source: "fixture")])
+        }
+        let samples = (0..<48_000).map { i in
+            let ramp = min(1, Double(min(i, 47_999 - i)) / 500)
+            return Float(ramp * 0.8 * sin(Double(i % 4) * .pi / 2 + .pi / 4))
+        }
+        var truePeak = TruePeakMeter(rate: 48_000, channels: 1)!
+        var whole = truePeak
+        samples.withUnsafeBufferPointer { whole.consume(channel: 0, samples: $0) }
+        let split = 17_979
+        samples.withUnsafeBufferPointer {
+            truePeak.consume(channel: 0, samples: UnsafeBufferPointer(rebasing: $0[..<split]))
+        }
+        truePeak = try PropertyListDecoder().decode(TruePeakMeter.self, from: PropertyListEncoder().encode(truePeak))
+        samples.withUnsafeBufferPointer {
+            truePeak.consume(channel: 0, samples: UnsafeBufferPointer(rebasing: $0[split...]))
+        }
+        guard let peak = truePeak.integrated(), abs(Double(peak) - 20 * log10(0.8)) < 0.3,
+              let wholePeak = whole.integrated(), abs(peak - wholePeak) < 0.0001,
+              truePeak.frames == samples.count else {
+            fatalError("True peak checkpoint parity or intersample sine level is incorrect")
+        }
+        var surround = IntegratedLoudness(rate: 48_000, channels: 6, surroundGains: [1, 1, 1, 0, 1.41, 1.41])!
+        for i in 0..<96_000 {
+            let time = Double(i) / 48_000
+            surround.consumeSurround { channel in
+                if channel == 3 { return Float(0.8 * sin(2 * .pi * 80 * time)) }
+                if channel == 4 { return Float(0.1 * sin(2 * .pi * 997 * time)) }
+                return 0
+            }
+        }
+        guard let level = surround.integrated(), abs(level - -21.5) < 0.15 else {
+            fatalError("5.1 K-weighted programme loudness disagrees with FFmpeg")
         }
         let spread = MusicMoodDynamics.summarize(samples, labels: [valence])
         precondition(spread.count == 1 && abs(spread[0].value - 1) < 1e-5)

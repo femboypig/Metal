@@ -1,0 +1,106 @@
+"""Fit compact MERT probes for gaps in Metal's MTG-Jamendo taxonomy.
+
+The source directory uses the existing train_music_tags metadata and
+precomputed normalized MERT window vectors.
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from train_music_tags import catalog, metrics, verify_artist_splits
+
+CANDIDATES = {
+    "Genre": ["house", "rap", "indie", "alternative", "metal", "rnb", "experimental"],
+    "Instrument": ["strings", "brass", "drummachine", "percussion"],
+    "Mood": ["melancholic", "sad", "romantic", "dark", "atmospheric"],
+}
+PREFIXES = {"Genre": "genre", "Instrument": "instrument", "Mood": "mood/theme"}
+
+
+def train(windows, truth):
+    mean_vectors = torch.from_numpy(np.stack([vector.mean(axis=0) for vector in windows]))
+    targets = torch.tensor(truth, dtype=torch.float32)
+    model = torch.nn.Linear(1536, 1)
+    optimizer = torch.optim.LBFGS(model.parameters(), max_iter=65, line_search_fn="strong_wolfe")
+
+    def fit():
+        optimizer.zero_grad()
+        scores = model(mean_vectors).flatten()
+        loss = torch.nn.functional.binary_cross_entropy_with_logits(scores, targets)
+        loss += .0005 * model.weight.square().sum()
+        loss.backward()
+        return loss
+
+    optimizer.step(fit)
+    return model.eval()
+
+
+def predict(model, windows):
+    counts = np.asarray([len(track) for track in windows])
+    with torch.inference_mode():
+        scores = model(torch.from_numpy(np.concatenate(windows))).sigmoid().flatten().numpy()
+    return np.add.reduceat(scores, np.r_[0, np.cumsum(counts)[:-1]]) / counts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("corpus", type=Path)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    torch.manual_seed(2044)
+    torch.set_num_threads(3)
+    records = catalog(args.corpus)
+    verify_artist_splits(args.corpus, records)
+    sources = {f.stem: f for f in (args.corpus / "vectors").glob("*.npy")}
+    vectors = {}
+    for path in records:
+        source = sources.get(Path(path).name)
+        if source is not None:
+            vec = np.load(source, allow_pickle=False)
+            if vec.ndim == 2 and vec.shape[1] == 1536 and len(vec):
+                vectors[path] = vec.astype(np.float32)
+    report = []
+    for group, names in CANDIDATES.items():
+        partitions = [[p for p in vectors if records[p].get(group, (None,))[0] == split]
+                      for split in ("train", "val", "test")]
+        train_windows, val_windows, test_windows = [[vectors[p] for p in part] for part in partitions]
+        for name in names:
+            label = PREFIXES[group] + "---" + name
+            labels = [np.array([label in records[p][group][1] for p in part], dtype=int)
+                      for part in partitions]
+            y, yv, yt = labels
+            if min(y.sum(), yv.sum(), yt.sum()) < 8:
+                print(label, "insufficient positives", [int(x.sum()) for x in labels])
+                continue
+            model = train(train_windows, y)
+            val = predict(model, val_windows)
+            candidates = np.quantile(val, np.linspace(.5, .998, 120))
+            threshold = float(max(candidates, key=lambda x: metrics(val, yv, x)["F1_at_validation_threshold"]))
+            v = metrics(val, yv, threshold)
+            t = metrics(predict(model, test_windows), yt, threshold)
+            print(label, "validation", v, "test", t)
+            if (v["AUROC"] < .62 or v["AP"] <= float(yv.mean()) + .04
+                or v["F1_at_validation_threshold"] < .24 or t["AUROC"] < .65
+                or t["AP"] <= float(yt.mean()) + .04 or t["F1_at_validation_threshold"] < .22):
+                continue
+            report.append({"label": label, "weights": model.weight.detach().flatten().tolist(),
+                           "bias": float(model.bias.detach()[0]), "trainingTracks": len(y),
+                           "validationThreshold": threshold, "validation": v, "test": t})
+    prior = json.loads(args.manifest.read_text())
+    if not report:
+        raise ValueError("No supplemental probe passed the release gate")
+    prior["supplementalRevision"] = "mtg-jamendo-mert-supplemental-v1"
+    prior["supplementalProbes"] = [
+        {k: v for k, v in row.items() if k not in ("weights", "bias")} for row in report]
+    prior["supplementalWeights"] = {
+        row["label"]: {"weights": row["weights"], "bias": row["bias"]} for row in report}
+    args.output.write_text(json.dumps(prior, indent=2) + "\n")
+    print("Selected", [row["label"] for row in report])
+
+
+if __name__ == "__main__":
+    main()

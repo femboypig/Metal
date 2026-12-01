@@ -28,6 +28,7 @@ struct IntelligenceAnalysis: Codable {
     var detailCursor: Double?
     var duration: Double?
     var probeRevision: String?
+    var supplementalProbeRevision: String?
     var lyricEmbedding: [Float]?
     var tags: [MusicDescriptor]?
     var fragmentRevision: String?
@@ -53,11 +54,13 @@ struct IntelligenceAnalysis: Codable {
         compactSurvey?.beatTimes = []
         compactSurvey?.chords = []
         compactSurvey?.loudness = nil
+        compactSurvey?.truePeak = nil
         compactSurvey?.transcription?.notes = []
         compactSurvey?.soundSources?.frames = []
         compactSurvey?.vocal?.windows = []
         return IntelligenceAnalysis(revision: revision, size: size, modified: modified, embedding: embedding,
-            segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision, lyricEmbedding: lyricEmbedding, tags: tags,
+            segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision,
+            supplementalProbeRevision: supplementalProbeRevision, lyricEmbedding: lyricEmbedding, tags: tags,
             fragmentRevision: fragmentRevision, fragmentAnchors: fragmentAnchors, quickScanAttempts: quickScanAttempts)
     }
 }

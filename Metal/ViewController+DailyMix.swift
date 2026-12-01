@@ -63,7 +63,7 @@ extension ViewController {
             now: now.timeIntervalSince1970,
             limit: DailyMixEngine.maximumTrackCount - (pinnedTrack == nil ? 0 : 1),
             remix: remixContext,
-            mode: dailyMixMode
+            mode: .forYou
         )
         if let pinnedTrack { selectedIDs.insert(pinnedTrack.url.lastPathComponent, at: 0) }
         let tracksByFilename = Dictionary(
@@ -284,13 +284,6 @@ extension ViewController {
         case .favorites: return .favorites
         case .playlist: return .playlist
         }
-    }
-
-    func adaptDailyMixQueueIfNeeded() {
-        guard isContinuousMix,
-              let event = listeningTelemetry.sessions?.last,
-              event.source == playbackSource, event.isRejection else { return }
-        replaceMixUpcoming()
     }
 
     func rebuildDailyMixQueue(remix: Bool) {

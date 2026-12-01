@@ -1,9 +1,7 @@
 import UIKit
 
 extension ViewController {
-    var dailyMixContextTitle: String {
-        dailyMixMode == .forYou ? "DAILY MIX" : "DAILY MIX · \(dailyMixMode.title.uppercased())"
-    }
+    var dailyMixContextTitle: String { "DAILY MIX" }
 
     private var libraryCollectionItems: [LibraryCollectionItem] {
         tracks.map { track in
@@ -45,10 +43,6 @@ extension ViewController {
         }
     }
 
-    var dailyMixPillTitle: String {
-        dailyMixMode == .forYou ? "Daily Mix" : "Mix · \(dailyMixMode.title)"
-    }
-
     func makeLibraryCollectionMenu() -> UIMenu {
         let items = libraryCollectionItems
         let now = Date().timeIntervalSince1970
@@ -64,16 +58,7 @@ extension ViewController {
         return UIMenu(title: "Your Library", children: actions)
     }
 
-    func makeDailyMixModeMenu() -> UIMenu {
-        let candidates = dailyMixCandidates()
-        let modes = DailyMixMode.allCases.map { mode -> UIAction in
-            let count = DailyMixEngine.candidates(for: mode, from: candidates).count
-            return UIAction(title: mode.title, image: UIImage(systemName: mode.symbol),
-                attributes: mode != .forYou && count == 0 ? .disabled : [],
-                state: mode == dailyMixMode ? .on : .off) { [weak self] _ in
-                self?.selectDailyMixMode(mode)
-            }
-        }
+    func makeDailyMixActions() -> UIMenu {
         let reshape = UIAction(title: "Reshape next songs", image: UIImage(systemName: "waveform.path"),
             attributes: tracks.count < 2 ? .disabled : []) { [weak self] _ in
             guard let self else { return }
@@ -82,10 +67,7 @@ extension ViewController {
             self.rebuildFiltersRow()
             self.shakeDailyMix()
         }
-        return UIMenu(title: "Daily Mix", children: [
-            UIMenu(options: .displayInline, children: modes),
-            UIMenu(options: .displayInline, children: [reshape])
-        ])
+        return UIMenu(children: [reshape])
     }
 
     private func animateCollectionChange(_ change: @escaping () -> Void) {
@@ -103,30 +85,6 @@ extension ViewController {
             self.libraryCollection = collection
             self.activeFilter = .all
             self.searchBar.text = ""
-            self.filterTracks()
-            self.rebuildFiltersRow()
-            self.saveSettings()
-        }
-    }
-
-    private func selectDailyMixMode(_ mode: DailyMixMode) {
-        let changed = dailyMixMode != mode
-        animateCollectionChange {
-            self.dailyMixMode = mode
-            self.activeFilter = .dailyMix
-            self.searchBar.text = ""
-            if changed {
-                self.dailyMixBucket = nil
-                self.dailyMixRemixHistory = []
-                self.lastMixExtensionAttempt = nil
-                if self.playbackSource == .dailyMix {
-                    self.currentPlaybackContext = self.dailyMixContextTitle
-                    self.playerHeaderLabel?.text = self.currentPlaybackContext
-                    self.rebuildDailyMixQueue(remix: true)
-                } else {
-                    self.refreshDailyMixIfNeeded(force: true)
-                }
-            }
             self.filterTracks()
             self.rebuildFiltersRow()
             self.saveSettings()
@@ -169,7 +127,6 @@ extension ViewController {
         for case let button as UIButton in stack.arrangedSubviews {
             guard let category = objc_getAssociatedObject(button, &ViewController.categoryAssociationKey) as? FilterCategory else { continue }
             if category == .all { button.menu = makeLibraryCollectionMenu() }
-            if category == .dailyMix { button.menu = makeDailyMixModeMenu() }
         }
     }
 }

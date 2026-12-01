@@ -32,7 +32,6 @@ struct MetalSettingsDocument: Codable {
     var playerFontStyle: String = "wide"
     var queue: PlaybackQueueSnapshot?
     var libraryCollection: String?
-    var dailyMixMode: String?
     var importedTrackDates: [String: TimeInterval]?
 }
 
@@ -67,7 +66,6 @@ extension ViewController {
         UserDefaults.standard.set("wide", forKey: "Metal_PlayerFontStyle")
         favoriteTracks = Set(persistedSettings.favoriteTracks)
         libraryCollection = persistedSettings.libraryCollection.flatMap(LibraryCollection.init(rawValue:)) ?? .all
-        dailyMixMode = persistedSettings.dailyMixMode.flatMap(DailyMixMode.init(rawValue:)) ?? .forYou
         trackImportedAt = persistedSettings.importedTrackDates ?? [:]
         UserDefaults.standard.set(persistedSettings.aidjEnabled, forKey: "Metal_AIDJEnabled")
 
@@ -95,7 +93,6 @@ extension ViewController {
         persistedSettings.repeatEnabled = isRepeatEnabled
         persistedSettings.playerFontStyle = "wide"
         persistedSettings.libraryCollection = libraryCollection.rawValue
-        persistedSettings.dailyMixMode = dailyMixMode.rawValue
         persistedSettings.importedTrackDates = trackImportedAt
         UserDefaults.standard.set("wide", forKey: "Metal_PlayerFontStyle")
 
@@ -137,9 +134,8 @@ extension ViewController {
             accessibilityLabel: "Library: \(libraryCollection.title)")
         filtersStackView.addArrangedSubview(allPill)
 
-        let dailyMixPill = createPillButton(title: dailyMixPillTitle, category: .dailyMix)
-        configureCollectionPill(dailyMixPill, menu: makeDailyMixModeMenu(),
-            accessibilityLabel: "Daily Mix: \(dailyMixMode.title)")
+        let dailyMixPill = createPillButton(title: "Daily Mix", category: .dailyMix)
+        dailyMixPill.menu = makeDailyMixActions()
         filtersStackView.addArrangedSubview(dailyMixPill)
 
         // 3. "Favorites" Pill

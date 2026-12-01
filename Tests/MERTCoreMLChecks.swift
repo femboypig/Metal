@@ -46,18 +46,27 @@ enum MERTCoreMLChecks {
         let embedding: [Float]
         let scores: [Float]
         var emotion: [Float]?
+        var supplementalScores: [String: Float]?
     }
 
     static func verifyTags(package: String, fixturePath: String, manifestPath: String) throws {
         let fixture = try JSONDecoder().decode(TagFixture.self,
             from: Data(contentsOf: URL(fileURLWithPath: fixturePath)))
-        let manifest = try JSONDecoder().decode(MusicTagManifest.self,
-            from: Data(contentsOf: URL(fileURLWithPath: manifestPath)))
+        let manifestBytes = try Data(contentsOf: URL(fileURLWithPath: manifestPath))
+        let manifest = try JSONDecoder().decode(MusicTagManifest.self, from: manifestBytes)
         expect(fixture.embedding.count == 1536)
         expect(MusicDSP.descriptorIDs.count + manifest.descriptorIDs.count > 100)
         expect(Set(manifest.labels).count == manifest.labels.count)
         expect(manifest.metrics.count == manifest.labels.count)
         expect(manifest.trackCounts["test", default: 0] >= 100)
+        if let checks = fixture.supplementalScores {
+            let rows = manifest.supplementalProbes ?? []
+            let weights = try JSONDecoder().decode(SupplementalMusicWeights.self, from: manifestBytes)
+            let observed = weights.classify(fixture.embedding, using: rows)
+            expect(Set(observed.map(\.id)) == Set(checks.keys))
+            expect(observed.allSatisfy { abs($0.value - (checks[$0.id] ?? -.infinity)) < 0.00001 })
+            expect(rows.allSatisfy { ($0.test?["AUROC"] ?? 0) >= 0.65 })
+        }
         let compiled = try MLModel.compileModel(at: URL(fileURLWithPath: package))
         defer { try? FileManager.default.removeItem(at: compiled) }
         let config = MLModelConfiguration()

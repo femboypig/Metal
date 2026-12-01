@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Accelerate)
+import Accelerate
+#endif
 
 struct MusicDescriptor: Codable {
     let id: String
@@ -34,6 +37,9 @@ struct MusicSurvey: Codable {
     var keyConfidence: Float?
     var loudness: IntegratedLoudness?
     var loudnessComplete: Bool?
+    var truePeak: TruePeakMeter?
+    var truePeakComplete: Bool?
+    var loudnessLayoutChecked: Bool?
     var dspComplete: Bool?
     var rhythmRevision: Int?
     var transcription: TranscribedMusic?
@@ -63,7 +69,8 @@ enum MusicDSP {
         + phaseNames
     static let descriptorIDs = signalNames + frameNames
         + (spectralNames + (1...13).map { "mfcc_\($0)" }).map { "\($0)_temporal_sd" }
-        + rhythmNames + ["chroma_entropy", "chroma_change", "section_boundaries_per_minute", IntegratedLoudness.descriptorID]
+        + rhythmNames + ["chroma_entropy", "chroma_change", "section_boundaries_per_minute",
+                         IntegratedLoudness.descriptorID, TruePeakMeter.descriptorID]
 
     private static let fftSize = 4096
     private static let taper = (0..<fftSize).map { 0.5 - 0.5 * cos(2 * .pi * Double($0) / Double(fftSize - 1)) }
@@ -536,6 +543,7 @@ struct MusicTagManifest: Codable {
         var calibration: [String: Double]?
         var previousProbeOnSameTest: [String: Double]?
         var originalRevision: String?
+        var trainingTracks: Int?
     }
     struct Emotion: Codable {
         struct Metric: Codable {
@@ -564,7 +572,8 @@ struct MusicTagManifest: Codable {
         emotion?.metrics.filter { ($0.holdout?["withinRecording"]?["pearson"] ?? 0) >= 0.20 }.map(\.label) ?? []
     }
     var descriptorIDs: [String] {
-        labels + (emotion?.metrics.map(\.label) ?? []) + temporalEmotionLabels.map { $0 + MusicMoodDynamics.suffix }
+        labels + (supplementalProbes?.map(\.label) ?? []) + (emotion?.metrics.map(\.label) ?? [])
+            + temporalEmotionLabels.map { $0 + MusicMoodDynamics.suffix }
     }
     var emotion: Emotion?
     let revision: String
@@ -575,6 +584,29 @@ struct MusicTagManifest: Codable {
     var artistMapping: String?
     var splitPolicy: String?
     var artistCounts: [String: Int]?
+    var supplementalRevision: String?
+    var supplementalProbes: [TagMetric]?
+}
+
+struct SupplementalMusicWeights: Decodable {
+    struct Probe: Decodable {
+        let weights: [Float]
+        let bias: Float
+    }
+
+    let supplementalWeights: [String: Probe]
+
+    func classify(_ embedding: [Float], using rows: [MusicTagManifest.TagMetric]) -> [MusicDescriptor] {
+        guard embedding.count == 1536 else { return [] }
+        return rows.compactMap { row in
+            guard let probe = supplementalWeights[row.label], probe.weights.count == embedding.count else { return nil }
+            let logit = MetalIntelligence.dot(probe.weights, embedding) + probe.bias
+            guard logit.isFinite else { return nil }
+            let score: Float = 1 / (1 + exp(-max(-24, min(24, logit))))
+            return MusicDescriptor(id: row.label, value: score, source: "MTG-Jamendo / MERT",
+                confidence: row.validation["AUROC"].map { Float(max(0, 2 * $0 - 1)) })
+        }
+    }
 }
 
 struct IntelligenceFragmentMatch: Codable {
@@ -761,7 +793,7 @@ struct MusicTaste: Codable {
             let scaleFloor: Double
             if descriptor.id.contains("hz") { scaleFloor = 180 }
             else if descriptor.id.hasSuffix("_midi") || descriptor.id.hasSuffix("_semitones") { scaleFloor = 3 }
-            else if descriptor.id.hasSuffix("_db") || descriptor.id.contains("dbfs") { scaleFloor = 5 }
+            else if descriptor.id.hasSuffix("_db") || descriptor.id.hasSuffix("_dbtp") || descriptor.id.contains("dbfs") { scaleFloor = 5 }
             else if descriptor.id.contains("bpm") { scaleFloor = 10 }
             else if descriptor.id.hasPrefix("mfcc_") { scaleFloor = 2 }
             else { scaleFloor = 0.12 }
@@ -958,12 +990,15 @@ struct IntegratedLoudness: Codable {
     private let hop: Int
     private var left: Channel
     private var right: Channel
+    private var surround: [Channel]?
+    private var surroundGains: [Double]?
     private var pendingEnergy = 0.0
     private var blocks: [Double] = []
     private(set) var frames = 0
 
-    init?(rate: Double, channels: Int) {
-        guard rate.isFinite, (8000...384_000).contains(rate), channels == 1 || channels == 2 else { return nil }
+    init?(rate: Double, channels: Int, surroundGains: [Double]? = nil) {
+        guard rate.isFinite, (8000...384_000).contains(rate),
+              (channels == 1 || channels == 2 || surroundGains?.count == channels) else { return nil }
         self.sampleRate = rate
         self.channels = channels
         self.hop = Int((rate / 10).rounded())
@@ -987,11 +1022,25 @@ struct IntegratedLoudness: Codable {
             a1: 2 * (passSquared - 1) / passNorm, a2: (1 - passDamping + passSquared) / passNorm)
         left = Channel(shelf: shelf, highPass: highPass)
         right = left
+        self.surroundGains = surroundGains
+        if surroundGains != nil { surround = Array(repeating: left, count: channels) }
     }
 
     mutating func consume(_ first: Float, _ second: Float = 0) {
         pendingEnergy += left.energy(first)
         if channels == 2 { pendingEnergy += right.energy(second) }
+        finishFrame()
+    }
+
+    mutating func consumeSurround(sample: (Int) -> Float) {
+        guard let gains = surroundGains, surround != nil else { return }
+        for i in gains.indices where gains[i] > 0 {
+            pendingEnergy += gains[i] * surround![i].energy(sample(i))
+        }
+        finishFrame()
+    }
+
+    private mutating func finishFrame() {
         frames += 1
         if frames % hop == 0 {
             blocks.append(pendingEnergy / Double(hop))
@@ -1012,5 +1061,68 @@ struct IntegratedLoudness: Codable {
         let final = gated.filter { $0 >= relative }
         guard !final.isEmpty else { return nil }
         return Float(-0.691 + 10 * log10(final.reduce(0, +) / Double(final.count)))
+    }
+}
+
+
+/// Four-phase interpolating peak meter from BS.1770-5 Annex 2. Each
+/// channel keeps eleven samples across a checkpoint so peaks at window
+/// boundaries are measured identically to peaks inside a window.
+struct TruePeakMeter: Codable {
+    static let descriptorID = "true_peak_dbtp"
+    static let source = "DSP / ITU-R BS.1770-5 Annex 2"
+    private static let phases: [[Float]] = [
+        [0.0017089843750, 0.0109863281250, -0.0196533203125, 0.0332031250000, -0.0594482421875, 0.1373291015625,
+         0.9721679687500, -0.1022949218750, 0.0476074218750, -0.0266113281250, 0.0148925781250, -0.0083007812500],
+        [-0.0291748046875, 0.0292968750000, -0.0517578125000, 0.0891113281250, -0.1665039062500, 0.4650878906250,
+         0.7797851562500, -0.2003173828125, 0.1015625000000, -0.0582275390625, 0.0330810546875, -0.0189208984375],
+        [-0.0189208984375, 0.0330810546875, -0.0582275390625, 0.1015625000000, -0.2003173828125, 0.7797851562500,
+         0.4650878906250, -0.1665039062500, 0.0891113281250, -0.0517578125000, 0.0292968750000, -0.0291748046875],
+        [-0.0083007812500, 0.0148925781250, -0.0266113281250, 0.0476074218750, -0.1022949218750, 0.9721679687500,
+         0.1373291015625, -0.0594482421875, 0.0332031250000, -0.0196533203125, 0.0109863281250, 0.0017089843750],
+    ]
+    private var tails: [[Float]]
+    private var peak: Float = 0
+    private(set) var frames = 0
+
+    init?(rate: Double, channels: Int) {
+        guard rate.isFinite, (44_100...192_000).contains(rate), (1...8).contains(channels) else { return nil }
+        tails = Array(repeating: Array(repeating: 0, count: 11), count: channels)
+    }
+
+    mutating func consume(channel: Int, samples: UnsafeBufferPointer<Float>) {
+        guard !samples.isEmpty, tails.indices.contains(channel) else { return }
+        let block = tails[channel] + samples.map { $0.isFinite ? $0 : 0 }
+        tails[channel] = Array(block.suffix(11))
+        if channel == 0 { frames += samples.count }
+        peak = max(peak, Self.peak(block, count: samples.count))
+    }
+
+    func integrated() -> Float? {
+        guard frames > 0 else { return nil }
+        let tailPeak = tails.map { Self.peak($0 + Array(repeating: 0, count: 11), count: 11) }.max() ?? 0
+        return 20 * log10(max(1e-12, max(peak, tailPeak)))
+    }
+
+    private static func peak(_ block: [Float], count: Int) -> Float {
+        var largest = block.reduce(Float(0)) { max($0, abs($1)) }
+        #if canImport(Accelerate)
+        var interpolated = Array(repeating: Float(0), count: count)
+        for phase in phases {
+            vDSP_conv(block, 1, phase, 1, &interpolated, 1, vDSP_Length(count), 12)
+            var maximum: Float = 0
+            vDSP_maxmgv(interpolated, 1, &maximum, vDSP_Length(count))
+            largest = max(largest, maximum)
+        }
+        #else
+        for phase in phases {
+            for index in 0..<count {
+                var value: Float = 0
+                for tap in 0..<12 { value += block[index + tap] * phase[tap] }
+                largest = max(largest, abs(value))
+            }
+        }
+        #endif
+        return largest
     }
 }

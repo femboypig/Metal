@@ -179,7 +179,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         "Emotion labels without qualified models, within-track valence dynamics and lyric–audio emotion alignment",
         "Lead/backing-vocal separation, singing technique and vocal processing",
         "Slowed/sped-up, reverb time, compression ratio, live/studio verification",
-        "Multichannel loudness, true peak, lead-melody separation, groove and syncopation",
+        "Loudness for unrecognized surround layouts, true peak outside 44.1–192 kHz, lead-melody separation, groove and syncopation",
         "Semantic intro/verse/chorus/bridge/drop labels",
         "Measured CPU/GPU/Neural Engine placement (requires device Instruments)"
         ]
