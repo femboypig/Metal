@@ -411,7 +411,11 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         let model = MusicTagModel.manifest
         let state = profile()
         let avg = stats.averageAnalysisSeconds
-        let progress = stats.total > 0 ? 100 * stats.completedDSP / stats.total : 0
+        let expected = max(0, stats.total - stats.skipped.count)
+        let completed = stats.coverage.filter {
+            stats.skipped[$0.key] == nil && ($0.value.completedSurvey ?? ($0.value.dsp >= 0.999))
+        }.count
+        let progress = expected > 0 ? min(100, 100 * completed / expected) : 0
         rows = [
             ("Models", [
                 ("MERT-v1-95M", "\(stats.mertStatus) · \(stats.mertLoaded ? "resident" : "unloaded") · \(size("MERT95M").map { "\($0 / 1_000_000) MB" } ?? "Unavailable")", nil),
@@ -426,7 +430,7 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("Implemented descriptors", "\(repertoire.count) · \(MusicDSP.descriptorIDs.count) DSP + \(TranscribedMusic.descriptorIDs.count) note-derived + \(model?.descriptorIDs.count ?? 0) MERT tags and emotion · \(MusicSourceModel.manifest?.labels.count ?? 0) instrument/voice labels before deduplication · \(VocalAnalysis.ids.count) vocal stem descriptors", nil)
             ]),
             ("Index & device", [
-                ("DSP survey", "\(stats.completedDSP)/\(stats.total) · \(progress)%", nil),
+                ("DSP survey", "\(completed)/\(expected) · \(progress)%", nil),
                 ("Library / submitted / discovered / eligible / skipped", "\(owner?.tracks.count ?? 0) / \(stats.submittedFiles) / \(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
                 ("Queued DSP / detail", "\(stats.queuedSurvey) / \(stats.queuedDetail)", nil),
                 ("Playback priority", stats.playbackTrack.map(titleFor), nil),

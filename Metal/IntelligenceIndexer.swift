@@ -1380,7 +1380,10 @@ final class MusicTagModel {
     }()
     private static let validationReliability: [String: Float] = Dictionary(
         uniqueKeysWithValues: ((manifest?.metrics ?? []) + (manifest?.supplementalProbes ?? [])).compactMap { entry in
-            entry.validation["AUROC"].map { (entry.label, Float(max(0, 2 * $0 - 1))) }
+            entry.validation["AUROC"].map {
+                let reliability = entry.trainingTracks == nil ? $0 : min($0, entry.test?["AUROC"] ?? $0)
+                return (entry.label, Float(max(0, 2 * reliability - 1)))
+            }
         })
     static let supplemental: SupplementalMusicWeights? = {
         guard let url = Bundle.main.url(forResource: "MusicTags", withExtension: "json"),

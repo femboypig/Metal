@@ -604,7 +604,9 @@ struct SupplementalMusicWeights: Decodable {
             guard logit.isFinite else { return nil }
             let score: Float = 1 / (1 + exp(-max(-24, min(24, logit))))
             return MusicDescriptor(id: row.label, value: score, source: "MTG-Jamendo / MERT",
-                confidence: row.validation["AUROC"].map { Float(max(0, 2 * $0 - 1)) })
+                confidence: row.validation["AUROC"].map {
+                    Float(max(0, 2 * min($0, row.test?["AUROC"] ?? $0) - 1))
+                })
         }
     }
 }

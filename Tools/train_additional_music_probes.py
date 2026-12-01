@@ -20,16 +20,17 @@ CANDIDATES = {
 PREFIXES = {"Genre": "genre", "Instrument": "instrument", "Mood": "mood/theme"}
 
 
-def train(windows, truth):
+def train(windows, truth, balance=0):
     mean_vectors = torch.from_numpy(np.stack([vector.mean(axis=0) for vector in windows]))
     targets = torch.tensor(truth, dtype=torch.float32)
+    positive_weight = torch.tensor((len(truth) / truth.sum() - 1) ** balance)
     model = torch.nn.Linear(1536, 1)
     optimizer = torch.optim.LBFGS(model.parameters(), max_iter=65, line_search_fn="strong_wolfe")
 
     def fit():
         optimizer.zero_grad()
         scores = model(mean_vectors).flatten()
-        loss = torch.nn.functional.binary_cross_entropy_with_logits(scores, targets)
+        loss = torch.nn.functional.binary_cross_entropy_with_logits(scores, targets, pos_weight=positive_weight)
         loss += .0005 * model.weight.square().sum()
         loss.backward()
         return loss
@@ -50,6 +51,8 @@ def main():
     parser.add_argument("corpus", type=Path)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--balanced-label", action="append", default=[],
+                        help="compare positive-class weights using validation average precision for this label")
     args = parser.parse_args()
     torch.manual_seed(2044)
     torch.set_num_threads(3)
@@ -76,7 +79,9 @@ def main():
             if min(y.sum(), yv.sum(), yt.sum()) < 8:
                 print(label, "insufficient positives", [int(x.sum()) for x in labels])
                 continue
-            model = train(train_windows, y)
+            strengths = [0.25, 0.5, 0.75, 1.0] if label in args.balanced_label else [0]
+            choices = [(train(train_windows, y, balance), balance) for balance in strengths]
+            model, balance = max(choices, key=lambda x: metrics(predict(x[0], val_windows), yv)["AP"])
             val = predict(model, val_windows)
             candidates = np.quantile(val, np.linspace(.5, .998, 120))
             threshold = float(max(candidates, key=lambda x: metrics(val, yv, x)["F1_at_validation_threshold"]))
@@ -89,11 +94,12 @@ def main():
                 continue
             report.append({"label": label, "weights": model.weight.detach().flatten().tolist(),
                            "bias": float(model.bias.detach()[0]), "trainingTracks": len(y),
-                           "validationThreshold": threshold, "validation": v, "test": t})
+                           "validationThreshold": threshold, "validation": v, "test": t,
+                           "architecture": f"linear, positive-class weight exponent {balance:g}"})
     prior = json.loads(args.manifest.read_text())
     if not report:
         raise ValueError("No supplemental probe passed the release gate")
-    prior["supplementalRevision"] = "mtg-jamendo-mert-supplemental-v1"
+    prior["supplementalRevision"] = "mtg-jamendo-mert-supplemental-v2" if args.balanced_label else "mtg-jamendo-mert-supplemental-v1"
     prior["supplementalProbes"] = [
         {k: v for k, v in row.items() if k not in ("weights", "bias")} for row in report]
     prior["supplementalWeights"] = {
