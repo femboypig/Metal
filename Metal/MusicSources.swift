@@ -19,6 +19,12 @@ struct MusicSourceManifest: Codable {
     let checkpoint: String
     let excerpts: Int
     let labels: [Label]
+    var compatibleVocalGates: [String]?
+
+    func preservesVocalAnalysis(from previousRevision: String?) -> Bool {
+        guard let previousRevision else { return true }
+        return previousRevision == revision || compatibleVocalGates?.contains(previousRevision) == true
+    }
 }
 
 struct MusicSourceTimeline: Codable {

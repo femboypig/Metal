@@ -13,14 +13,15 @@ import torch
 from train_music_tags import catalog, metrics, verify_artist_splits
 
 CANDIDATES = {
-    "Genre": ["house", "rap", "indie", "alternative", "metal", "rnb", "experimental"],
+    "Genre": ["house", "rap", "trap", "phonk", "indie", "alternative", "metal", "punk", "rnb", "experimental"],
     "Instrument": ["strings", "brass", "drummachine", "percussion"],
-    "Mood": ["melancholic", "sad", "romantic", "dark", "atmospheric"],
+    "Mood": ["melancholic", "nostalgic", "sad", "euphoric", "anxious", "aggressive", "romantic", "serene",
+             "tense", "dark", "atmospheric"],
 }
 PREFIXES = {"Genre": "genre", "Instrument": "instrument", "Mood": "mood/theme"}
 
 
-def train(windows, truth, balance=0):
+def train(windows, truth, balance=0, regularization=.0005):
     mean_vectors = torch.from_numpy(np.stack([vector.mean(axis=0) for vector in windows]))
     targets = torch.tensor(truth, dtype=torch.float32)
     positive_weight = torch.tensor((len(truth) / truth.sum() - 1) ** balance)
@@ -31,7 +32,7 @@ def train(windows, truth, balance=0):
         optimizer.zero_grad()
         scores = model(mean_vectors).flatten()
         loss = torch.nn.functional.binary_cross_entropy_with_logits(scores, targets, pos_weight=positive_weight)
-        loss += .0005 * model.weight.square().sum()
+        loss += regularization * model.weight.square().sum()
         loss.backward()
         return loss
 
@@ -51,6 +52,7 @@ def main():
     parser.add_argument("corpus", type=Path)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--expand", action="store_true", help="keep shipped probes and tune new labels on validation only")
     parser.add_argument("--balanced-label", action="append", default=[],
                         help="compare positive-class weights using validation average precision for this label")
     args = parser.parse_args()
@@ -66,6 +68,8 @@ def main():
             vec = np.load(source, allow_pickle=False)
             if vec.ndim == 2 and vec.shape[1] == 1536 and len(vec):
                 vectors[path] = vec.astype(np.float32)
+    prior = json.loads(args.manifest.read_text())
+    released = {item["label"] for item in prior.get("supplementalProbes", [])} if args.expand else set()
     report = []
     for group, names in CANDIDATES.items():
         partitions = [[p for p in vectors if records[p].get(group, (None,))[0] == split]
@@ -73,15 +77,19 @@ def main():
         train_windows, val_windows, test_windows = [[vectors[p] for p in part] for part in partitions]
         for name in names:
             label = PREFIXES[group] + "---" + name
+            if label in released:
+                continue
             labels = [np.array([label in records[p][group][1] for p in part], dtype=int)
                       for part in partitions]
             y, yv, yt = labels
             if min(y.sum(), yv.sum(), yt.sum()) < 8:
                 print(label, "insufficient positives", [int(x.sum()) for x in labels])
                 continue
-            strengths = [0.25, 0.5, 0.75, 1.0] if label in args.balanced_label else [0]
-            choices = [(train(train_windows, y, balance), balance) for balance in strengths]
-            model, balance = max(choices, key=lambda x: metrics(predict(x[0], val_windows), yv)["AP"])
+            strengths = [0, 0.5, 1.0] if args.expand else ([0.25, 0.5, 0.75, 1.0] if label in args.balanced_label else [0])
+            regularizers = [.00015, .0005, .002] if args.expand else [.0005]
+            choices = [(train(train_windows, y, balance, regularizer), balance, regularizer)
+                       for balance in strengths for regularizer in regularizers]
+            model, balance, regularizer = max(choices, key=lambda x: metrics(predict(x[0], val_windows), yv)["AP"])
             val = predict(model, val_windows)
             candidates = np.quantile(val, np.linspace(.5, .998, 120))
             threshold = float(max(candidates, key=lambda x: metrics(val, yv, x)["F1_at_validation_threshold"]))
@@ -95,15 +103,17 @@ def main():
             report.append({"label": label, "weights": model.weight.detach().flatten().tolist(),
                            "bias": float(model.bias.detach()[0]), "trainingTracks": len(y),
                            "validationThreshold": threshold, "validation": v, "test": t,
-                           "architecture": f"linear, positive-class weight exponent {balance:g}"})
-    prior = json.loads(args.manifest.read_text())
+                           "architecture": f"linear, positive-class weight exponent {balance:g}, L2 {regularizer:g}"})
     if not report:
         raise ValueError("No supplemental probe passed the release gate")
-    prior["supplementalRevision"] = "mtg-jamendo-mert-supplemental-v2" if args.balanced_label else "mtg-jamendo-mert-supplemental-v1"
-    prior["supplementalProbes"] = [
-        {k: v for k, v in row.items() if k not in ("weights", "bias")} for row in report]
-    prior["supplementalWeights"] = {
-        row["label"]: {"weights": row["weights"], "bias": row["bias"]} for row in report}
+    if args.expand:
+        prior["supplementalRevision"] = "mtg-jamendo-mert-supplemental-v3"
+    else:
+        prior["supplementalRevision"] = "mtg-jamendo-mert-supplemental-v2" if args.balanced_label else "mtg-jamendo-mert-supplemental-v1"
+    metadata = [{k: v for k, v in row.items() if k not in ("weights", "bias")} for row in report]
+    weights = {row["label"]: {"weights": row["weights"], "bias": row["bias"]} for row in report}
+    prior["supplementalProbes"] = (prior.get("supplementalProbes", []) if args.expand else []) + metadata
+    prior["supplementalWeights"] = (prior.get("supplementalWeights", {}) if args.expand else {}) | weights
     args.output.write_text(json.dumps(prior, indent=2) + "\n")
     print("Selected", [row["label"] for row in report])
 

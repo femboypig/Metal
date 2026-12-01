@@ -1,5 +1,5 @@
 {
-  "revision": "yamnet-audioset-13c3308-fp16-v2",
+  "revision": "yamnet-audioset-13c3308-fp16-v3",
   "dataset": "https://doi.org/10.5281/zenodo.1432913",
   "checkpoint": "sha256:13c3308955bbfaef262f175ac9c40e47b134573a93984f009220dd7cc12a1744",
   "excerpts": 1258,
@@ -434,6 +434,37 @@
         "trumpet",
         "trombone"
       ]
+    },
+    {
+      "name": "strings",
+      "indices": [
+        184,
+        185,
+        186,
+        188
+      ],
+      "threshold": 0.0038030584388554596,
+      "validation": {
+        "AP": 0.9901315789473684,
+        "AUROC": 0.9765625,
+        "F1": 0.967741935483871,
+        "samples": 24,
+        "positives": 16
+      },
+      "test": {
+        "AP": 0.9631234592163913,
+        "AUROC": 0.9290657439446367,
+        "F1": 0.8656716417910447,
+        "samples": 51,
+        "positives": 34
+      },
+      "evaluatedWith": [
+        "cello",
+        "violin"
+      ]
     }
+  ],
+  "compatibleVocalGates": [
+    "yamnet-audioset-13c3308-fp16-v2"
   ]
 }

@@ -113,7 +113,8 @@ private final class MetalIntelligenceController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .black
         let host = UIHostingController(rootView: MetalIntelligenceScreen(state: screen,
-            share: { [weak self] in self?.export() }, close: { [weak self] in self?.dismiss(animated: true) }))
+            share: { [weak self] in self?.export() }, close: { [weak self] in self?.dismiss(animated: true) },
+            changeMood: { [weak self] mood in self?.owner?.setIntelligenceMood(mood) }))
         addChild(host)
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -166,7 +167,7 @@ private final class MetalIntelligenceController: UIViewController {
         "Emotion labels without qualified models, within-track valence dynamics and lyric–audio emotion alignment",
         "Lead/backing-vocal separation, singing technique and vocal processing",
         "Slowed/sped-up, reverb time, compression ratio, live/studio verification",
-        "Loudness for unrecognized surround layouts, true peak outside 44.1–192 kHz, lead-melody separation, groove and syncopation",
+        "Loudness for unrecognized channel layouts, true peak outside 8–384 kHz or above 8 channels, lead-melody separation, perceived groove, syncopation outside a reliable binary beat grid",
         "Semantic intro/verse/chorus/bridge/drop labels",
         "Measured CPU/GPU/Neural Engine placement (requires device Instruments)"
         ]
@@ -324,26 +325,11 @@ private final class MetalIntelligenceScreenState: ObservableObject {
 }
 
 private struct MetalIntelligenceScreen: View {
-    private enum Mood: String, CaseIterable {
-        case energetic = "Energetic"
-        case cheerful = "Cheerful"
-        case calm = "Calm"
-        case sad = "Sad"
-
-        var symbol: String {
-            switch self {
-            case .energetic: return "bolt"
-            case .cheerful: return "sun.max"
-            case .calm: return "moon"
-            case .sad: return "cloud.rain"
-            }
-        }
-    }
-
     @ObservedObject var state: MetalIntelligenceScreenState
     let share: () -> Void
     let close: () -> Void
-    @AppStorage("Metal_IntelligenceMoodPreview") private var mood = ""
+    let changeMood: (PulseMood?) -> Void
+    @AppStorage(PulseMood.preferenceKey) private var mood = ""
     @ScaledMetric(relativeTo: .title) private var titleSize = 25.0
     @ScaledMetric(relativeTo: .title2) private var sectionSize = 22.5
     @ScaledMetric(relativeTo: .body) private var bodySize = 14.0
@@ -385,20 +371,15 @@ private struct MetalIntelligenceScreen: View {
                             .padding(.top, 22 * unit)
                             .padding(.horizontal, max(26, geometry.size.width * 0.124))
 
-                        if !state.status.detail.isEmpty {
-                            Text(state.status.detail)
-                                .font(.system(size: bodySize * unit * 0.94))
-                                .foregroundStyle(secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 20)
-                                .padding(.top, 13 * unit)
-                        }
-
-                        Spacer(minLength: 32 * unit)
+                        progressNote(unit: unit)
+                        Spacer(minLength: 24 * unit)
                         customize
+                        Spacer(minLength: 24 * unit)
+                        progressNote(unit: unit)
+                            .hidden()
+                            .accessibilityHidden(true)
                     }
                     .padding(.top, 49 * unit)
-                    .padding(.bottom, 40 * unit)
                     .frame(minHeight: geometry.size.height)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 470)
@@ -453,6 +434,7 @@ private struct MetalIntelligenceScreen: View {
 
             IntelligenceShareButton(exporting: state.exporting, action: share)
                 .frame(width: 44, height: 44)
+                .padding(.top, 10)
                 .padding(.trailing, 14)
         }
     }
@@ -469,16 +451,15 @@ private struct MetalIntelligenceScreen: View {
                 let height = geometry.size.height
                 let width = geometry.size.width
                 let fill = width * (fraction ?? 0)
-                let visibleFill = fill > 0 ? min(width, max(3, fill)) : 0
                 ZStack(alignment: .leading) {
-                    Capsule()
+                    Rectangle()
                         .fill(Color(red: 0.16, green: 0.14, blue: 0.17))
-                    Capsule()
+                    Rectangle()
                         .fill(LinearGradient(colors: [purple, Color(red: 0.86, green: 0.22, blue: 0.99), pink],
                             startPoint: .leading, endPoint: .trailing))
-                        .frame(width: visibleFill, height: min(height, visibleFill))
+                        .frame(width: fill, height: height)
                 }
-                .clipShape(Capsule())
+                .clipped()
             }
             .frame(height: 15)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: fraction)
@@ -489,16 +470,27 @@ private struct MetalIntelligenceScreen: View {
         .accessibilityValue(fraction == nil ? "Progress unavailable" : percent)
     }
 
+    @ViewBuilder private func progressNote(unit: CGFloat) -> some View {
+        if !state.status.detail.isEmpty {
+            Text(state.status.detail)
+                .font(.system(size: bodySize * unit * 0.94))
+                .foregroundStyle(secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 20)
+                .padding(.top, 13 * unit)
+        }
+    }
+
     private var customize: some View {
         Menu {
             Section("Mood") {
-                ForEach(Mood.allCases, id: \.self) { choice in
-                    Button { mood = choice.rawValue } label: {
+                ForEach(PulseMood.allCases, id: \.self) { choice in
+                    Button { changeMood(choice) } label: {
                         Label(choice.rawValue, systemImage: mood == choice.rawValue ? "checkmark" : choice.symbol)
                     }
                 }
             }
-            Button { mood = "" } label: {
+            Button { changeMood(nil) } label: {
                 Label("Reset", systemImage: "arrow.counterclockwise")
             }
             .accessibilityHint("Use your selected Your Vibe mode.")
@@ -508,7 +500,7 @@ private struct MetalIntelligenceScreen: View {
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(LinearGradient(colors: [pink, purple], startPoint: .topTrailing, endPoint: .bottomLeading))
                     .accessibilityHidden(true)
-                Text("Customize")
+                Text(mood.isEmpty ? "Customize" : mood)
                     .font(.system(size: bodySize, weight: .medium))
             }
             .padding(.horizontal, 17)
@@ -518,6 +510,7 @@ private struct MetalIntelligenceScreen: View {
                 startPoint: .leading, endPoint: .trailing), in: Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Customize")
         .accessibilityValue(mood.isEmpty ? "Your Vibe" : mood)
     }
 }

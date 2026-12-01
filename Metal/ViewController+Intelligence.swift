@@ -149,6 +149,20 @@ extension ViewController {
         }
     }
 
+    var intelligenceMood: PulseMood? {
+        UserDefaults.standard.string(forKey: PulseMood.preferenceKey).flatMap(PulseMood.init(rawValue:))
+    }
+
+    func setIntelligenceMood(_ mood: PulseMood?) {
+        guard intelligenceMood != mood else { return }
+        UserDefaults.standard.set(mood?.rawValue, forKey: PulseMood.preferenceKey)
+        pulseContinuationRequest = nil
+        lastMixExtensionAttempt = nil
+        if playbackSource == .pulseVibe { replaceMixUpcoming() }
+        lastWidgetSelection = nil
+        scheduleWidgetRecommendationsPublish()
+    }
+
     func pulseRankingWork(from candidates: [DailyMixCandidate], previousTrackID: String?,
         recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
         seed: UInt64) -> () -> (IntelligenceRankingContext, [String]) {
@@ -177,6 +191,7 @@ extension ViewController {
         let favorites = favoriteTracks
         let changes = listeningTelemetry.favoriteChanges ?? []
         let vibe = mode ?? pulseVibe
+        let mood = intelligenceMood
         return {
             let profile = MetalIntelligence.fit(events: history, analyses: analyses,
                 favorites: favorites, previous: previousTrackID, now: date.timeIntervalSince1970,
@@ -185,7 +200,7 @@ extension ViewController {
             return IntelligenceRankingContext(candidates: candidates, profile: profile,
                 analyses: analyses, vibe: vibe, now: date.timeIntervalSince1970, previous: previousTrackID,
                 recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history,
-                favoriteChanges: changes)
+                favoriteChanges: changes, mood: mood)
         }
     }
 

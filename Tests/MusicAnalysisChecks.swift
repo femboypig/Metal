@@ -4,7 +4,7 @@ import Foundation
 enum MusicAnalysisChecks {
     static func main() throws {
         let ids = MusicDSP.descriptorIDs
-        guard ids.count == 89, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
+        guard ids.count == 90, Set(ids).count == ids.count else { fatalError("Descriptor catalog mismatch: \(ids.count)") }
 
         let valence = "mood/theme---valence"
         let samples = (0..<6).map { i in
@@ -32,6 +32,20 @@ enum MusicAnalysisChecks {
               truePeak.frames == peakSamples.count else {
             fatalError("True peak checkpoint parity or intersample sine level is incorrect")
         }
+        for rate in [8_000.0, 22_050, 32_000, 352_800, 384_000] {
+            var meter = TruePeakMeter(rate: rate, channels: 1)!
+            peakSamples.withUnsafeBufferPointer { meter.consume(channel: 0, samples: $0) }
+            precondition(abs((meter.integrated() ?? -100) - peak) < 0.0001)
+        }
+        precondition(TruePeakMeter(rate: 7_999, channels: 1) == nil)
+        precondition(TruePeakMeter(rate: 48_000, channels: 9) == nil)
+        let syncBeats = (0..<13).map { Double($0) * 0.5 }
+        let straightOnsets = (0..<13).map { $0 * 25 }
+        let anticipations = [0, 12, 50, 62, 100, 112, 150, 162, 200, 212, 250, 262, 300]
+        let misplaced = (0..<12).map { $0 * 25 + 3 }
+        precondition(MusicDSP.binaryGridSyncopation(beats: syncBeats, onsets: straightOnsets) == 0)
+        precondition(MusicDSP.binaryGridSyncopation(beats: syncBeats, onsets: anticipations) == 0.25)
+        precondition(MusicDSP.binaryGridSyncopation(beats: syncBeats, onsets: misplaced) == nil)
         var surround = IntegratedLoudness(rate: 48_000, channels: 6, surroundGains: [1, 1, 1, 0, 1.41, 1.41])!
         for i in 0..<96_000 {
             let time = Double(i) / 48_000

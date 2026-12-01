@@ -145,6 +145,33 @@ enum IntelligenceChecks {
         let mertOnly = MetalIntelligence.evidence(for: lyricA, id: "a", profile: semanticProfile, includeDescriptors: false)
         expect(expanded.semantic > 0 && different.semantic == 0 && expanded.features["harmony"] != nil)
         expect(expanded.preference == mertOnly.preference && mertOnly.semantic == 0 && mertOnly.features.isEmpty)
+        var bright = analysis([1, 0, 0])
+        bright.tags = [
+            MusicDescriptor(id: "mood/theme---valence", value: 0.7, source: "fixture"),
+            MusicDescriptor(id: "mood/theme---arousal", value: 0.35, source: "fixture")
+        ]
+        var subdued = analysis([1, 0, 0])
+        subdued.tags = [
+            MusicDescriptor(id: "mood/theme---valence", value: -0.56, source: "fixture"),
+            MusicDescriptor(id: "mood/theme---arousal", value: -0.3, source: "fixture")
+        ]
+        let moodCandidates = ["bright", "subdued"].map { id in
+            DailyMixCandidate(id: id, artist: id, duration: 100, taste: 0.6, isUnheard: false,
+                lastPlayedAt: nil, vibe: .init(bpm: 120, energy: 0.55, brightness: 0.5, dynamics: 0.5))
+        }
+        let moodCatalog = ["bright": bright, "subdued": subdued]
+        var moodRanking = IntelligenceRankingContext(candidates: moodCandidates, profile: profile, analyses: moodCatalog,
+            vibe: .forYou, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1)
+        let original = moodRanking.rank(.expanded).map(\.trackID)
+        moodRanking.mood = .sad
+        expect(moodRanking.rank(.expanded).first?.trackID == "subdued")
+        expect(moodRanking.rank(.expanded).first?.contributions["Mood · Sad"] ?? 0 > 0)
+        moodRanking.mood = .cheerful
+        expect(moodRanking.rank(.expanded).first?.trackID == "bright")
+        moodRanking.mood = nil
+        expect(moodRanking.rank(.expanded).map(\.trackID) == original)
+        expect(PulseMood.energetic.adjustment(valence: nil, arousal: nil, tag: nil, acousticEnergy: 0.85)
+            > PulseMood.energetic.adjustment(valence: nil, arousal: nil, tag: nil, acousticEnergy: 0.2))
         print("Metal Intelligence: audio input, clusters, contextual taste, rejection, replay segments, persistence and metrics passed")
     }
 }

@@ -142,6 +142,7 @@ extension ViewController {
                 guard let self, self.pulseContinuationRequest == request else { return }
                 self.pulseContinuationRequest = nil
                 guard self.playbackSource == .pulseVibe, self.pulseVibe == context.vibe,
+                      self.intelligenceMood == context.mood,
                       self.currentPlaybackTrack()?.url == current.url,
                       self.playbackQueue.map(\.url) == queue, self.mixPlaybackOrder == order,
                       self.isShuffleEnabled == shuffle, self.mixPosition(in: order) == position,

@@ -772,7 +772,7 @@ final class IntelligenceIndexer {
         var stages = Set<String>()
         if result == nil || (result?.detailCursor ?? 0) < duration { stages.insert("Dense MERT") }
         if survey?.loudnessComplete != true || layoutNeedsCheck(survey) ||
-            survey?.truePeakComplete != true { stages.insert("Loudness / true peak") }
+            peakNeedsCheck(survey) { stages.insert("Loudness / true peak") }
         if result == nil || (survey?.transcription?.revision != TranscribedMusic.revision ||
             Double(survey?.transcription?.checkpoint ?? 0) / MusicNoteDecoder.sampleRate < duration - 0.0001) {
             stages.insert("Basic Pitch")
@@ -811,6 +811,11 @@ final class IntelligenceIndexer {
     private func layoutNeedsCheck(_ survey: MusicSurvey?) -> Bool {
         survey?.loudnessLayoutChecked != true ||
             (survey?.loudness == nil && survey?.loudnessLayoutRevision != IntegratedLoudness.layoutRevision)
+    }
+
+    private func peakNeedsCheck(_ survey: MusicSurvey?) -> Bool {
+        survey?.truePeakComplete != true ||
+            (survey?.truePeak == nil && survey?.truePeakRateRevision != TruePeakMeter.rateRevision)
     }
 
     private func continueAfterBatch(seconds: Double = 0) {
@@ -1050,11 +1055,12 @@ final class IntelligenceIndexer {
         let duration = Double(file.length) / rate
         log(job.id, "PCM opened", "\(Int(rate)) Hz · \(file.processingFormat.channelCount) channels · \(String(format: "%.2f", duration)) s")
         var survey = previous?.survey ?? MusicSurvey()
-        if let sourceRevision = MusicSourceModel.manifest?.revision, survey.soundSources?.revision != sourceRevision {
+        if let manifest = MusicSourceModel.manifest, let previousRevision = survey.soundSources?.revision,
+           previousRevision != manifest.revision {
             survey.soundSources = nil
-            // Vocal window selection uses the labels and confidence thresholds
-            // from YAMNet. An older scan is invalid with a different window map.
-            survey.vocal = nil
+            // A new label needs new source activations. Vocal estimates may
+            // stay when the existing voice index and threshold are unchanged.
+            if !manifest.preservesVocalAnalysis(from: previousRevision) { survey.vocal = nil }
         }
         var segments = previous?.segments ?? []
         var cursor = previous?.detailCursor ?? 0
@@ -1092,7 +1098,7 @@ final class IntelligenceIndexer {
             MusicDSP.complete(&survey, neural: segments)
         }
         let scanLevels = surveying || (!quick && replay.isEmpty && (neuralUnavailable || cursor >= duration))
-        if scanLevels, survey.loudnessComplete != true || survey.truePeakComplete != true ||
+        if scanLevels, survey.loudnessComplete != true || peakNeedsCheck(survey) ||
             layoutNeedsCheck(survey), !reduced || !usedStage {
             stage(job.id, "Loudness and true peak")
             try advanceLoudness(file, survey: &survey)
@@ -1431,12 +1437,14 @@ final class IntelligenceIndexer {
             state = IntegratedLoudness(rate: format.sampleRate, channels: channelCount, surroundGains: gains)
         }
         var peak = survey.truePeak
-        if survey.truePeakComplete != true, peak == nil {
+        if peakNeedsCheck(survey), peak == nil {
             peak = TruePeakMeter(rate: format.sampleRate, channels: channelCount)
+            survey.truePeakComplete = false
         }
+        survey.truePeakRateRevision = TruePeakMeter.rateRevision
         let loudnessStart = survey.loudnessComplete == true ? file.length : state.map { Int64($0.frames) } ?? file.length
         let peakStart = survey.truePeakComplete == true ? file.length : peak.map { Int64($0.frames) } ?? file.length
-        let capacity = AVAudioFrameCount(format.sampleRate)
+        let capacity = AVAudioFrameCount(min(96_000, format.sampleRate))
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: capacity),
               let values = buffer.floatChannelData else { throw CocoaError(.fileReadCorruptFile) }
         file.framePosition = min(loudnessStart, peakStart, file.length)
@@ -1473,6 +1481,13 @@ final class IntelligenceIndexer {
     static func surroundGains(_ format: AVAudioFormat) -> [Double]? {
         guard let tag = format.channelLayout?.layoutTag else { return nil }
         switch tag {
+        case kAudioChannelLayoutTag_MPEG_3_0_A, kAudioChannelLayoutTag_MPEG_3_0_B: return [1, 1, 1]
+        case kAudioChannelLayoutTag_MPEG_4_0_A: return [1, 1, 1, 1]
+        case kAudioChannelLayoutTag_MPEG_5_0_A, kAudioChannelLayoutTag_AAC_5_0: return [1, 1, 1, 1.41, 1.41]
+        case kAudioChannelLayoutTag_MPEG_5_0_B: return [1, 1, 1.41, 1.41, 1]
+        case kAudioChannelLayoutTag_AAC_6_0: return [1, 1, 1, 1.41, 1.41, 1]
+        case kAudioChannelLayoutTag_MPEG_6_1_A: return [1, 1, 1, 0, 1.41, 1.41, 1]
+        case kAudioChannelLayoutTag_AAC_6_1: return [1, 1, 1, 1.41, 1.41, 1, 0]
         // Core Audio's four PCM orders for MPEG 5.1. In BS.1770,
         // surrounds carry a 1.41 power weight and LFE is excluded.
         case kAudioChannelLayoutTag_MPEG_5_1_A: return [1, 1, 1, 0, 1.41, 1.41]

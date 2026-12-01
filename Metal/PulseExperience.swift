@@ -204,3 +204,50 @@ enum PulseInvitation {
             matchingPolicy: .nextTime) ?? earliest.addingTimeInterval(3600)
     }
 }
+
+enum PulseMood: String, CaseIterable {
+    case energetic = "Energetic"
+    case cheerful = "Cheerful"
+    case calm = "Calm"
+    case sad = "Sad"
+
+    static let preferenceKey = "Metal_IntelligenceMoodPreview"
+
+    var symbol: String {
+        switch self {
+        case .energetic: return "bolt"
+        case .cheerful: return "sun.max"
+        case .calm: return "moon"
+        case .sad: return "cloud.rain"
+        }
+    }
+
+    var tags: [String] {
+        switch self {
+        case .energetic: return ["energetic"]
+        case .cheerful: return ["happy"]
+        case .calm: return ["calm", "relaxing"]
+        case .sad: return ["sad", "melancholic"]
+        }
+    }
+
+    private var target: (valence: Double, arousal: Double, valenceWeight: Double) {
+        switch self {
+        case .energetic: return (0.66, 0.87, 0.20)
+        case .cheerful: return (0.85, 0.68, 0.75)
+        case .calm: return (0.64, 0.21, 0.25)
+        case .sad: return (0.22, 0.35, 0.75)
+        }
+    }
+
+    func adjustment(valence: Double?, arousal: Double?, tag: Double?, acousticEnergy: Double?) -> Double {
+        func closeness(_ value: Double, to ideal: Double) -> Double {
+            0.55 - min(1, abs(value - ideal) * 2)
+        }
+        let goal = target
+        let tone = valence.map { closeness($0, to: goal.valence) * goal.valenceWeight } ?? 0
+        let activity = arousal.map { closeness($0, to: goal.arousal) * (1 - goal.valenceWeight) }
+            ?? acousticEnergy.map { closeness($0, to: goal.arousal) * (1 - goal.valenceWeight) * 0.45 } ?? 0
+        return (tone + activity) * 0.92 + (tag ?? 0) * 0.28
+    }
+}

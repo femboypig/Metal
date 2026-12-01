@@ -39,6 +39,7 @@ struct MusicSurvey: Codable {
     var loudnessComplete: Bool?
     var truePeak: TruePeakMeter?
     var truePeakComplete: Bool?
+    var truePeakRateRevision: Int?
     var loudnessLayoutChecked: Bool?
     var loudnessLayoutRevision: Int?
     var dspComplete: Bool?
@@ -63,11 +64,12 @@ enum MusicDSP {
         + notes.map { "chroma_\($0)" }
     static let signalNames = ["rms_dbfs", "peak_dbfs", "crest_db", "clip_candidate_fraction",
         "zero_crossing_fraction", "stereo_side_energy", "onset_strength", "rms_range_p90_p10_db"]
-    static let rhythmRevision = 2
+    static let rhythmRevision = 3
+    static let syncopationID = "binary_grid_syncopation"
     static let phaseNames = ["beat_aligned_onset_fraction", "half_beat_onset_fraction",
         "triplet_onset_fraction", "rhythmic_phase_entropy"]
     static let rhythmNames = ["tempo_bpm", "pulse_periodicity", "onsets_per_second", "tempo_stability", "local_tempo_range_bpm"]
-        + phaseNames
+        + phaseNames + [syncopationID]
     static let descriptorIDs = signalNames + frameNames
         + (spectralNames + (1...13).map { "mfcc_\($0)" }).map { "\($0)_temporal_sd" }
         + rhythmNames + ["chroma_entropy", "chroma_change", "section_boundaries_per_minute",
@@ -305,6 +307,45 @@ enum MusicDSP {
         return (beats, [aligned / total, half / total, triplet / total, entropy / log(12)])
     }
 
+    /// Onset syncopation on a binary subdivision of the estimated beat.
+    /// Following Longuet-Higgins and Lee, a weaker onset contributes only
+    /// when the next stronger slot has no onset. No bar-level meter is inferred.
+    static func binaryGridSyncopation(beats: [Double], onsets: [Int]) -> Float? {
+        guard beats.count >= 8, let origin = beats.first else { return nil }
+        let period = beats[1] - origin
+        guard period.isFinite, period > 0 else { return nil }
+        let weights = [0, -2, -1, -2]
+        let end = (beats.count - 1) * 4
+        var slots = Array(repeating: false, count: end + 1)
+        var inRange = 0, onGrid = 0
+        for onset in onsets {
+            let time = (Double(onset) / 50 - origin) / period * 4
+            guard time >= -0.5, time <= Double(end) + 0.5 else { continue }
+            inRange += 1
+            let nearest = Int(time.rounded())
+            let tolerance = min(0.40, 0.04 / period * 4)
+            if slots.indices.contains(nearest), abs(time - Double(nearest)) <= tolerance {
+                slots[nearest] = true
+                onGrid += 1
+            }
+        }
+        guard onGrid >= 8, Double(onGrid) / Double(max(1, inRange)) >= 0.72 else { return nil }
+        var cost = 0
+        for slot in 0..<end where slots[slot] {
+            let weight = weights[slot % 4]
+            for following in (slot + 1)...end {
+                let nextWeight = weights[following % 4]
+                if nextWeight > weight {
+                    if !slots[following] { cost += nextWeight - weight }
+                    break
+                }
+                if slots[following] { break }
+                if following % 4 == 0 { break }
+            }
+        }
+        return min(1, Float(cost) / Float((beats.count - 1) * 2))
+    }
+
     private static func chroma(_ slice: MusicSlice) -> [Float] {
         Array(slice.values[chromaStart..<(chromaStart + 12)]).map { $0.isFinite ? $0 : 0 }
     }
@@ -340,6 +381,11 @@ enum MusicDSP {
             if let grid = rhythmGrid(envelope, onsets: onsets, period: tempo.period) {
                 survey.beatTimes = grid.beats
                 for (name, value) in zip(phaseNames, grid.features) { add(name, value, tempo.strength) }
+                if tempo.strength >= 0.3, grid.features[2] < 0.2,
+                   let syncopation = binaryGridSyncopation(beats: grid.beats, onsets: onsets) {
+                    survey.descriptors.append(MusicDescriptor(id: syncopationID, value: syncopation,
+                        source: "DSP / binary beat-grid onset syncopation", confidence: tempo.strength))
+                }
             }
         }
         let local = stride(from: 0, to: envelope.count, by: 500).compactMap {
@@ -894,21 +940,42 @@ struct IntelligenceRankingContext {
     let seed: UInt64
     var events: [ListeningSessionEvent] = []
     var favoriteChanges: [ListeningFavoriteChange] = []
+    var mood: PulseMood?
+
+    private func moodScore(_ mood: PulseMood, candidate: DailyMixCandidate) -> Double {
+        let tags = analyses[candidate.id]?.tags ?? []
+        func descriptor(_ label: String) -> MusicDescriptor? {
+            tags.first { $0.id == "mood/theme---" + label && $0.value.isFinite }
+        }
+        func axis(_ label: String) -> Double? {
+            descriptor(label).map { min(1, max(0, (Double($0.value) + 1) / 2)) }
+        }
+        let evidence = mood.tags.compactMap(descriptor).map {
+            min(1, max(0, Double($0.value))) * Double($0.confidence ?? 0)
+        }.max()
+        return mood.adjustment(valence: axis("valence"), arousal: axis("arousal"), tag: evidence,
+            acousticEnergy: candidate.hasAnalyzedVibe ? candidate.vibe.energy : nil)
+    }
 
     func rank(_ variant: Variant) -> [IntelligenceRankItem] {
         var evidenceByID: [String: MetalIntelligence.Evidence] = [:]
         var components: [String: [String: Double]] = [:]
         var adjustment: [String: Double] = [:]
-        if variant != .legacy {
-            for candidate in candidates {
-                guard let analysis = analyses[candidate.id],
-                      !analysis.embedding.isEmpty || (variant == .expanded &&
-                       (analysis.descriptorCount > 0 || analysis.lyricEmbedding?.isEmpty == false)) else { continue }
-                let evidence = MetalIntelligence.evidence(for: analyses[candidate.id], id: candidate.id,
+        for candidate in candidates {
+            var parts: [String: Double] = [:]
+            if variant != .legacy, let analysis = analyses[candidate.id],
+               !analysis.embedding.isEmpty || (variant == .expanded &&
+                   (analysis.descriptorCount > 0 || analysis.lyricEmbedding?.isEmpty == false)) {
+                let evidence = MetalIntelligence.evidence(for: analysis, id: candidate.id,
                     profile: profile, includeDescriptors: variant == .expanded)
-                let parts = MetalIntelligence.rankingComponents(evidence, candidate: candidate, vibe: vibe,
+                parts = MetalIntelligence.rankingComponents(evidence, candidate: candidate, vibe: vibe,
                     profile: profile, now: now, includeDescriptors: variant == .expanded)
                 evidenceByID[candidate.id] = evidence
+            }
+            if variant == .expanded, let mood {
+                parts["Mood · " + mood.rawValue] = moodScore(mood, candidate: candidate)
+            }
+            if !parts.isEmpty {
                 components[candidate.id] = parts
                 adjustment[candidate.id] = parts.sorted { $0.key < $1.key }.reduce(0) { $0 + $1.value }
             }
@@ -1045,7 +1112,7 @@ struct IntelligenceRankingContext {
 struct IntegratedLoudness: Codable {
     static let descriptorID = "integrated_lufs"
     static let source = "DSP / ITU-R BS.1770-5"
-    static let layoutRevision = 2
+    static let layoutRevision = 3
     private struct Biquad: Codable {
         let b0: Double
         let b1: Double
@@ -1158,6 +1225,9 @@ struct IntegratedLoudness: Codable {
 /// boundaries are measured identically to peaks inside a window.
 struct TruePeakMeter: Codable {
     static let descriptorID = "true_peak_dbtp"
+    // The Annex 2 interpolator operates on normalized sample times. Its
+    // filter coefficients do not depend on the input PCM sample rate.
+    static let rateRevision = 1
     static let source = "DSP / ITU-R BS.1770-5 Annex 2"
     private static let phases: [[Float]] = [
         [0.0017089843750, 0.0109863281250, -0.0196533203125, 0.0332031250000, -0.0594482421875, 0.1373291015625,
@@ -1174,7 +1244,7 @@ struct TruePeakMeter: Codable {
     private(set) var frames = 0
 
     init?(rate: Double, channels: Int) {
-        guard rate.isFinite, (44_100...192_000).contains(rate), (1...8).contains(channels) else { return nil }
+        guard rate.isFinite, (8_000...384_000).contains(rate), (1...8).contains(channels) else { return nil }
         tails = Array(repeating: Array(repeating: 0, count: 11), count: channels)
     }
 

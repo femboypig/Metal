@@ -42,6 +42,16 @@ enum IntelligencePipelineChecks {
         let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_7_1_C)!
         let surround = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: layout)
         precondition(IntelligenceIndexer.surroundGains(surround) == [1, 1, 1, 0, 1.41, 1.41, 1, 1])
+        let aac61 = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_AAC_6_1)!
+        let aac61Format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: aac61)
+        precondition(IntelligenceIndexer.surroundGains(aac61Format) == [1, 1, 1, 1.41, 1.41, 1, 0])
+        let aac50 = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_AAC_5_0)!
+        let aac50Format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: aac50)
+        precondition(IntelligenceIndexer.surroundGains(aac50Format) == [1, 1, 1, 1.41, 1.41])
+        let sourceManifest = MusicSourceModel.manifest!
+        precondition(sourceManifest.labels.last?.name == "strings")
+        precondition(sourceManifest.preservesVocalAnalysis(from: "yamnet-audioset-13c3308-fp16-v2"))
+        precondition(!sourceManifest.preservesVocalAnalysis(from: "incompatible"))
         let audio = root.appendingPathComponent("импорт — music.wav")
         let library = root.appendingPathComponent("All")
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)

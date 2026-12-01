@@ -44,14 +44,35 @@ def main():
     parser.add_argument("weights", type=Path)
     parser.add_argument("audio_parquet", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--family", choices=FAMILIES, help="evaluate one family on explicitly labelled clips")
     args = parser.parse_args()
     model = Yamnet(args.weights).eval()
     dataset = pq.ParquetFile(args.audio_parquet)
-    selected = set(np.random.default_rng(171).choice(dataset.metadata.num_rows, 950, replace=False))
-    # Include all known vocal labels. Sparse unlabelled rows never become negatives.
-    masks = dataset.read(columns=["mask"]).column("mask").to_pylist()
-    selected |= {i for i, mask in enumerate(masks) if mask[19] > 0}
-    labels, masks, probs, ids = [], [], [], []
+    annotation = dataset.read(columns=["mask", "true"])
+    masks = np.asarray(annotation.column("mask").to_pylist())
+    targets = np.asarray(annotation.column("true").to_pylist())
+    rng = np.random.default_rng(171)
+    families = {args.family: FAMILIES[args.family]} if args.family else FAMILIES
+    validation_ids = set()
+    if args.family:
+        members, _ = families[args.family]
+        columns = [VOCAB.index(member) for member in members]
+        known = masks[:, columns] > 0
+        present = targets[:, columns] >= 0.5
+        positive = np.flatnonzero((known & present).any(axis=1))
+        negative = np.flatnonzero((known & ~present).all(axis=1))
+        # OpenMIC's annotation mask is sparse. Stratify by verified membership,
+        # and keep the held-out decisions independent of threshold selection.
+        selected = set()
+        for cohort in (positive, negative):
+            count = min(len(cohort), 2 * len(negative))
+            chosen = rng.choice(cohort, count, replace=False)
+            selected.update(chosen)
+            validation_ids.update(chosen[:count // 3])
+    else:
+        selected = set(rng.choice(dataset.metadata.num_rows, 950, replace=False))
+        selected |= set(np.flatnonzero(masks[:, 19] > 0))
+    labels, masks, probs, ids, rows = [], [], [], [], []
     offset = 0
     with torch.inference_mode():
         for batch in dataset.iter_batches(batch_size=32):
@@ -66,17 +87,18 @@ def main():
                 positions = np.linspace(0,signal.size-FRAMES,5,dtype=int)
                 samples = np.stack([signal[p:p+FRAMES] for p in positions])
                 prediction = model(torch.from_numpy(samples)).numpy()
-                indices = SOURCES + [family[1] for family in FAMILIES.values()]
+                indices = SOURCES + [family[1] for family in families.values()]
                 probs.append([prediction[:, source].max(axis=1).mean() for source in indices])
                 labels.append(row["true"])
                 masks.append(row["mask"])
                 ids.append(row["filename"])
+                rows.append(offset + local)
                 if len(labels)%100==0: print("Audio excerpts:",len(labels),flush=True)
             offset += len(batch)
     labels, masks, probs = np.asarray(labels), np.asarray(masks), np.asarray(probs)
-    val = np.arange(len(labels)) % 3 == 0
+    val = np.isin(rows, list(validation_ids)) if args.family else np.arange(len(labels)) % 3 == 0
     result = {}
-    for offset, (name, (members, sources)) in enumerate(FAMILIES.items()):
+    for offset, (name, (members, sources)) in enumerate(families.items()):
         columns = [VOCAB.index(member) for member in members]
         target = labels[:, columns] >= 0.5
         observed = masks[:, columns] > 0
@@ -96,7 +118,7 @@ def main():
         if holdout["AUROC"] >= .65 and holdout["F1"] >= .5:
             result[name] = dict(indices=sources, threshold=float(threshold), validation=validation,
                                 test=holdout, evaluatedWith=members)
-    for i,name in enumerate(VOCAB):
+    for i,name in enumerate(VOCAB if args.family is None else []):
         a,b = val & (masks[:,i]>0), (~val) & (masks[:,i]>0)
         inputs = probs[a,i]
         test = labels[b,i]>=0.5
