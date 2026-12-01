@@ -12,12 +12,11 @@ enum MixSessionEngine {
         recentTrackIDs: [String],
         reservedTrackIDs: Set<String>,
         randomSeed: UInt64,
-        limit: Int = batchSize,
-        mode: DailyMixMode = .forYou
+        limit: Int = batchSize
     ) -> [String] {
         guard limit > 0 else { return [] }
         let byID = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var pool = DailyMixEngine.candidates(for: mode, from: candidates).filter {
+        var pool = candidates.filter {
             !reservedTrackIDs.contains($0.id) && $0.recentRejection < 0.7 && $0.fatiguePenalty < 0.6
         }
         guard !pool.isEmpty else { return [] }
@@ -27,7 +26,7 @@ enum MixSessionEngine {
         let theme = seed ?? previous
         if let theme, theme.hasAnalyzedVibe {
             let compatible = pool.filter {
-                !$0.hasAnalyzedVibe || DailyMixEngine.vibeDistance($0.vibe, theme.vibe, duration: $0.duration) < 0.32
+                !$0.hasAnalyzedVibe || VibeAudioSimilarity.vibeDistance($0.vibe, theme.vibe, duration: $0.duration) < 0.32
             }
             // A rested matching song is preferable to an unheard song with a
             // completely different sound. Unknown profiles remain discoverable.
@@ -55,7 +54,7 @@ enum MixSessionEngine {
             let ranked = pool.map { candidate -> (candidate: DailyMixCandidate, score: Double) in
                 let seedFit: Double
                 if let theme, candidate.hasAnalyzedVibe && theme.hasAnalyzedVibe {
-                    seedFit = 1 - DailyMixEngine.vibeDistance(candidate.vibe, theme.vibe, duration: candidate.duration)
+                    seedFit = 1 - VibeAudioSimilarity.vibeDistance(candidate.vibe, theme.vibe, duration: candidate.duration)
                 } else if let theme, artistKey(candidate) == artistKey(theme), !candidate.artist.isEmpty,
                           candidate.artist.lowercased() != "unknown artist" {
                     seedFit = 0.75
@@ -64,7 +63,7 @@ enum MixSessionEngine {
                 }
                 let flowFit: Double
                 if let last, candidate.hasAnalyzedVibe && last.hasAnalyzedVibe {
-                    flowFit = 1 - DailyMixEngine.vibeDistance(candidate.vibe, last.vibe, duration: candidate.duration)
+                    flowFit = 1 - VibeAudioSimilarity.vibeDistance(candidate.vibe, last.vibe, duration: candidate.duration)
                 } else { flowFit = 0.45 }
                 let exposure = recentPositions[candidate.id].map {
                     Double($0 + 1) / Double(max(1, recentTrackIDs.count))

@@ -494,6 +494,24 @@ extension ViewController {
         }
     }
 
+    func discoverExternalAudioChanges() {
+        let folder = songsDirectoryURL
+        let documents = metalRootDirectoryURL
+        let old = observedAudioFiles
+        let generation = libraryLoadGeneration
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let files = try? LocalAudioFiles.urls(in: folder) else { return }
+            let signatures = LocalAudioFiles.signatures(files)
+            let rootImports = (try? LocalAudioFiles.urls(in: documents)) ?? []
+            let addedAtRoot = rootImports.contains { signatures[$0.lastPathComponent] == nil }
+            guard signatures != old || addedAtRoot else { return }
+            DispatchQueue.main.async {
+                guard let self, self.libraryLoadGeneration == generation else { return }
+                self.loadLocalTracks()
+            }
+        }
+    }
+
     func loadLocalTracks() {
         let fileManager = FileManager.default
         let songsDir = songsDirectoryURL
@@ -517,8 +535,6 @@ extension ViewController {
                         let targetURL = songsDir.appendingPathComponent(fileURL.lastPathComponent)
                         if !fileManager.fileExists(atPath: targetURL.path) {
                             try? fileManager.moveItem(at: fileURL, to: targetURL)
-                        } else {
-                            try? fileManager.removeItem(at: fileURL)
                         }
                     }
                 }
@@ -527,6 +543,7 @@ extension ViewController {
 
         do {
             let audioFiles = try LocalAudioFiles.urls(in: songsDir)
+            observedAudioFiles = LocalAudioFiles.signatures(audioFiles)
             let liveIDs = Set(audioFiles.map(\.lastPathComponent))
             trackImportedAt = trackImportedAt.filter { liveIDs.contains($0.key) }
             for url in audioFiles where trackImportedAt[url.lastPathComponent] == nil {

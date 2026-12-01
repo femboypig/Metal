@@ -11,6 +11,19 @@ enum LocalAudioFiles {
             .filter { extensions.contains($0.pathExtension.lowercased()) }
     }
 
+    struct Signature: Equatable {
+        let size: Int
+        let modified: Date
+    }
+
+    static func signatures(_ urls: [URL]) -> [String: Signature] {
+        Dictionary(urls.compactMap { url -> (String, Signature)? in
+            guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+                  let size = values.fileSize, let modified = values.contentModificationDate else { return nil }
+            return (url.lastPathComponent, Signature(size: size, modified: modified))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     static func copy(_ source: URL, into directory: URL) throws {
         let files = FileManager.default
         let destination = directory.appendingPathComponent(source.lastPathComponent)
@@ -205,7 +218,7 @@ final class IntelligenceIndexer {
     private var root: URL?
     private var report: ((String, IntelligenceAnalysis) -> Void)?
 
-    func update(urls: [URL], root: URL, report: @escaping (String, IntelligenceAnalysis) -> Void) {
+    func update(urls: [URL], root: URL, report: ((String, IntelligenceAnalysis) -> Void)? = nil) {
         snapshotLock.lock()
         submittedRevision += 1
         let revision = submittedRevision
@@ -218,7 +231,7 @@ final class IntelligenceIndexer {
             self.workerRevision = revision
             self.hydrating = true
             self.root = root
-            self.report = report
+            if let report { self.report = report }
             self.pending.removeAll()
             self.retryRecords.removeAll()
             self.retryAt = nil
@@ -712,7 +725,11 @@ final class IntelligenceIndexer {
     private func checkpointDescription(_ result: IntelligenceAnalysis?) -> String? {
         guard let result else { return nil }
         let survey = result.survey
-        return "\(result.segments.count) MERT windows · DSP \(Int(survey?.coveredUntil ?? 0)) s · dense \(Int(result.detailCursor ?? 0)) s · \(survey?.soundSources?.frames.count ?? 0) YAMNet windows · \(survey?.vocal?.windows.count ?? 0) vocal windows"
+        let dsp = String(format: "%.0f", survey?.coveredUntil ?? 0)
+        let dense = String(format: "%.0f", result.detailCursor ?? 0)
+        let notes = survey?.transcription?.checkpoint ?? 0
+        let peak = survey?.truePeak?.frames ?? 0
+        return "\(result.segments.count) MERT windows · DSP \(dsp) s · dense \(dense) s · \(notes) Basic Pitch samples · \(peak) true-peak frames · \(survey?.soundSources?.frames.count ?? 0) YAMNet windows · \(survey?.vocal?.windows.count ?? 0) vocal windows"
     }
 
     private func probesCurrent(_ result: IntelligenceAnalysis) -> Bool {
@@ -926,7 +943,9 @@ final class IntelligenceIndexer {
     @discardableResult
     private func record(_ error: Error, job: Job) -> Bool {
         let message = error.localizedDescription
-        let stage = diagnostics.inFlightStage ?? diagnostics.phase
+        let stage: String
+        if let failure = error as? IndexFailure, case .noProgress(let blocked) = failure { stage = blocked }
+        else { stage = diagnostics.inFlightStage ?? diagnostics.phase }
         logger.error("Audio indexing failed: \(message, privacy: .private)")
         diagnostics.errors.append(IntelligenceIndexError(trackID: job.id, error: "\(stage) · \(message)"))
         diagnostics.errorCount += 1
@@ -1017,6 +1036,8 @@ final class IntelligenceIndexer {
 
     private func analyze(_ job: Job, previous: IntelligenceAnalysis?, surveying: Bool, replay: [Double],
                          quick: Bool = false) throws -> IntelligenceAnalysis {
+        // Preserve the underlying file-access error before AVFAudio wraps it.
+        try FileHandle(forReadingFrom: job.url).close()
         let file = try AVAudioFile(forReading: job.url, commonFormat: .pcmFormatFloat32, interleaved: false)
         let rate = file.processingFormat.sampleRate
         guard rate.isFinite, rate >= 8000, rate <= 384_000, file.length > 0 else { throw CocoaError(.fileReadCorruptFile) }

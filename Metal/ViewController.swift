@@ -221,6 +221,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     let audioVibeAnalyzer = AudioVibeAnalyzer()
     var trackMetadataCache: [String: TrackMetadataSnapshot] = [:]
     var libraryLoadGeneration = 0
+    var observedAudioFiles: [String: LocalAudioFiles.Signature] = [:]
     var widgetPublishWorkItem: DispatchWorkItem?
     var preparedPlayer: AVAudioPlayer?
     var preparedPlayerURL: URL?
@@ -282,7 +283,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
 
     override func didReceiveMemoryWarning() {
         super.didReceiveMemoryWarning()
-        intelligenceIndexer.memoryWarning()
         intelligenceLyricTask?.cancel()
         // Drop the largest transient buffers. Global vectors still rank tracks.
         intelligenceDetails.removeAll()
@@ -299,7 +299,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
 
     override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
         if motion == .motionShake {
-            _ = shakePulseVibeIfVisible()
+            if !shakePulseVibeIfVisible() { shakeTrackVibeIfVisible() }
         }
         else { super.motionEnded(motion, with: event) }
     }
@@ -380,6 +380,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     }
     
     @objc func appWillEnterForeground() {
+        discoverExternalAudioChanges()
         if let deadline = sleepTimerEndDate, deadline <= Date() { stopPlaybackDueToSleepTimer() }
         updateMiniPlayerUI()
         scheduleWidgetRecommendationsPublish()

@@ -3,6 +3,8 @@ import Foundation
 @main
 enum ListeningHistoryChecks {
     static func main() {
+        precondition(ListeningSource(rawValue: "dailyMix")?.restoredPlaybackSource == .pulseVibe)
+        precondition(ListeningSource.widget.restoredPlaybackSource == .widget)
         let now = 1_800_000_000.0
         func event(_ reason: ListeningEndReason, seconds: Double = 2, progress: Double = 0.01,
                    age: Double = 0, manual: Bool = false) -> ListeningSessionEvent {

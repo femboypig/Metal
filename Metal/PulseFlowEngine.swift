@@ -1,7 +1,6 @@
 import Foundation
 
-/// A continuous taste-led station. Vibes adjust the sound target rather than
-/// acting as the Daily Mix's favorites/unheard/forgotten collection filters.
+/// Continuous stations share the same history and adapt the sound target by mode.
 enum PulseFlowEngine {
     static func nextTracks(from candidates: [DailyMixCandidate], vibe: PulseVibe,
         previousTrackID: String?, recentTrackIDs: [String], reservedTrackIDs: Set<String>,
@@ -75,7 +74,7 @@ enum PulseFlowEngine {
                 let moodFit = candidate.hasAnalyzedVibe ? max(0, 1 - distance) : 0.5
                 let flowFit: Double
                 if let previous, previous.hasAnalyzedVibe && candidate.hasAnalyzedVibe {
-                    flowFit = 1 - DailyMixEngine.vibeDistance(candidate.vibe, previous.vibe, duration: candidate.duration)
+                    flowFit = 1 - VibeAudioSimilarity.vibeDistance(candidate.vibe, previous.vibe, duration: candidate.duration)
                 } else { flowFit = 0.5 }
                 let familiarity: Double
                 switch vibe {

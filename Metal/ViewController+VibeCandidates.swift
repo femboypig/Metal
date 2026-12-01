@@ -79,11 +79,7 @@ extension ViewController {
                 }
             }
             let vibe = audioVibeCache[filename]?.profile
-                ?? DailyMixEngine.fallbackVibe(
-                    id: filename,
-                    artist: track.artist,
-                    duration: track.duration
-                )
+                ?? VibeAudioSimilarity.fallback
             var sessionEvidence = 0.0
             var sessionWeight = 1.5
             for event in recentSession {
@@ -92,7 +88,7 @@ extension ViewController {
                     similarity = 1
                 } else if let other = audioVibeCache[event.filename]?.profile,
                           audioVibeCache[filename] != nil {
-                    similarity = max(0, 1 - DailyMixEngine.vibeDistance(vibe, other, duration: track.duration) / 0.3) * 0.65
+                    similarity = max(0, 1 - VibeAudioSimilarity.vibeDistance(vibe, other, duration: track.duration) / 0.3) * 0.65
                 } else { continue }
                 let recency = exp(-max(0, timestamp - event.timestamp) / 600)
                 sessionEvidence += event.reward * similarity * recency

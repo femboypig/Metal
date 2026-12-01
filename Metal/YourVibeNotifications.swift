@@ -28,7 +28,7 @@ final class YourVibeNotifications {
 
     func register() {
         let categories: Set<UNNotificationCategory> = [
-            UNNotificationCategory(identifier: Self.category, actions: [], intentIdentifiers: [])
+            UNNotificationCategory(identifier: Self.category, actions: [], intentIdentifiers: [], options: [])
         ]
         center.setNotificationCategories(categories)
         let legacy = (1...31).map { "metal.daily-mix.day.\($0)" } +
@@ -38,7 +38,11 @@ final class YourVibeNotifications {
     }
 
     func update(for owner: ViewController) {
-        guard !scheduling, !owner.tracks.isEmpty else { return }
+        guard !owner.tracks.isEmpty else {
+            center.removePendingNotificationRequests(withIdentifiers: [identifier])
+            return
+        }
+        guard !scheduling else { return }
         scheduling = true
         Task { [weak owner] in
             defer { scheduling = false }
@@ -63,6 +67,7 @@ final class YourVibeNotifications {
             let date = PulseInvitation.nextDate(after: now, lastScheduled: defaults.object(forKey: lastDateKey) as? Date,
                 listeningHours: events.suffix(80).filter { $0.engagement >= 0.3 }.map(\.hour))
             let recentModes = (defaults.stringArray(forKey: lastModesKey) ?? []).compactMap(PulseVibe.init(rawValue:))
+            let revision = owner.libraryLoadGeneration
             let candidates = owner.vibeCandidates(now: date)
             let recent = owner.pulseRecentListeningIDs
             let work = owner.intelligenceRankingWork(from: candidates, previousTrackID: recent.last,
@@ -83,7 +88,7 @@ final class YourVibeNotifications {
                     continuation.resume(returning: match)
                 }
             }
-            guard let mode else { return }
+            guard let mode, owner.libraryLoadGeneration == revision, !owner.tracks.isEmpty else { return }
             let content = UNMutableNotificationContent()
             let copy = mode.invitationCopy
             content.title = copy.title

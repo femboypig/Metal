@@ -24,6 +24,18 @@ enum IntelligencePipelineChecks {
     }
 
     static func main() throws {
+        var unhydrated = IntelligenceIndexStats()
+        unhydrated.submittedFiles = 400
+        precondition(!LibraryIndexBackgroundWork.shouldRequest(unhydrated, retryOpeningLibrary: false, leavingForeground: false))
+        precondition(LibraryIndexBackgroundWork.shouldRequest(unhydrated, retryOpeningLibrary: false, leavingForeground: true))
+        unhydrated.queueReady = true
+        precondition(!LibraryIndexBackgroundWork.shouldRequest(unhydrated, retryOpeningLibrary: false, leavingForeground: true))
+        precondition(LibraryIndexBackgroundWork.shouldRequest(unhydrated, retryOpeningLibrary: true, leavingForeground: false))
+        let nowRequest = Date()
+        precondition(LibraryIndexBackgroundWork.earliestStart(now: nowRequest, notBefore: .distantPast,
+            activeGrant: true) == nowRequest.addingTimeInterval(900))
+        precondition(LibraryIndexBackgroundWork.earliestStart(now: nowRequest, notBefore: nowRequest.addingTimeInterval(300),
+            activeGrant: false) == nowRequest.addingTimeInterval(300))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }

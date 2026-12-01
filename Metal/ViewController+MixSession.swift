@@ -36,6 +36,24 @@ extension ViewController {
         UIAccessibility.post(notification: .announcement, argument: "Continuing the vibe of \(track.title). Current song keeps playing.")
     }
 
+    func shakeTrackVibeIfVisible() {
+        guard isPlayerPageVisible, playbackSource == .trackVibe, tracks.count > 1,
+              UIApplication.shared.applicationState == .active, presentedViewController == nil,
+              activeSheetView == nil, !isCarouselAnimating,
+              ProcessInfo.processInfo.systemUptime - lastMixShakeTime > 1.6 else { return }
+        lastMixShakeTime = ProcessInfo.processInfo.systemUptime
+        mixSessionID = UUID().uuidString
+        replaceMixUpcoming()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        myWaveView?.shakeMix()
+        UIAccessibility.post(notification: .announcement, argument: "Mix reshaped. Current song keeps playing.")
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        let origin = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        guard let burst = MixBurstView(frame: view.bounds, origin: origin) else { return }
+        burst.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(burst)
+    }
+
     /// Queue indices in actual playback order, including the shuffle history.
     private var mixPlaybackOrder: [Int] {
         let queue = currentQueue
@@ -75,8 +93,7 @@ extension ViewController {
         }
         let ids = MixSessionEngine.nextTracks(from: candidates, seedTrackID: seedID,
             previousTrackID: previousID, recentTrackIDs: mixSessionRecentIDs,
-            reservedTrackIDs: reserved, randomSeed: UInt64.random(in: .min ... .max),
-            mode: .forYou)
+            reservedTrackIDs: reserved, randomSeed: UInt64.random(in: .min ... .max))
         let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byID[$0] }
     }

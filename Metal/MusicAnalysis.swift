@@ -656,6 +656,18 @@ struct IntelligenceIndexStep: Codable {
     let detail: String
 }
 
+enum LibraryIndexBackgroundWork {
+    static func shouldRequest(_ stats: IntelligenceIndexStats, retryOpeningLibrary: Bool,
+                              leavingForeground: Bool) -> Bool {
+        stats.hasSchedulableWork || retryOpeningLibrary ||
+            (leavingForeground && stats.queueReady != true && stats.submittedFiles > 0)
+    }
+
+    static func earliestStart(now: Date, notBefore: Date, activeGrant: Bool) -> Date {
+        max(notBefore, now.addingTimeInterval(activeGrant ? 15 * 60 : 60))
+    }
+}
+
 struct IntelligenceIndexStats: Codable {
     var queueReady: Bool?
     var pendingTrackIDs: Set<String>?

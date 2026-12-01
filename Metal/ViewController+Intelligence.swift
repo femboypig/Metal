@@ -256,7 +256,7 @@ final class IntelligenceBackgroundAnalysis {
             .appendingPathComponent("MetalIntelligence", isDirectory: true)
     }
 
-    private struct Session: Codable {
+    struct Session: Codable {
         let identifier: String
         let date: Date
         let state: String
@@ -276,7 +276,8 @@ final class IntelligenceBackgroundAnalysis {
     private let worker = IntelligenceIndexer.shared
     private let scheduler = BGTaskScheduler.shared
     private let sessionKey = "Metal_IndexingLibraryBackgroundSession"
-    private var lastSession: Session?
+    private(set) var lastSession: Session?
+    private(set) var lastInterruption: Session?
     private var timer: Timer?
     private var grant: BGTask?
     private var foreground = false
@@ -295,9 +296,11 @@ final class IntelligenceBackgroundAnalysis {
         Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
     }
     private(set) var status = "Waiting for library"
-    var interruption: String? { lastSession?.summary }
 
     func register() {
+        if let data = UserDefaults.standard.data(forKey: sessionKey + ".interruption") {
+            lastInterruption = try? JSONDecoder().decode(Session.self, from: data)
+        }
         if let data = UserDefaults.standard.data(forKey: sessionKey),
            let previous = try? JSONDecoder().decode(Session.self, from: data) {
             lastSession = previous
@@ -305,6 +308,7 @@ final class IntelligenceBackgroundAnalysis {
                 lastSession = Session(identifier: previous.identifier, date: Date(), state: "Interrupted",
                     reason: "Process ended. System reason unknown; saved checkpoints retained.",
                     track: previous.track, stage: previous.stage, checkpoint: previous.checkpoint, errorCode: nil)
+                lastInterruption = lastSession
                 save()
             }
         }
@@ -321,6 +325,7 @@ final class IntelligenceBackgroundAnalysis {
     func setForeground(_ active: Bool) {
         foreground = active
         reconcile()
+        if !active { submitProcessing(allowBeforeHydration: true) }
         monitor()
     }
 
@@ -372,7 +377,8 @@ final class IntelligenceBackgroundAnalysis {
             }
         }
         needsLibraryRetry = false
-        if !worker.snapshot().libraryRegistered {
+        let previousIndex = worker.snapshot()
+        if !previousIndex.libraryRegistered || previousIndex.storageError != nil {
             do {
                 let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                     .appendingPathComponent("All", isDirectory: true)
@@ -380,7 +386,7 @@ final class IntelligenceBackgroundAnalysis {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 }
                 let urls = try LocalAudioFiles.urls(in: folder).sorted { $0.lastPathComponent < $1.lastPathComponent }
-                worker.update(urls: urls, root: Self.indexDirectory) { _, _ in }
+                worker.update(urls: urls, root: Self.indexDirectory)
             } catch {
                 needsLibraryRetry = true
                 finish("Interrupted", "Could not open the library: " + error.localizedDescription,
@@ -395,7 +401,9 @@ final class IntelligenceBackgroundAnalysis {
     }
 
     private func monitor() {
-        let needed = foreground || grant != nil
+        let stats = worker.snapshot()
+        let needed = grant != nil || (foreground && (stats.queueReady != true ||
+            stats.hasSchedulableWork || processingQueued || importRequest != nil))
         if needed && timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
                 DispatchQueue.main.async { Self.shared.reconcile() }
@@ -445,11 +453,15 @@ final class IntelligenceBackgroundAnalysis {
                 }
             }
         }
-        if hasWork, grant == nil { submitProcessing() }
+        // Keep a successor on iOS's schedule in case the current process is
+        // killed without an expiration callback.
+        if hasWork { submitProcessing() }
         else if !hasWork, processingQueued {
             scheduler.cancel(taskRequestWithIdentifier: processingID)
             processingQueued = false
-            if grant == nil { status = "No background work remaining" }
+            if grant == nil, registered, stats.workerState != "Failed" { status = "Indexing complete" }
+        } else if !hasWork, grant == nil, registered, stats.workerState == "Completed" {
+            status = "Indexing complete"
         }
         if !hasWork, let id = importRequest, grant?.identifier != id {
             scheduler.cancel(taskRequestWithIdentifier: id)
@@ -460,19 +472,24 @@ final class IntelligenceBackgroundAnalysis {
         monitor()
     }
 
-    private func submitProcessing() {
+    private func submitProcessing(allowBeforeHydration: Bool = false) {
         guard registered, !processingQueued, !checkingRequests, Date() >= submissionRetry else { return }
         checkingRequests = true
         let id = processingID
         scheduler.getPendingTaskRequests { requests in
             let alreadyQueued = requests.contains { $0.identifier == id }
-            DispatchQueue.main.async { Self.shared.submitAfterChecking(alreadyQueued) }
+            DispatchQueue.main.async { Self.shared.submitAfterChecking(alreadyQueued, allowBeforeHydration: allowBeforeHydration) }
         }
     }
 
-    private func submitAfterChecking(_ alreadyQueued: Bool) {
+    private func submitAfterChecking(_ alreadyQueued: Bool, allowBeforeHydration: Bool) {
         checkingRequests = false
-        guard worker.snapshot().hasSchedulableWork || needsLibraryRetry else { return }
+        let stats = worker.snapshot()
+        guard LibraryIndexBackgroundWork.shouldRequest(stats, retryOpeningLibrary: needsLibraryRetry,
+            leavingForeground: allowBeforeHydration) else {
+            if alreadyQueued, stats.queueReady == true { scheduler.cancel(taskRequestWithIdentifier: processingID) }
+            return
+        }
         if alreadyQueued {
             processingQueued = true
             if grant == nil { status = "Queued · Waiting for background processing" }
@@ -481,7 +498,8 @@ final class IntelligenceBackgroundAnalysis {
         let request = BGProcessingTaskRequest(identifier: processingID)
         request.requiresExternalPower = false
         request.requiresNetworkConnectivity = false
-        request.earliestBeginDate = max(Date().addingTimeInterval(60), nextSubmission)
+        request.earliestBeginDate = LibraryIndexBackgroundWork.earliestStart(now: Date(),
+            notBefore: nextSubmission, activeGrant: grant != nil)
         do {
             try scheduler.submit(request)
             processingQueued = true
@@ -530,12 +548,16 @@ final class IntelligenceBackgroundAnalysis {
         lastSession = Session(identifier: id, date: Date(), state: state, reason: reason,
             track: stats.activeTrack ?? stats.lastCheckpointTrack, stage: stats.inFlightStage ?? stats.lastCheckpointStage,
             checkpoint: stats.lastCheckpointAt, errorCode: code)
+        if ["Interrupted", "Expired", "Canceled", "Paused"].contains(state) { lastInterruption = lastSession }
         save()
     }
 
     private func save() {
         if let lastSession, let data = try? JSONEncoder().encode(lastSession) {
             UserDefaults.standard.set(data, forKey: sessionKey)
+        }
+        if let lastInterruption, let data = try? JSONEncoder().encode(lastInterruption) {
+            UserDefaults.standard.set(data, forKey: sessionKey + ".interruption")
         }
     }
 }

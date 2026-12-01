@@ -1,7 +1,7 @@
 Run the behavioral checks on a machine with Swift:
 
 ```sh
-swiftc Metal/DailyMixEngine.swift Tests/DailyMixEngineChecks.swift -o /tmp/daily-mix-checks
+swiftc Metal/DailyMixEngine.swift Tests/LegacyDailyMixRanking.swift Tests/DailyMixEngineChecks.swift -o /tmp/daily-mix-checks
 /tmp/daily-mix-checks
 swiftc Metal/ListeningHistory.swift Tests/ListeningHistoryChecks.swift -o /tmp/listening-history-checks
 /tmp/listening-history-checks
@@ -22,24 +22,25 @@ No analytics service or upload is used.
 
 Device checks for the interaction changes:
 
-- Play a Daily Mix and skip several tracks immediately. Check that short events
-  are recorded, the upcoming selection responds, and the current index matches
-  the player artwork with shuffle both enabled and disabled.
+- Play each Your Vibe mode, use fast skips, and let several songs finish with
+  DJ Transitions enabled. Verify that appending recommendations preserves the
+  current track and already upcoming queue. With a tiny library, confirm that
+  fallback playback remains usable.
+- Upgrade a build with Daily Mix persisted as the playback source. Check the
+  same order, track, playback position, history, Favorites and playlists.
+- Import at least 20 new files. Confirm that Indexing Library starts automatically.
+  Background the app, lock the device, and reopen it after an OS-granted run.
+  Check the current stage, saved checkpoints and last interruption in Diagnostics.
+- Cancel an import activity through iOS, then verify that deferred indexing can
+  resume. Test cooling from Serious or Critical without restarting Metal.
+- On a SideStore installation, check that tapping a delivered notification starts
+  its displayed Your Vibe mode. Tap a suggested widget track while Metal is closed
+  and while another track is playing. Confirm that the card's track plays first
+  and that subsequent picks belong to Your Vibe.
 - Manually switch songs, go back, seek to the end, and pause/resume. These actions
   should not create early rejection events. A seek should not inflate listening.
-- Shake on the Daily Mix library page or while its player is visible. The current
-  song and its position should continue. On the library page, song names and
-  artwork should crossfade together over 0.3 seconds. The wave ripples and a colored perimeter
-  appears after a soft pulse travels from the wave to the screen edges. There is
-  no text banner. The narrower edge glow fades in about 1.3 seconds and the wave
-  settles in under a second. Repeat shakes within 1.6 seconds, other library
-  filters, and open sheets are ignored.
-- Shake repeatedly with a library of at least 20 tracks. Check several consecutive
-  mixes for distinct openings and orders, without a two-mix loop. The last eight
-  mixes inform novelty; shuffle choices remain constrained by taste and audio
-  compatibility. With tiny libraries, some repetitions are unavoidable.
-- Long-press the Daily Mix filter to remix without moving the device. With Reduce
-  Motion enabled, remix still works without the added motion effects.
+- Shake while playing Your Vibe or a track-based vibe. Check that the selected
+  station retains its existing interaction and that Reduce Motion is respected.
 - Open Sleep Timer from the player menu. Drag the dial across both ends, select
   presets, use VoiceOver adjustments, and check light/dark appearance and large
   text. Drag the ring vertically and diagonally: the sheet and its scroll view

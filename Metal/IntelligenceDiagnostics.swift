@@ -142,6 +142,9 @@ private struct IntelligenceDiagnosticReport: Codable {
     let vocalBenchmark: VocalBenchmark?
     let device: IntelligenceDeviceReport
     let index: IntelligenceIndexStats
+    let backgroundStatus: String
+    let backgroundSession: IntelligenceBackgroundAnalysis.Session?
+    let lastInterruption: IntelligenceBackgroundAnalysis.Session?
     let libraryTracks: Int
     let libraryScanError: String?
     let historyWithMERT: Int
@@ -442,7 +445,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                     ? "\(stats.completedTracks ?? 0) complete · \(stats.pendingTrackIDs?.count ?? 0) pending · \(stats.skipped.count) skipped"
                     : "Restoring checkpoints", nil),
                 ("Background execution", background.status, nil),
-                ("Last background session", background.interruption, nil),
+                ("Last background session", background.lastSession?.summary, nil),
+                ("Last interruption", background.lastInterruption?.summary, nil),
                 ("Current checkpoint", stats.activeCheckpoint, nil),
                 ("Checkpoints saved this session", stats.savedCheckpoints.map(String.init), nil),
                 ("DSP survey", "\(completed)/\(expected) · \(progress)%", nil),
@@ -650,7 +654,10 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                     compiledBytes: size("MusicTags"), computeUnits: "cpuOnly", measuredDevices: nil)
             ], supported: repertoire, unavailable: unavailable, training: MusicTagModel.manifest,
             soundSourceTraining: MusicSourceModel.manifest, fragmentProjection: FragmentRetrieval.report, vocalBenchmark: VocalBenchmark.bundled, device: IntelligenceDeviceReport(),
-            index: snapshot, libraryTracks: owner.tracks.count, libraryScanError: owner.intelligenceLibraryError,
+            index: snapshot, backgroundStatus: IntelligenceBackgroundAnalysis.shared.status,
+            backgroundSession: IntelligenceBackgroundAnalysis.shared.lastSession,
+            lastInterruption: IntelligenceBackgroundAnalysis.shared.lastInterruption,
+            libraryTracks: owner.tracks.count, libraryScanError: owner.intelligenceLibraryError,
             historyWithMERT: (owner.listeningTelemetry.sessions ?? []).filter {
                 owner.intelligenceAnalyses[$0.filename]?.embedding.isEmpty == false
             }.count, profile: profile(), recommendations: comparison, track: inspection)
