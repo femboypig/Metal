@@ -1,5 +1,6 @@
 import UIKit
 import AVFoundation
+import BackgroundTasks
 
 extension ViewController {
     func ensureIntelligenceLibrarySubmitted() {
@@ -242,5 +243,139 @@ extension ViewController {
             }
         })
         present(alert, animated: true)
+    }
+}
+
+@available(iOS 26.0, *)
+@MainActor
+final class IntelligenceBackgroundAnalysis {
+    static let shared = IntelligenceBackgroundAnalysis()
+    private weak var owner: ViewController?
+    private var identifier: String?
+    private var task: BGContinuedProcessingTask?
+    private var timer: Timer?
+    private var pendingAt: Date?
+    private var units = 0
+
+    private(set) var status = "Continue indexing when the system allows background work"
+    var requested: Bool { identifier != nil }
+
+    func submit(owner: ViewController) {
+        guard !requested, UIApplication.shared.applicationState == .active,
+              let bundle = Bundle.main.bundleIdentifier else { return }
+        let prefix = bundle + ".analysis."
+        let configured = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String]
+        guard configured?.contains(prefix + "*") == true else {
+            status = "Background identifiers do not match this signed installation"
+            return
+        }
+        let snapshot = owner.intelligenceIndexer.snapshot()
+        guard snapshot.libraryRegistered, !owner.tracks.isEmpty, snapshot.workerState != "Completed" else {
+            status = "There is no analysis to continue"
+            return
+        }
+        owner.ensureIntelligenceLibrarySubmitted()
+        self.owner = owner
+        let id = prefix + UUID().uuidString
+        let scheduler = BGTaskScheduler.shared
+        let registered = scheduler.register(forTaskWithIdentifier: id, using: nil) { task in
+            guard let task = task as? BGContinuedProcessingTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            DispatchQueue.main.async { Self.shared.start(task, id: id) }
+        }
+        guard registered else {
+            status = "iOS could not register background analysis"
+            return
+        }
+        let request = BGContinuedProcessingTaskRequest(identifier: id, title: "Finish Library Analysis",
+            subtitle: "Preparing the local audio index")
+        request.strategy = .fail
+        do {
+            try scheduler.submit(request)
+            identifier = id
+            pendingAt = Date()
+            units = 0
+            status = "Waiting for iOS to start analysis"
+            timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+                DispatchQueue.main.async { Self.shared.update() }
+            }
+        } catch {
+            status = error.localizedDescription
+        }
+    }
+
+    private func start(_ task: BGContinuedProcessingTask, id: String) {
+        guard identifier == id, let owner else {
+            task.setTaskCompleted(success: false)
+            return
+        }
+        self.task = task
+        let worker = owner.intelligenceIndexer
+        task.expirationHandler = { [weak worker] in
+            worker?.setBackgroundAnalysisEnabled(false)
+            DispatchQueue.main.async {
+                guard Self.shared.identifier == id else { return }
+                Self.shared.finish(success: false, "Background analysis ended. Saved checkpoints will resume in Metal.")
+            }
+        }
+        worker.setBackgroundAnalysisEnabled(true)
+        status = "Background analysis active"
+        update()
+    }
+
+    private func update() {
+        guard requested, let owner else {
+            if requested { finish(success: false, "The library is unavailable") }
+            return
+        }
+        guard let task else {
+            if pendingAt.map({ Date().timeIntervalSince($0) > 30 }) == true {
+                finish(success: false, "iOS did not start background analysis")
+            }
+            return
+        }
+        let snapshot = owner.intelligenceIndexer.snapshot()
+        if snapshot.workerState == "Completed" {
+            finish(success: true, "Library analysis complete")
+            return
+        }
+        if snapshot.workerState == "Failed" {
+            finish(success: false, snapshot.workerReason ?? "Some analysis stages could not complete")
+            return
+        }
+        let remaining = (snapshot.queuedQuick ?? 0) + snapshot.queuedSurvey + snapshot.queuedDetail
+        units = max(units, max(1, remaining))
+        task.progress.totalUnitCount = Int64(units)
+        task.progress.completedUnitCount = Int64(max(0, units - remaining))
+        let nextStatus = snapshot.pauseReason ?? "\(snapshot.queuedDetail) tracks with detail remaining"
+        if status != nextStatus {
+            status = nextStatus
+            task.updateTitle("Finish Library Analysis", subtitle: status)
+        }
+    }
+
+    func cancel() {
+        finish(success: false, "Background analysis canceled. Checkpoints saved.")
+    }
+
+    private func finish(success: Bool, _ message: String) {
+        let id = identifier
+        let finishing = task
+        identifier = nil
+        task = nil
+        pendingAt = nil
+        timer?.invalidate()
+        timer = nil
+        owner?.intelligenceIndexer.setBackgroundAnalysisEnabled(false)
+        if let finishing {
+            finishing.expirationHandler = nil
+            if success { finishing.progress.completedUnitCount = finishing.progress.totalUnitCount }
+            finishing.setTaskCompleted(success: success)
+        } else if let id {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id)
+        }
+        status = message
     }
 }

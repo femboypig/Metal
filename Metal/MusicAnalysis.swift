@@ -657,6 +657,14 @@ struct IntelligenceIndexStep: Codable {
 
 struct IntelligenceIndexStats: Codable {
     var snapshotAt: Date?
+    var workerState: String?
+    var workerReason: String?
+    var queuedQuick: Int?
+    var pendingStages: [String: Int]?
+    var blockedStages: [String]?
+    var lastCheckpointAt: Date?
+    var lastCheckpointTrack: String?
+    var lastCheckpointStage: String?
     var submittedFiles = 0
     var activeTrack: String?
     var inFlightStage: String?
@@ -836,6 +844,8 @@ struct IntelligenceRankComparison: Codable {
     var mertCandidates: Int?
     var featureCandidates: Int?
     var contributionCounts: [String: Int]?
+    var holdoutByVibe: [String: [String: IntelligenceHoldout]]?
+    var diversityByVibe: [String: [String: Double]]?
 }
 
 struct IntelligenceHoldout: Codable {
@@ -890,12 +900,11 @@ struct IntelligenceRankingContext {
         return selected
     }
 
-    private func holdout() -> [String: IntelligenceHoldout]? {
+    private func holdout(for mode: PulseVibe) -> [String: IntelligenceHoldout]? {
         let ordered = events.sorted { $0.timestamp < $1.timestamp }
         guard ordered.count >= 24 else { return nil }
         let cutoff = ordered.count * 4 / 5
         let windowSize = max(5, (ordered.count - cutoff + 5) / 6)
-        let known = Set(candidates.map(\.id))
         let variants: [(String, Variant)] = [("legacy", .legacy), ("mert", .mert), ("expanded", .expanded)]
         var totals: [String: (recall: Double, ndcg: Double)] = [:]
         var relevantTracks = Set<String>()
@@ -907,6 +916,11 @@ struct IntelligenceRankingContext {
             let prefix = ordered[..<start].filter { $0.timestamp <= date }
             let suffix = ordered[start..<min(ordered.count, start + windowSize)]
             let prior = prefix.last?.filename
+            let history = Dictionary(grouping: prefix, by: \.filename)
+            let available = candidates.filter { candidate in
+                history[candidate.id] != nil || candidate.availableSince.map { $0 <= date } != false
+            }
+            let known = Set(available.map(\.id))
             let relevant = Set(suffix.filter {
                 known.contains($0.filename) && $0.filename != prior && MetalIntelligence.reward($0) >= 0.5
             }.map(\.filename))
@@ -914,8 +928,7 @@ struct IntelligenceRankingContext {
             windows += 1
             interactions += suffix.count
             relevantTracks.formUnion(relevant)
-            let history = Dictionary(grouping: prefix, by: \.filename)
-            let historicalCandidates = candidates.map { candidate -> DailyMixCandidate in
+            let historicalCandidates = available.map { candidate -> DailyMixCandidate in
                 let events = history[candidate.id] ?? []
                 let reward = events.reduce(0) { $0 + MetalIntelligence.reward($1) }
                 let taste = max(0, min(1, 0.55 + 0.35 * reward / Double(events.count + 2)))
@@ -927,7 +940,7 @@ struct IntelligenceRankingContext {
             let learned = MetalIntelligence.fit(events: prefix, analyses: analyses, favorites: [],
                 previous: prior, now: date, hour: first.hour, weekday: first.weekday)
             let replay = IntelligenceRankingContext(candidates: historicalCandidates, profile: learned, analyses: analyses,
-                vibe: vibe, now: date, previous: prior, recent: prefix.suffix(12).map(\.filename),
+                vibe: mode, now: date, previous: prior, recent: prefix.suffix(40).map(\.filename),
                 reserved: Set(prior.map { [$0] } ?? []), upcoming: [], seed: seed ^ UInt64(start))
             for (name, variant) in variants {
                 let metrics = MetalIntelligence.metrics(ranked: replay.rank(variant).map(\.trackID), relevant: relevant, k: 10)
@@ -945,12 +958,32 @@ struct IntelligenceRankingContext {
     func comparison() -> IntelligenceRankComparison {
         let outputs = rank(.expanded)
         let candidateAnalyses = candidates.compactMap { analyses[$0.id] }
+        var evaluations: [String: [String: IntelligenceHoldout]] = [:]
+        var diversity: [String: [String: Double]] = [:]
+        let byID = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let recentIDs = Set(recent.suffix(40))
+        for mode in PulseVibe.allCases {
+            evaluations[mode.rawValue] = holdout(for: mode)
+            let ranked = mode == vibe ? outputs : IntelligenceRankingContext(candidates: candidates, profile: profile,
+                analyses: analyses, vibe: mode, now: now, previous: previous, recent: recent,
+                reserved: reserved, upcoming: upcoming, seed: seed).rank(.expanded)
+            let chosen = ranked.compactMap { byID[$0.trackID] }
+            let count = Double(max(1, chosen.count))
+            diversity[mode.rawValue] = [
+                "uniqueArtistShare": Double(Set(chosen.map { $0.artist.isEmpty ? $0.id : $0.artist.lowercased() }).count) / count,
+                "recentTrackShare": Double(chosen.filter { recentIDs.contains($0.id) }.count) / count,
+                "unheardShare": Double(chosen.filter(\.isUnheard).count) / count,
+                "favoriteShare": Double(chosen.filter(\.isFavorite).count) / count,
+                "rediscoveryShare": Double(chosen.filter(\.isRediscovery).count) / count
+            ]
+        }
         let counts = outputs.flatMap { $0.contributions.filter { abs($0.value) > 1e-8 }.map(\.key) }
         return IntelligenceRankComparison(seed: seed, candidates: candidates.count, vibe: vibe.title,
-            legacy: rank(.legacy), mert: rank(.mert), expanded: outputs, holdout: holdout(),
+            legacy: rank(.legacy), mert: rank(.mert), expanded: outputs, holdout: evaluations[vibe.rawValue],
             mertCandidates: candidateAnalyses.filter { !$0.embedding.isEmpty }.count,
             featureCandidates: candidateAnalyses.filter { $0.descriptorCount > 0 || $0.lyricEmbedding?.isEmpty == false }.count,
-            contributionCounts: Dictionary(grouping: counts, by: { $0 }).mapValues(\.count))
+            contributionCounts: Dictionary(grouping: counts, by: { $0 }).mapValues(\.count),
+            holdoutByVibe: evaluations, diversityByVibe: diversity)
     }
 }
 

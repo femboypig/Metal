@@ -235,10 +235,16 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     }
 
     private func updateLiveSnapshot() {
-        guard let snapshot = owner?.intelligenceIndexer.snapshot(), snapshot.snapshotAt != stats.snapshotAt else { return }
+        guard let snapshot = owner?.intelligenceIndexer.snapshot() else { return }
+        if snapshot.snapshotAt == stats.snapshotAt {
+            if #available(iOS 26.0, *), lastBackgroundStatus != IntelligenceBackgroundAnalysis.shared.status, !picker { rebuild() }
+            return
+        }
         stats = snapshot
         if !picker { rebuild() }
     }
+
+    private var lastBackgroundStatus: String?
 
     private func chooseTrack() {
         picker = true
@@ -433,6 +439,11 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                 ("DSP survey", "\(completed)/\(expected) · \(progress)%", nil),
                 ("Library / submitted / discovered / eligible / skipped", "\(owner?.tracks.count ?? 0) / \(stats.submittedFiles) / \(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
                 ("Queued DSP / detail", "\(stats.queuedSurvey) / \(stats.queuedDetail)", nil),
+                ("Worker", [stats.workerState, stats.workerReason].compactMap { $0 }.joined(separator: " · "), nil),
+                ("Pending by stage", stats.pendingStages?.sorted { $0.key < $1.key }
+                    .map { "\($0.key) \($0.value)" }.joined(separator: " · "), nil),
+                ("Last saved checkpoint", [stats.lastCheckpointTrack.map(titleFor), stats.lastCheckpointStage,
+                    stats.lastCheckpointAt?.formatted()].compactMap { $0 }.joined(separator: " · "), nil),
                 ("Playback priority", stats.playbackTrack.map(titleFor), nil),
                 ("MERT fallback", stats.mertFallbackReason.map { "CPU-only retry · " + $0 } ?? "None recorded", nil),
                 ("MERT failed at", stats.mertFailureStage, nil),
@@ -487,6 +498,17 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             }))
         }
         if !stats.skipped.isEmpty { rows.append(("Skipped tracks", stats.skipped.sorted { $0.key < $1.key }.map { (titleFor($0.key), $0.value, nil) })) }
+        if #available(iOS 26.0, *) {
+            let background = IntelligenceBackgroundAnalysis.shared
+            lastBackgroundStatus = background.status
+            let title = background.requested ? "Cancel background analysis" : "Finish Library Analysis"
+            rows.insert(("Background analysis", [(title, background.status, { [weak self] in
+                guard let self, let owner = self.owner else { return }
+                if background.requested { background.cancel() }
+                else { background.submit(owner: owner) }
+                self.rebuild()
+            })]), at: min(2, rows.count))
+        }
         if !stats.errors.isEmpty { rows.append(("Recent errors", stats.errors.suffix(20).map { (titleFor($0.trackID), $0.error, nil) })) }
         if let id = stats.tracedTrack {
             rows.append(("Analysis log · " + titleFor(id), stats.trace.map {

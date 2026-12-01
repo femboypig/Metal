@@ -56,6 +56,7 @@ struct DailyMixCandidate: Equatable {
     var isFavorite: Bool = false
     var equivalentPlays: Double = 0
     var isRediscovery: Bool = false
+    var availableSince: Double?
 }
 
 enum DayPart: Int, CaseIterable {

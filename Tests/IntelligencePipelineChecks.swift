@@ -31,8 +31,8 @@ enum IntelligencePipelineChecks {
         let library = root.appendingPathComponent("All")
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)
         let cache = root.appendingPathComponent("index")
-        let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
-        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 115_200)!
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 230_400)!
         buffer.frameLength = buffer.frameCapacity
         for i in 0..<Int(buffer.frameLength) {
             let t = Double(i) / format.sampleRate
@@ -47,41 +47,59 @@ enum IntelligencePipelineChecks {
         let imported = try LocalAudioFiles.urls(in: library)
         precondition(imported.count == 1 && imported[0].lastPathComponent == audio.lastPathComponent)
         let conditions = Conditions()
-        let indexer = IntelligenceIndexer(prefersCPU: true, environment: conditions.current)
+        var initial: IntelligenceIndexer? = IntelligenceIndexer(prefersCPU: true, environment: conditions.current)
         let id = audio.lastPathComponent
         var records: [String: IntelligenceAnalysis] = [:]
-        indexer.update(urls: imported, root: cache) { records[$0] = $1 }
-        indexer.setPlaybackTrack(id)
-        indexer.setEnabled(true)
-        indexer.prioritizeTrack(id: id, trace: true)
-        precondition(indexer.snapshot().submittedFiles == 1)
+        initial!.update(urls: imported, root: cache) { records[$0] = $1 }
+        initial!.setPlaybackTrack(id)
+        initial!.setEnabled(true)
+        initial!.prioritizeTrack(id: id, trace: true)
+        precondition(initial!.snapshot().submittedFiles == 1)
         wait("No live snapshot while thermally limited") {
-            let snapshot = indexer.snapshot()
+            let snapshot = initial!.snapshot()
             return snapshot.eligible == 1 && snapshot.trace.isEmpty == false
                 && snapshot.pauseReason == "Thermal limit (Critical)"
         }
-        let hot = indexer.snapshot()
+        let hot = initial!.snapshot()
         precondition(hot.libraryRegistered && hot.total == 1 && hot.eligible == 1)
         precondition(hot.mertInferenceSeconds.isEmpty && hot.snapshotAt != nil && hot.playbackTrack == id)
         conditions.set(.serious)
-        indexer.conditionsChanged()
+        initial!.conditionsChanged()
         wait("No real embeddings or classifier values were published") {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
         precondition(records[id]?.tags?.contains(where: { $0.id == "genre---house" }) == true)
         wait("No saved inference snapshot while indexing in Serious") {
-            indexer.snapshot().coverage[id]?.segments == 1
+            initial!.snapshot().coverage[id]?.segments == 1
         }
-        let reduced = indexer.snapshot()
+        let reduced = initial!.snapshot()
         precondition(reduced.analysisPace?.contains("Serious") == true &&
             reduced.pauseReason == nil && reduced.mertInferenceSeconds.count == 1)
         precondition(reduced.mertComputeUnits == "cpuOnly" && !reduced.mertUsesCPUFallback
             && reduced.mertLoadSeconds.count == 1 && reduced.mertFailureStage == nil)
         conditions.set(.critical)
-        indexer.conditionsChanged()
-        wait("No thermal checkpoint") { indexer.snapshot().pauseReason == "Thermal limit (Critical)" }
-        let paused = indexer.snapshot()
+        initial!.conditionsChanged()
+        wait("No thermal checkpoint") { initial!.snapshot().pauseReason == "Thermal limit (Critical)" }
+        let paused = initial!.snapshot()
         precondition(paused.cacheEntries == 1 && paused.indexBytes > 0 && paused.coverage[id]?.segments == 1)
+        let savedWindow = records[id]?.fragmentAnchors?.first?.signature
+        initial!.setEnabled(false)
+        wait("First worker did not pause before restart") { initial?.snapshot().pauseReason == "App inactive" }
+        initial = nil
+
+        records.removeAll()
+        let indexer = IntelligenceIndexer(prefersCPU: true, environment: conditions.current)
+        indexer.update(urls: imported, root: cache) { records[$0] = $1 }
+        wait("Relaunch did not restore the partial checkpoint") {
+            indexer.snapshot().queuedDetail == 1 && records[id]?.embedding.count == 1536
+        }
+        let restoredPartial = indexer.snapshot()
+        precondition(restoredPartial.queuedQuick == 0 && restoredPartial.queuedSurvey == 1
+            && restoredPartial.mertInferenceSeconds.isEmpty && restoredPartial.lastCheckpointAt != nil)
+        precondition(records[id]?.fragmentAnchors?.first?.signature == savedWindow)
+        // The worker is inactive. Simulate a system-granted continued task
+        // before any scene activates, then revoke only that permission.
+        indexer.setBackgroundAnalysisEnabled(true)
         conditions.set(.nominal)
         indexer.conditionsChanged()
         let noteDeadline = Date().addingTimeInterval(45)
@@ -109,6 +127,14 @@ enum IntelligencePipelineChecks {
             let yamnet = records[id]?.tags?.filter { $0.source.contains("YAMNet") }.map(\.id) ?? []
             return yamnet.contains("instrument---voice") && yamnet.contains("instrument---brass")
         }
+        wait("The reopened worker did not finish every available stage") {
+            indexer.snapshot().workerState == "Completed" && indexer.snapshot().queuedDetail == 0
+        }
+        precondition(records[id]?.survey?.vocal?.cursor ?? 0 >= 4.79)
+        precondition(records[id]?.survey?.truePeakComplete == true)
+        precondition(records[id]?.acousticDescriptors.contains { $0.id == TruePeakMeter.descriptorID } == true)
+        precondition(records[id]?.detailCursor ?? 0 >= 4.79)
+        precondition(indexer.snapshot().lastCheckpointTrack == id)
         guard let anchors = records[id]?.fragmentAnchors, let anchor = anchors.first else {
             fatalError("No compact fragment search anchors in the index")
         }
@@ -154,7 +180,7 @@ enum IntelligencePipelineChecks {
                 vibe: vibe, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1).comparison()
             precondition(empty.mertCandidates == 0 && empty.legacy.map(\.score) == empty.expanded.map(\.score))
         }
-        indexer.setEnabled(false)
+        indexer.setBackgroundAnalysisEnabled(false)
         wait("Worker did not pause") { indexer.snapshot().pauseReason == "App inactive" }
         let status = indexer.snapshot()
         precondition(status.total == 1 && status.eligible == 1)
@@ -198,6 +224,6 @@ enum IntelligencePipelineChecks {
             let json = try JSONEncoder().encode(DiagnosticExport(index: reopened.snapshot()))
             precondition(!json.isEmpty && reopened.snapshot().submittedFiles == 1)
         }
-        print("Intelligence pipeline: library import → Serious MERT/tags → Critical checkpoint/resume → persisted history → four ranked vibes → restart/reset passed")
+        print("Intelligence pipeline: actual partial restart, CPU MERT, DSP, loudness, true peak, Basic Pitch, YAMNet, Open-Unmix scan, background permission, history and four ranked vibes passed")
     }
 }

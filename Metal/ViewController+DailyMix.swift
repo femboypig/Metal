@@ -167,7 +167,8 @@ extension ViewController {
                 isFavorite: favoriteTracks.contains(filename),
                 equivalentPlays: telemetry.totalListeningSeconds / max(30, track.duration),
                 isRediscovery: LibraryCollectionEngine.isRediscovery(telemetry, duration: track.duration,
-                    isFavorite: favoriteTracks.contains(filename), now: timestamp)
+                    isFavorite: favoriteTracks.contains(filename), now: timestamp),
+                availableSince: trackImportedAt[filename]
             )
         }
 

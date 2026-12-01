@@ -85,6 +85,7 @@ jobs:
           xcrun coremlcompiler compile Metal/MusicTags.mlpackage "$app/Resources"
           xcrun coremlcompiler compile Metal/BasicPitch.mlpackage "$app/Resources"
           xcrun coremlcompiler compile Metal/YAMNet.mlpackage "$app/Resources"
+          xcrun coremlcompiler compile Metal/OpenUnmixVocals.mlpackage "$app/Resources"
           cp Metal/MusicTags.json Metal/MusicSources.json Metal/FragmentProjection.bin Metal/FragmentProjection.json "$app/Resources/"
           xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/IntelligencePipelineChecks.swift -o "$app/MacOS/IntelligenceChecks"
           "$app/MacOS/IntelligenceChecks"
@@ -176,6 +177,8 @@ jobs:
           with (app / "Info.plist").open("rb") as stream:
               info = plistlib.load(stream)
           assert info["CFBundleVersion"] == os.environ["EXPECTED_BUILD_VERSION"], info["CFBundleVersion"]
+          assert "processing" in info.get("UIBackgroundModes", [])
+          assert info["CFBundleIdentifier"] + ".analysis.*" in info.get("BGTaskSchedulerPermittedIdentifiers", [])
           assert (app / "MERT95M.mlmodelc").is_dir(), "missing offline music encoder"
           assert (app / "MERT-NOTICE.txt").is_file(), "missing model attribution"
           assert (app / "MusicTags.mlmodelc").is_dir(), "missing offline audio classifiers"
