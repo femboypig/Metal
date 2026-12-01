@@ -673,10 +673,15 @@ final class IntelligenceIndexer {
             diagnostics.skipped[job.id] = "Existing checkpoint is unreadable and was preserved: " + error.localizedDescription
             return nil
         }
-        guard result.revision == IntelligenceAnalysis.revision, result.size == job.size, result.modified == job.modified,
-              result.embedding.count == 1536 || result.embedding.isEmpty else { return nil }
-        remember(result, id: job.id)
-        return result
+        guard result.size == job.size, result.modified == job.modified else { return nil }
+        guard result.revision.hasPrefix("mert-"), result.revision != IntelligenceAnalysis.revision ||
+            result.embedding.count == 1536 || result.embedding.isEmpty else {
+            diagnostics.skipped[job.id] = "Existing checkpoint has an unsupported encoder record. The file was preserved."
+            return nil
+        }
+        let current = result.forCurrentEncoder
+        remember(current, id: job.id)
+        return current
     }
 
     private func retryURL(_ job: Job) -> URL? {
@@ -774,7 +779,8 @@ final class IntelligenceIndexer {
         }
         if result == nil || survey?.soundSources?.revision != MusicSourceModel.manifest?.revision ||
             (survey?.soundSources?.cursor ?? 0) < duration - 0.0001 { stages.insert("YAMNet") }
-        if result == nil || survey?.vocal?.revision != VocalAnalysis.revision ||
+        if result == nil || survey?.soundSources?.revision != MusicSourceModel.manifest?.revision ||
+            survey?.vocal?.revision != VocalAnalysis.revision ||
             (survey?.vocal?.cursor ?? 0) < duration - 0.0001 { stages.insert("Open-Unmix") }
         if result == nil || result.map({ !probesCurrent($0) }) == true { stages.insert("Music tags") }
         if result == nil || result.map({ !fragmentsCurrent($0) }) == true { stages.insert("Fragment retrieval") }
@@ -1044,6 +1050,12 @@ final class IntelligenceIndexer {
         let duration = Double(file.length) / rate
         log(job.id, "PCM opened", "\(Int(rate)) Hz · \(file.processingFormat.channelCount) channels · \(String(format: "%.2f", duration)) s")
         var survey = previous?.survey ?? MusicSurvey()
+        if let sourceRevision = MusicSourceModel.manifest?.revision, survey.soundSources?.revision != sourceRevision {
+            survey.soundSources = nil
+            // Vocal window selection uses the labels and confidence thresholds
+            // from YAMNet. An older scan is invalid with a different window map.
+            survey.vocal = nil
+        }
         var segments = previous?.segments ?? []
         var cursor = previous?.detailCursor ?? 0
         var quickAttempts = previous?.quickScanAttempts ?? 0
@@ -1246,22 +1258,27 @@ final class IntelligenceIndexer {
         for _ in 0..<(environment().0 == .serious ? 1 : 3) where canAnalyze && state.cursor < duration - 0.0001 {
             let lower = state.cursor
             let upper = min(duration, lower + 12)
-            state.cursor = upper
             let candidates = timeline.frames.filter { frame in
                 frame.start >= lower && frame.start < upper && frame.activations.indices.contains(label)
             }
             guard let selected = candidates.max(by: { $0.activations[label] < $1.activations[label] }),
-                  selected.activations[label] >= threshold else { continue }
+                  selected.activations[label] >= threshold else {
+                state.cursor = upper
+                continue
+            }
             let center = (selected.start + selected.end) / 2
             let start = min(max(0, duration - analysisLength), max(0, center - analysisLength / 2))
             guard !state.windows.contains(where: { abs(($0.start - Double(VocalSeparator.fftSize / 2) / VocalSeparator.sampleRate) - start) < 0.1 })
-            else { continue }
+            else {
+                state.cursor = upper
+                continue
+            }
             let pcm: [[Float]]
             do {
                 pcm = try VocalSeparator.decodeStereo(file, start: start)
             } catch {
                 diagnostics.vocalStatus = "PCM unavailable for vocal separation: " + error.localizedDescription
-                continue
+                break
             }
             do {
                 let began = ProcessInfo.processInfo.systemUptime
@@ -1279,6 +1296,7 @@ final class IntelligenceIndexer {
                     diagnostics.vocalInferenceSeconds = modelTimes
                 }
                 diagnostics.vocalStatus = "Inference completed"
+                state.cursor = upper
                 break
             } catch {
                 vocalUnavailable = true

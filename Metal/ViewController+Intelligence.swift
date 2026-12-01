@@ -306,7 +306,7 @@ final class IntelligenceBackgroundAnalysis {
             lastSession = previous
             if previous.state == "Running" || previous.state == "Paused" {
                 lastSession = Session(identifier: previous.identifier, date: Date(), state: "Interrupted",
-                    reason: "Process ended. System reason unknown; saved checkpoints retained.",
+                    reason: "Process interruption observed on launch. End time and system reason unknown.",
                     track: previous.track, stage: previous.stage, checkpoint: previous.checkpoint, errorCode: nil)
                 lastInterruption = lastSession
                 save()

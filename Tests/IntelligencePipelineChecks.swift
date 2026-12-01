@@ -170,6 +170,19 @@ enum IntelligencePipelineChecks {
         wait("No persisted segment details") { !(details?.segments ?? []).isEmpty }
         precondition(details?.survey?.soundSources?.frames.isEmpty == false)
 
+        let oldEncoder = IntelligenceAnalysis(revision: "mert-old", size: details!.size, modified: details!.modified,
+            embedding: details!.embedding, segments: details!.segments, survey: details!.survey,
+            detailCursor: details!.detailCursor, duration: details!.duration, probeRevision: details!.probeRevision,
+            tags: details!.tags, fragmentRevision: details!.fragmentRevision, fragmentAnchors: details!.fragmentAnchors)
+        let updatedEncoder = oldEncoder.forCurrentEncoder
+        precondition(updatedEncoder.embedding.isEmpty && updatedEncoder.segments.isEmpty &&
+            updatedEncoder.detailCursor == 0 && updatedEncoder.fragmentAnchors == nil && updatedEncoder.probeRevision == nil)
+        precondition(updatedEncoder.survey?.coveredUntil == oldEncoder.survey?.coveredUntil &&
+            updatedEncoder.survey?.transcription?.checkpoint == oldEncoder.survey?.transcription?.checkpoint &&
+            updatedEncoder.survey?.soundSources?.cursor == oldEncoder.survey?.soundSources?.cursor &&
+            updatedEncoder.survey?.vocal?.cursor == oldEncoder.survey?.vocal?.cursor &&
+            updatedEncoder.survey?.truePeakComplete == oldEncoder.survey?.truePeakComplete)
+
         let now = Date().timeIntervalSince1970
         let history = (0..<18).map { i -> ListeningSessionEvent in
             let skipped = i % 2 == 0

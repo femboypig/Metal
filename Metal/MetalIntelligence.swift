@@ -48,6 +48,18 @@ struct IntelligenceAnalysis: Codable {
         return min(1, coverage.uniqueSeconds / duration)
     }
 
+    /// The encoder revision owns only MERT-derived results. Keep non-neural
+    /// measurements and independent model cursors when replacing the encoder.
+    var forCurrentEncoder: IntelligenceAnalysis {
+        guard revision != Self.revision else { return self }
+        var preserved = survey
+        preserved?.sections = []
+        preserved?.rhythmRevision = nil
+        return IntelligenceAnalysis(revision: Self.revision, size: size, modified: modified, embedding: [],
+            segments: [], survey: preserved, detailCursor: 0, duration: duration, lyricEmbedding: lyricEmbedding,
+            checkpointStage: "Encoder changed; independent checkpoints retained")
+    }
+
     var globalOnly: IntelligenceAnalysis {
         var compactSurvey = survey
         compactSurvey?.slices = []
