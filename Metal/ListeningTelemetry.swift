@@ -84,6 +84,7 @@ extension ViewController {
         pendingListeningEndReason = .selection
         telemetryLastUptime = ProcessInfo.processInfo.systemUptime
         telemetrySessionFilename = filename
+        ensureIntelligenceLibrarySubmitted()
         intelligenceIndexer.setPlaybackTrack(filename)
         telemetryLastPlaybackTime = audioPlayer?.currentTime ?? 0
         intelligenceContinuousPlaybackStart = telemetryLastPlaybackTime

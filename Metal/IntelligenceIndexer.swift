@@ -27,6 +27,42 @@ enum LocalAudioFiles {
     }
 }
 
+/// An unresponsive Core ML call can outlive its deadline. Keep that call
+/// isolated and do not enqueue replacement jobs behind it.
+final class IntelligenceModelCall {
+    enum Failure: LocalizedError {
+        case timeout, stalled
+        var errorDescription: String? {
+            switch self {
+            case .timeout: return "Core ML did not return before the analysis deadline"
+            case .stalled: return "Core ML worker was unresponsive"
+            }
+        }
+    }
+
+    private final class Response<Value>: @unchecked Sendable {
+        let finished = DispatchSemaphore(value: 0)
+        var result: Result<Value, Error>?
+    }
+
+    private let queue = DispatchQueue(label: "metal.intelligence.coreml", qos: .utility)
+    private var stalled = false
+
+    func run<Value>(timeout: Double = 25, _ operation: @escaping () throws -> Value) throws -> Value {
+        guard !stalled else { throw Failure.stalled }
+        let response = Response<Value>()
+        queue.async {
+            response.result = Result { try autoreleasepool(invoking: operation) }
+            response.finished.signal()
+        }
+        guard response.finished.wait(timeout: .now() + timeout) == .success, let result = response.result else {
+            stalled = true
+            throw Failure.timeout
+        }
+        return try result.get()
+    }
+}
+
 /// Single worker, short PCM windows, no audio session or playback engine changes.
 final class IntelligenceIndexer {
     struct AudioWindow {
@@ -52,11 +88,16 @@ final class IntelligenceIndexer {
     private var richCache: [String: IntelligenceAnalysis] = [:]
     private var richOrder: [String] = []
     private var models = MusicTagModel()
+    private let modelCall = IntelligenceModelCall()
     private var priorityIDs: [String] = []
     private var playbackID: String?
     private var preferPriority = true
     private var neuralUnavailable = false
     private var diagnostics = IntelligenceIndexStats()
+    private let snapshotLock = NSLock()
+    private var published = IntelligenceIndexStats()
+    private var submittedRevision = 0
+    private var workerRevision = 0
     private var scheduled: DispatchWorkItem?
     private var scheduledAt = 0.0
     private var enabled = false
@@ -101,7 +142,15 @@ final class IntelligenceIndexer {
     private var report: ((String, IntelligenceAnalysis) -> Void)?
 
     func update(urls: [URL], root: URL, report: @escaping (String, IntelligenceAnalysis) -> Void) {
+        snapshotLock.lock()
+        submittedRevision += 1
+        let revision = submittedRevision
+        published.submittedFiles = urls.count
+        published.phase = "Library submitted"
+        published.snapshotAt = Date()
+        snapshotLock.unlock()
         queue.async {
+            self.workerRevision = revision
             self.root = root
             self.report = report
             self.nextJob = 0
@@ -114,7 +163,10 @@ final class IntelligenceIndexer {
             self.diagnostics.mertFallbackReason = fallback
             self.diagnostics.mertUsesCPUFallback = fallback != nil
             self.diagnostics.total = urls.count
+            self.diagnostics.submittedFiles = urls.count
             self.diagnostics.libraryRegistered = true
+            self.diagnostics.phase = "Checking local files"
+            self.publishDiagnostics()
             self.neuralUnavailable = false
             self.pitchUnavailable = false
             self.sourceUnavailable = false
@@ -132,15 +184,43 @@ final class IntelligenceIndexer {
             self.replayWindows = self.replayWindows.filter { self.byID[$0.key] != nil }
             self.priorityIDs = self.priorityIDs.filter { self.byID[$0] != nil }
             self.diagnostics.eligible = self.jobs.count
+            self.diagnostics.phase = "Opening audio index"
+            self.publishDiagnostics()
             self.prepareDirectory()
-            // Cache hydration has no inference and must work even during Low
-            // Power Mode or before the scene activation event arrives.
-            for job in self.jobs {
-                autoreleasepool {
-                    if let cached = self.read(job) { self.publish(cached, id: job.id) }
-                }
+            self.countDiskRecords(in: root)
+            self.hydrateCache(from: 0, revision: revision)
+        }
+    }
+
+    private func countDiskRecords(in root: URL) {
+        let records = (try? FileManager.default.contentsOfDirectory(at: root,
+            includingPropertiesForKeys: [.fileSizeKey]))?.filter { $0.pathExtension == "mert" } ?? []
+        diagnostics.cacheEntries = records.count
+        diagnostics.indexBytes = records.reduce(0) {
+            $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+    }
+
+    private var hydrating = false
+
+    private func hydrateCache(from offset: Int, revision: Int) {
+        guard workerRevision == revision else { return }
+        hydrating = true
+        diagnostics.phase = "Restoring index \(offset)/\(jobs.count)"
+        publishDiagnostics()
+        let end = min(jobs.count, offset + 8)
+        for job in jobs[offset..<end] {
+            autoreleasepool {
+                if let cached = read(job) { publish(cached, id: job.id) }
             }
-            self.schedule(sooner: true)
+        }
+        if end < jobs.count {
+            queue.async { self.hydrateCache(from: end, revision: revision) }
+        } else {
+            hydrating = false
+            diagnostics.phase = "Library ready"
+            publishDiagnostics()
+            schedule(sooner: true)
         }
     }
 
@@ -154,6 +234,7 @@ final class IntelligenceIndexer {
                 self.richCache.removeAll()
                 self.richOrder.removeAll()
             }
+            self.publishDiagnostics()
             self.schedule(sooner: true)
         }
     }
@@ -163,6 +244,7 @@ final class IntelligenceIndexer {
         queue.async {
             self.enabled = false
             self.cancelScheduled()
+            self.hydrating = false
             self.releaseModels()
             self.nextJob = 0
             self.firstJob = 0
@@ -180,11 +262,13 @@ final class IntelligenceIndexer {
             let registered = self.diagnostics.libraryRegistered
             self.diagnostics = IntelligenceIndexStats()
             self.diagnostics.total = total
+            self.diagnostics.submittedFiles = total
             self.diagnostics.libraryRegistered = registered
             self.diagnostics.eligible = self.jobs.count
             self.diagnostics.skipped = skipped
             if let root = self.root { try? FileManager.default.removeItem(at: root) }
             self.prepareDirectory()
+            self.publishDiagnostics()
         }
     }
 
@@ -237,7 +321,10 @@ final class IntelligenceIndexer {
     }
 
     func conditionsChanged() {
-        queue.async { self.schedule(sooner: self.pauseReason != nil || self.waitingForConditions) }
+        queue.async {
+            self.publishDiagnostics()
+            self.schedule(sooner: self.pauseReason != nil || self.waitingForConditions)
+        }
     }
 
     func memoryWarning() {
@@ -246,6 +333,7 @@ final class IntelligenceIndexer {
             self.releaseModels()
             self.richCache.removeAll()
             self.richOrder.removeAll()
+            self.publishDiagnostics()
             self.schedule(sooner: true)
         }
     }
@@ -277,6 +365,7 @@ final class IntelligenceIndexer {
     func setPlaybackTrack(_ id: String?) {
         queue.async {
             self.playbackID = id
+            self.publishDiagnostics()
             // Let an existing cooldown finish when changing songs rapidly.
             self.schedule()
         }
@@ -296,6 +385,7 @@ final class IntelligenceIndexer {
             self.priorityIDs.removeAll { $0 == id }
             self.priorityIDs.insert(id, at: 0)
             if let reason = self.pauseReason { self.log(id, "Waiting", reason) }
+            self.publishDiagnostics()
             self.schedule()
         }
     }
@@ -326,9 +416,14 @@ final class IntelligenceIndexer {
         }
     }
 
-    func snapshot(_ completion: @escaping (IntelligenceIndexStats) -> Void) {
-        queue.async {
-            var result = self.diagnostics
+    func snapshot() -> IntelligenceIndexStats {
+        snapshotLock.lock()
+        defer { snapshotLock.unlock() }
+        return published
+    }
+
+    private func publishDiagnostics() {
+            var result = diagnostics
             result.snapshotAt = Date()
             result.mertLoaded = self.model != nil
             result.tagsLoaded = self.models.isLoaded
@@ -361,14 +456,9 @@ final class IntelligenceIndexer {
                 default: result.analysisPace = "Normal"
                 }
             }
-            if let root = self.root, let files = try? FileManager.default.contentsOfDirectory(
-                at: root, includingPropertiesForKeys: [.fileSizeKey]) {
-                let records = files.filter { $0.pathExtension == "mert" }
-                result.cacheEntries = records.count
-                result.indexBytes = records.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
-            }
-            DispatchQueue.main.async { completion(result) }
-        }
+            snapshotLock.lock()
+            if workerRevision == submittedRevision { published = result }
+            snapshotLock.unlock()
     }
 
     private var pauseReason: String? {
@@ -421,7 +511,11 @@ final class IntelligenceIndexer {
         #if os(iOS)
         options.insert(.completeFileProtectionUntilFirstUserAuthentication)
         #endif
-        try encoder.encode(result).write(to: output, options: options)
+        let previousSize = try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        let data = try encoder.encode(result)
+        try data.write(to: output, options: options)
+        diagnostics.cacheEntries += previousSize == nil ? 1 : 0
+        diagnostics.indexBytes += data.count - (previousSize ?? 0)
         remember(result, id: job.id)
     }
 
@@ -479,7 +573,8 @@ final class IntelligenceIndexer {
     }
 
     private func runOne() {
-        guard enabled, diagnostics.libraryRegistered else { releaseModels(); return }
+        guard enabled, diagnostics.libraryRegistered, !hydrating else { return }
+        defer { publishDiagnostics() }
         if diagnostics.storageError != nil { prepareDirectory() }
         if let reason = pauseReason {
             if !waitingForConditions, let id = diagnostics.tracedTrack { log(id, "Paused", reason) }
@@ -562,6 +657,7 @@ final class IntelligenceIndexer {
         // not reached this track yet.
         let surveying = replay == nil && (special == nil ? isSurvey : surveyNeeded)
         diagnostics.phase = surveying ? "DSP survey" : "Detailed analysis"
+        stage(job.id, "Open audio and decode")
         log(job.id, "Checkpoint", cached == nil ? "Starting with an empty cache" : "Resuming saved windows")
         let queuedReplays = replay == nil ? [] : replayWindows[job.id] ?? []
         let requestedReplays = Array(queuedReplays.prefix(environment().0 == .serious ? 1 : queuedReplays.count))
@@ -570,6 +666,7 @@ final class IntelligenceIndexer {
             let result = try autoreleasepool {
                 try analyze(job, previous: cached, surveying: surveying, replay: requestedReplays)
             }
+            stage(job.id, "Save audio checkpoint")
             try persist(result, for: job)
             log(job.id, "Saved", "\(result.segments.count) MERT windows · \(result.descriptorCount) descriptors")
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
@@ -599,6 +696,7 @@ final class IntelligenceIndexer {
             else { deepJob += 1 }
         }
         continueAfterBatch(seconds: ProcessInfo.processInfo.systemUptime - start)
+        endStage()
     }
 
     private func record(_ error: Error, job: Job) {
@@ -615,14 +713,30 @@ final class IntelligenceIndexer {
         guard canAnalyze else { schedule(); return }
         let start = ProcessInfo.processInfo.systemUptime
         diagnostics.phase = "First MERT window"
+        stage(job.id, "Open audio and decode")
         do {
             let result = try autoreleasepool { try analyze(job, previous: read(job), surveying: false, replay: [], quick: true) }
+            stage(job.id, "Save audio checkpoint")
             try persist(result, for: job)
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
             log(job.id, "Saved", "Quick scan · \(result.segments.count) MERT windows")
             publish(result, id: job.id)
         } catch { record(error, job: job) }
         continueAfterBatch(seconds: ProcessInfo.processInfo.systemUptime - start)
+        endStage()
+    }
+
+    private func stage(_ track: String, _ name: String) {
+        diagnostics.activeTrack = track
+        diagnostics.inFlightStage = name
+        diagnostics.stageStartedAt = Date()
+        publishDiagnostics()
+    }
+
+    private func endStage() {
+        diagnostics.activeTrack = nil
+        diagnostics.inFlightStage = nil
+        diagnostics.stageStartedAt = nil
     }
 
     private func publish(_ result: IntelligenceAnalysis, id: String) {
@@ -725,6 +839,7 @@ final class IntelligenceIndexer {
         if specialize, !pitchUnavailable, let pitchURL, !reduced || !usedStage,
            (survey.transcription?.revision != TranscribedMusic.revision ||
             Double(survey.transcription?.checkpoint ?? 0) / MusicNoteDecoder.sampleRate < duration - 0.0001) {
+            stage(job.id, "Basic Pitch inference")
             advancePitch(file, duration: duration, survey: &survey, modelURL: pitchURL)
             usedStage = true
             log(job.id, "Basic Pitch", "\(survey.transcription?.checkpoint ?? 0) samples · \(diagnostics.pitchStatus ?? "Queued")")
@@ -736,6 +851,7 @@ final class IntelligenceIndexer {
         if specialize, !sourceUnavailable, let soundSources, let manifest = MusicSourceModel.manifest,
            !reduced || !usedStage, (survey.soundSources?.revision != manifest.revision ||
             (survey.soundSources?.cursor ?? 0) < duration - 0.0001) {
+            stage(job.id, "YAMNet inference")
             advanceSources(file, duration: duration, survey: &survey, classifier: soundSources, manifest: manifest)
             usedStage = true
             log(job.id, "YAMNet", "\(survey.soundSources?.frames.count ?? 0) windows · \(diagnostics.soundSourceStatus ?? "Queued")")
@@ -745,6 +861,7 @@ final class IntelligenceIndexer {
         if specialize, !sourceUnavailable, !vocalUnavailable, !reduced || !usedStage,
            let vocalSeparator, let manifest,
            let timeline = survey.soundSources, timeline.cursor >= duration - 0.0001 {
+            stage(job.id, "Open-Unmix inference")
             advanceVocal(file, duration: duration, survey: &survey, timeline: timeline,
                          manifest: manifest, separator: vocalSeparator)
             log(job.id, "Open-Unmix", "\(survey.vocal?.windows.count ?? 0) windows · \(diagnostics.vocalStatus ?? "Queued")")
@@ -1013,7 +1130,7 @@ final class IntelligenceIndexer {
                 embedding = try encode(waveform)
             } catch {
                 neuralUnavailable = true
-                diagnostics.mertStatus = "Inference unavailable; DSP active: " + String(describing: error)
+                diagnostics.mertStatus = "Inference unavailable; DSP active: " + error.localizedDescription
                 return nil
             }
             diagnostics.mertStatus = "Inference completed"
@@ -1026,16 +1143,20 @@ final class IntelligenceIndexer {
     }
 
     private func tag(_ embedding: [Float]) -> [MusicDescriptor]? {
+        guard diagnostics.tagError == nil else { return nil }
+        if let track = diagnostics.activeTrack { stage(track, "MERT tag prediction") }
         let started = ProcessInfo.processInfo.systemUptime
         do {
-            let result = try models.predict(embedding)
+            let classifier = models
+            let result = try modelCall.run { try classifier.predict(embedding) }
             if result != nil {
                 diagnostics.tagStatus = "Inference completed"
                 diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: true)
             }
             return result
         } catch {
-            diagnostics.tagError = String(describing: error)
+            models = MusicTagModel()
+            diagnostics.tagError = error.localizedDescription
             diagnostics.tagStatus = "Inference failed"
             return nil
         }
@@ -1114,6 +1235,23 @@ final class IntelligenceIndexer {
         guard let url = Bundle.main.url(forResource: "MERT95M", withExtension: "mlmodelc") else {
             throw CocoaError(.fileNoSuchFile)
         }
+        if let track = diagnostics.activeTrack { stage(track, "MERT model load / prediction") }
+        let loadedModel = model
+        let useCPU = diagnostics.mertUsesCPUFallback
+        let result = try modelCall.run {
+            try Self.predictEmbedding(waveform, at: url, loaded: loadedModel, useCPU: useCPU)
+        }
+        model = result.model
+        if let fallback = result.fallback {
+            diagnostics.mertUsesCPUFallback = true
+            diagnostics.mertFallbackReason = fallback
+        }
+        return result.embedding
+    }
+
+    @available(iOS 16, *)
+    private static func predictEmbedding(_ waveform: [Float], at url: URL, loaded: MLModel?,
+                                         useCPU: Bool) throws -> (model: MLModel, embedding: [Float], fallback: String?) {
         func load(_ devices: MLComputeUnits) throws -> MLModel {
             let config = MLModelConfiguration()
             config.computeUnits = devices
@@ -1134,19 +1272,13 @@ final class IntelligenceIndexer {
             guard lower.count == 768, upper.count == 768 else { throw CocoaError(.fileReadCorruptFile) }
             return MetalIntelligence.unit(lower + upper)
         }
-        let tryCPU = diagnostics.mertUsesCPUFallback
         do {
-            let current = try model ?? load(tryCPU ? .cpuOnly : .cpuAndNeuralEngine)
-            model = current
-            return try predict(current)
+            let current = try loaded ?? load(useCPU ? .cpuOnly : .cpuAndNeuralEngine)
+            return (current, try predict(current), nil)
         } catch {
-            guard !tryCPU else { throw error }
-            model = nil
-            diagnostics.mertUsesCPUFallback = true
-            diagnostics.mertFallbackReason = String(describing: error)
+            guard !useCPU else { throw error }
             let cpu = try load(.cpuOnly)
-            model = cpu
-            return try predict(cpu)
+            return (cpu, try predict(cpu), error.localizedDescription)
         }
     }
 }

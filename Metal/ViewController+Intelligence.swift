@@ -2,6 +2,11 @@ import UIKit
 import AVFoundation
 
 extension ViewController {
+    func ensureIntelligenceLibrarySubmitted() {
+        guard !tracks.isEmpty, intelligenceIndexer.snapshot().submittedFiles == 0 else { return }
+        refreshIntelligenceIndex()
+    }
+
     func refreshIntelligenceIndex(files: [URL]? = nil) {
         intelligenceLibraryError = nil
         intelligenceIndexGeneration += 1

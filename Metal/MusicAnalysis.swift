@@ -623,6 +623,10 @@ struct IntelligenceIndexStep: Codable {
 
 struct IntelligenceIndexStats: Codable {
     var snapshotAt: Date?
+    var submittedFiles = 0
+    var activeTrack: String?
+    var inFlightStage: String?
+    var stageStartedAt: Date?
     var libraryRegistered = false
     var storageError: String?
     var phase = "Waiting for library"

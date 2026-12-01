@@ -3,6 +3,7 @@ import Darwin
 
 extension ViewController {
     func showIntelligenceDiagnostics() {
+        ensureIntelligenceLibrarySubmitted()
         let controller = IntelligenceDiagnosticsController(owner: self)
         present(UINavigationController(rootViewController: controller), animated: true)
     }
@@ -158,8 +159,8 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     private var detail: IntelligenceAnalysis?
     private var comparison: IntelligenceRankComparison?
     private var comparing = false
-    private var exporting = false
     private var fetching = false
+    private var snapshotTimer: Timer?
     private var picker = false
     private var query = ""
     private var rows: [(String, [(String, String?, (() -> Void)?)])] = []
@@ -203,24 +204,40 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
         reloadSnapshot()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        snapshotTimer?.invalidate()
+        snapshotTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async { self?.updateLiveSnapshot() }
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        snapshotTimer?.invalidate()
+        snapshotTimer = nil
+    }
+
     @objc private func close() { dismiss(animated: true) }
 
     @objc private func reloadSnapshot() {
-        guard let owner, !exporting else { return }
-        fetching = true
-        owner.intelligenceIndexer.snapshot { [weak self] snapshot in
-            guard let self else { return }
-            self.stats = snapshot
-            self.owner?.loadCurrentIntelligenceProfile { [weak self] profile in
-                guard let self, !self.exporting, !self.comparing else { return }
-                self.latestProfile = profile
-                self.rebuild()
-            }
-            self.fetching = false
-            self.refreshControl?.endRefreshing()
-            if let id = self.inspectorID, !self.picker { self.inspect(id) }
-            else { self.rebuild() }
+        guard let owner else { return }
+        owner.ensureIntelligenceLibrarySubmitted()
+        stats = owner.intelligenceIndexer.snapshot()
+        refreshControl?.endRefreshing()
+        if let id = inspectorID, !picker { inspect(id) }
+        else { rebuild() }
+        owner.loadCurrentIntelligenceProfile { [weak self] profile in
+            guard let self, !self.comparing else { return }
+            self.latestProfile = profile
+            self.rebuild()
         }
+    }
+
+    private func updateLiveSnapshot() {
+        guard let snapshot = owner?.intelligenceIndexer.snapshot(), snapshot.snapshotAt != stats.snapshotAt else { return }
+        stats = snapshot
+        if !picker { rebuild() }
     }
 
     private func chooseTrack() {
@@ -319,29 +336,19 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     }
 
     private func compare() {
-        guard let owner, !comparing, !exporting else { return }
+        guard let owner, !comparing else { return }
         comparing = true
         rebuild()
-        captureComparison(owner: owner) { [weak self] in
-            self?.comparing = false
-            self?.rebuild()
-        }
-    }
-
-    private func captureComparison(owner: ViewController, ready: @escaping () -> Void) {
-        owner.intelligenceIndexer.snapshot { [weak self, weak owner] snapshot in
-            guard let self, let owner else { return }
-            let work = owner.intelligenceComparisonWork()
-            DispatchQueue.global(qos: .utility).async { [weak self] in
-                let context = work()
-                let result = context.comparison()
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.stats = snapshot
-                    self.latestProfile = context.profile
-                    self.comparison = result
-                    ready()
-                }
+        let work = owner.intelligenceComparisonWork()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let context = work()
+            let result = context.comparison()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.latestProfile = context.profile
+                self.comparison = result
+                self.comparing = false
+                self.rebuild()
             }
         }
     }
@@ -420,11 +427,15 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
             ]),
             ("Index & device", [
                 ("DSP survey", "\(stats.completedDSP)/\(stats.total) · \(progress)%", nil),
-                ("Library / discovered / eligible / skipped", "\(owner?.tracks.count ?? 0) / \(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
+                ("Library / submitted / discovered / eligible / skipped", "\(owner?.tracks.count ?? 0) / \(stats.submittedFiles) / \(stats.total) / \(stats.eligible) / \(stats.skipped.count)", nil),
                 ("Queued DSP / detail", "\(stats.queuedSurvey) / \(stats.queuedDetail)", nil),
                 ("Playback priority", stats.playbackTrack.map(titleFor), nil),
                 ("MERT fallback", stats.mertFallbackReason.map { "CPU-only retry · " + $0 } ?? "None recorded", nil),
-                ("Index activity", owner?.intelligenceLibraryError ?? (fetching ? "Reading snapshot" : stats.phase), nil),
+                ("Index activity", owner?.intelligenceLibraryError ?? stats.phase, nil),
+                ("Current stage", stats.inFlightStage.map { stage in
+                    (stats.activeTrack.map(titleFor).map { $0 + " · " } ?? "") + stage +
+                        (stats.stageStartedAt.map { " · \(Int(max(0, Date().timeIntervalSince($0)))) s" } ?? "")
+                }, nil),
                 ("Analysis pace", stats.analysisPace, nil),
                 ("Audio index", "\(stats.indexBytes / 1024) KB · \(stats.cacheEntries) disk records · \(stats.richCacheEntries) in memory", nil),
                 ("Tracks with MERT", "\(stats.coverage.values.filter { $0.segments > 0 }.count)", nil),
@@ -590,25 +601,13 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
     }
 
     @objc private func export() {
-        guard let owner, !exporting, !comparing else { return }
-        exporting = true
-        navigationItem.rightBarButtonItem?.isEnabled = false
-        captureComparison(owner: owner) { [weak self] in
-            guard let self else { return }
-            self.exporting = false
-            self.navigationItem.rightBarButtonItem?.isEnabled = true
-            self.rebuild()
-            self.shareSnapshot()
-        }
-    }
-
-    private func shareSnapshot() {
-        guard let collected = stats.snapshotAt else { return }
+        guard let owner, presentedViewController == nil else { return }
+        let snapshot = owner.intelligenceIndexer.snapshot()
         let built = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unavailable"
-        let report = IntelligenceDiagnosticReport(build: built, collected: collected,
+        let report = IntelligenceDiagnosticReport(build: built, collected: Date(),
             models: [
                 .init(model: "MERT-v1-95M", revision: IntelligenceAnalysis.revision, compiledBytes: size("MERT95M"),
-                    computeUnits: "cpuAndNeuralEngine", measuredDevices: nil),
+                    computeUnits: snapshot.mertUsesCPUFallback ? "cpuOnly" : "cpuAndNeuralEngine", measuredDevices: nil),
                 .init(model: "ruBERT-tiny", revision: LyricSemanticProfile.revision,
                     compiledBytes: size("LyricEncoder"), computeUnits: "cpuOnly", measuredDevices: nil),
                 .init(model: "Open-Unmix HQ vocals", revision: VocalAnalysis.revision,
@@ -621,9 +620,9 @@ final class IntelligenceDiagnosticsController: UITableViewController, UISearchRe
                     compiledBytes: size("MusicTags"), computeUnits: "cpuOnly", measuredDevices: nil)
             ], supported: repertoire, unavailable: unavailable, training: MusicTagModel.manifest,
             soundSourceTraining: MusicSourceModel.manifest, fragmentProjection: FragmentRetrieval.report, vocalBenchmark: VocalBenchmark.bundled, device: IntelligenceDeviceReport(),
-            index: stats, libraryTracks: owner?.tracks.count ?? 0, libraryScanError: owner?.intelligenceLibraryError,
-            historyWithMERT: (owner?.listeningTelemetry.sessions ?? []).filter {
-                owner?.intelligenceAnalyses[$0.filename]?.embedding.isEmpty == false
+            index: snapshot, libraryTracks: owner.tracks.count, libraryScanError: owner.intelligenceLibraryError,
+            historyWithMERT: (owner.listeningTelemetry.sessions ?? []).filter {
+                owner.intelligenceAnalyses[$0.filename]?.embedding.isEmpty == false
             }.count, profile: profile(), recommendations: comparison, track: inspection)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

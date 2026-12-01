@@ -54,29 +54,31 @@ enum IntelligencePipelineChecks {
         indexer.setPlaybackTrack(id)
         indexer.setEnabled(true)
         indexer.prioritizeTrack(id: id, trace: true)
-        var hot: IntelligenceIndexStats?
-        indexer.snapshot { hot = $0 }
-        wait("No live snapshot while thermally limited") { hot != nil }
-        precondition(hot?.libraryRegistered == true && hot?.total == 1 && hot?.eligible == 1)
-        precondition(hot?.pauseReason == "Thermal limit (Critical)" && hot?.mertInferenceSeconds.isEmpty == true)
-        precondition(hot?.snapshotAt != nil && hot?.playbackTrack == id && hot?.trace.isEmpty == false)
+        precondition(indexer.snapshot().submittedFiles == 1)
+        wait("No live snapshot while thermally limited") {
+            let snapshot = indexer.snapshot()
+            return snapshot.eligible == 1 && snapshot.trace.isEmpty == false
+                && snapshot.pauseReason == "Thermal limit (Critical)"
+        }
+        let hot = indexer.snapshot()
+        precondition(hot.libraryRegistered && hot.total == 1 && hot.eligible == 1)
+        precondition(hot.mertInferenceSeconds.isEmpty && hot.snapshotAt != nil && hot.playbackTrack == id)
         conditions.set(.serious)
         indexer.conditionsChanged()
         wait("No real embeddings or classifier values were published") {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
-        var reduced: IntelligenceIndexStats?
-        indexer.snapshot { reduced = $0 }
-        wait("No snapshot while indexing in Serious") { reduced != nil }
-        precondition(reduced?.analysisPace?.contains("Serious") == true &&
-            reduced?.pauseReason == nil && reduced?.mertInferenceSeconds.count == 1)
+        wait("No saved inference snapshot while indexing in Serious") {
+            indexer.snapshot().coverage[id]?.segments == 1
+        }
+        let reduced = indexer.snapshot()
+        precondition(reduced.analysisPace?.contains("Serious") == true &&
+            reduced.pauseReason == nil && reduced.mertInferenceSeconds.count == 1)
         conditions.set(.critical)
         indexer.conditionsChanged()
-        var paused: IntelligenceIndexStats?
-        indexer.snapshot { paused = $0 }
-        wait("No thermal checkpoint") { paused != nil }
-        precondition(paused?.cacheEntries == 1 && paused?.indexBytes ?? 0 > 0
-            && paused?.pauseReason == "Thermal limit (Critical)" && paused?.coverage[id]?.segments == 1)
+        wait("No thermal checkpoint") { indexer.snapshot().pauseReason == "Thermal limit (Critical)" }
+        let paused = indexer.snapshot()
+        precondition(paused.cacheEntries == 1 && paused.indexBytes > 0 && paused.coverage[id]?.segments == 1)
         conditions.set(.nominal)
         indexer.conditionsChanged()
         let noteDeadline = Date().addingTimeInterval(45)
@@ -85,17 +87,15 @@ enum IntelligencePipelineChecks {
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         }
         if (records[id]?.survey?.transcription?.checkpoint ?? 0) < 100_000 {
-            var snapshot: IntelligenceIndexStats?
-            indexer.snapshot { snapshot = $0 }
-            wait("Missing failed-index snapshot") { snapshot != nil }
+            let snapshot = indexer.snapshot()
             let summary = records[id]
-            var clues = ["pitch status: \(snapshot?.pitchStatus ?? "none")",
-                "errors: \(snapshot?.errors.map(\.error) ?? [])",
-                "pause: \(snapshot?.pauseReason ?? "none")",
+            var clues = ["pitch status: \(snapshot.pitchStatus ?? "none")",
+                "errors: \(snapshot.errors.map(\.error))",
+                "pause: \(snapshot.pauseReason ?? "none")",
                 "note checkpoint: \(summary?.survey?.transcription?.checkpoint ?? 0)",
                 "MERT cursor: \(summary?.detailCursor ?? 0)",
                 "LUFS done: \(summary?.survey?.loudnessComplete ?? false)",
-                "analysis batches: \(snapshot?.analysisSeconds.count ?? 0)"]
+                "analysis batches: \(snapshot.analysisSeconds.count)"]
             indexer.loadDetails(id: id) { detail in
                 clues.append("DSP checkpoint: \(detail?.survey?.coveredUntil ?? 0)")
             }
@@ -150,12 +150,11 @@ enum IntelligencePipelineChecks {
                 vibe: vibe, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1).comparison()
             precondition(empty.mertCandidates == 0 && empty.legacy.map(\.score) == empty.expanded.map(\.score))
         }
-        var status: IntelligenceIndexStats?
         indexer.setEnabled(false)
-        indexer.snapshot { status = $0 }
-        wait("No index status") { status != nil }
-        precondition(status?.total == 1 && status?.eligible == 1)
-        precondition(status?.mertStatus == "Inference completed" && status?.tagStatus == "Inference completed")
+        wait("Worker did not pause") { indexer.snapshot().pauseReason == "App inactive" }
+        let status = indexer.snapshot()
+        precondition(status.total == 1 && status.eligible == 1)
+        precondition(status.mertStatus == "Inference completed" && status.tagStatus == "Inference completed")
 
         // A fresh inactive worker must hydrate disk state without reopening either model.
         let reopened = IntelligenceIndexer()
@@ -164,26 +163,37 @@ enum IntelligencePipelineChecks {
         wait("A fresh worker failed to publish disk state before activation") { restored != nil }
         precondition(restored?.embedding.count == 1536)
         precondition(restored?.fragmentAnchors?.first?.signature == anchors.first?.signature)
-        var reopenedStatus: IntelligenceIndexStats?
-        reopened.snapshot { reopenedStatus = $0 }
-        wait("No reopened index status") { reopenedStatus != nil }
-        precondition(reopenedStatus?.mertInferenceSeconds.isEmpty == true)
+        wait("No reopened index status") { reopened.snapshot().coverage[id]?.segments ?? 0 > 0 }
+        let reopenedStatus = reopened.snapshot()
+        precondition(reopenedStatus.mertInferenceSeconds.isEmpty)
         precondition(restored?.survey?.transcription?.checkpoint == records[id]?.survey?.transcription?.checkpoint)
-        precondition(reopenedStatus?.indexBytes ?? 0 > 0)
+        precondition(reopenedStatus.indexBytes > 0)
 
         reopened.reset()
-        var resetStatus: IntelligenceIndexStats?
-        reopened.snapshot { resetStatus = $0 }
-        wait("No reset index status") { resetStatus != nil }
-        precondition(resetStatus?.total == 1 && resetStatus?.coverage.isEmpty == true)
+        wait("No reset index status") { reopened.snapshot().coverage.isEmpty && reopened.snapshot().cacheEntries == 0 }
+        precondition(reopened.snapshot().total == 1)
         var rebuilt: IntelligenceAnalysis?
         reopened.update(urls: imported, root: cache) { _, result in rebuilt = result }
         reopened.setEnabled(true)
         wait("Reset worker failed to re-register and publish") { rebuilt?.embedding.count == 1536 }
         reopened.setEnabled(false)
-        var stopped = false
-        reopened.snapshot { _ in stopped = true }
-        wait("Worker did not stop") { stopped }
+        wait("Worker did not stop") { reopened.snapshot().pauseReason == "App inactive" }
+        let deadline = IntelligenceModelCall()
+        let blocked = DispatchSemaphore(value: 0)
+        do {
+            defer { blocked.signal() }
+            do {
+                _ = try deadline.run(timeout: 0.02) { blocked.wait(); return 1 }
+                fatalError("A blocked inference should time out")
+            } catch IntelligenceModelCall.Failure.timeout {}
+            do {
+                _ = try deadline.run { return 7 }
+                fatalError("A quarantined worker should not receive more jobs")
+            } catch IntelligenceModelCall.Failure.stalled {}
+            struct DiagnosticExport: Encodable { let index: IntelligenceIndexStats }
+            let json = try JSONEncoder().encode(DiagnosticExport(index: reopened.snapshot()))
+            precondition(!json.isEmpty && reopened.snapshot().submittedFiles == 1)
+        }
         print("Intelligence pipeline: library import → Serious MERT/tags → Critical checkpoint/resume → persisted history → four ranked vibes → restart/reset passed")
     }
 }
