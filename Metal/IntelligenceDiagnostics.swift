@@ -410,11 +410,13 @@ private struct MetalIntelligenceScreen: View {
     var body: some View {
         GeometryReader { geometry in
             let unit = min(1.14, max(0.82, geometry.size.width / 390))
+            let waveCenter = geometry.size.height / 2 - 24 * unit
             ZStack(alignment: .top) {
                 ScrollView {
                     Group {
                         if #available(iOS 16.0, *) {
-                            IntelligenceScreenLayout(viewportHeight: geometry.size.height, spacing: 16 * unit) {
+                            IntelligenceScreenLayout(viewportHeight: geometry.size.height,
+                                                     waveCenter: waveCenter, spacing: 16 * unit) {
                                 pageHeading(unit: unit)
                                 waveSection(unit: unit)
                                 indexingSection(unit: unit, width: geometry.size.width)
@@ -428,7 +430,7 @@ private struct MetalIntelligenceScreen: View {
                                 customize
                                 Spacer(minLength: 24 * unit)
                             }
-                            .padding(.top, max(78, geometry.size.height / 2 - 210 * unit))
+                            .padding(.top, max(78, waveCenter - 210 * unit))
                             .frame(minHeight: geometry.size.height)
                         }
                     }
@@ -606,12 +608,13 @@ private struct MetalIntelligenceScreen: View {
 @available(iOS 16.0, *)
 private struct IntelligenceScreenLayout: Layout {
     let viewportHeight: CGFloat
+    let waveCenter: CGFloat
     let spacing: CGFloat
 
     private func positions(in width: CGFloat?, subviews: Subviews) -> (sizes: [CGSize], top: [CGFloat], height: CGFloat) {
         let proposal = ProposedViewSize(width: width, height: nil)
         let sizes = subviews.map { $0.sizeThatFits(proposal) }
-        let waveTop = max(78 + sizes[0].height + spacing, viewportHeight / 2 - sizes[1].height / 2)
+        let waveTop = max(78 + sizes[0].height + spacing, waveCenter - sizes[1].height / 2)
         let indexingTop = waveTop + sizes[1].height + spacing
         let indexingBottom = indexingTop + sizes[2].height
         let gap = max(2 * spacing, (viewportHeight - indexingBottom - sizes[3].height) / 2)
