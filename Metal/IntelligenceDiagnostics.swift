@@ -7,7 +7,6 @@ extension ViewController {
         ensureIntelligenceLibrarySubmitted()
         let controller = MetalIntelligenceController(owner: self)
         controller.modalPresentationStyle = .pageSheet
-        controller.overrideUserInterfaceStyle = .dark
         if let sheet = controller.sheetPresentationController {
             sheet.detents = [.large()]
             sheet.prefersScrollingExpandsWhenScrolledToEdge = false
@@ -145,7 +144,7 @@ private final class MetalIntelligenceController: UIViewController {
         let background = owner?.primaryBackgroundColor() ?? .systemBackground
         view.backgroundColor = background
         let host = UIHostingController(rootView: MetalIntelligenceScreen(state: screen,
-            background: Color(uiColor: background), paper: Color(uiColor: owner?.primaryTextColor() ?? .label),
+            background: Color(uiColor: background), textColor: owner?.primaryTextColor() ?? .label,
             share: { [weak self] in self?.export() }, close: { [weak self] in self?.dismiss(animated: true) },
             changeMood: { [weak self] mood in self?.owner?.setIntelligenceMood(mood) ?? false }))
         addChild(host)
@@ -391,7 +390,7 @@ private final class MetalIntelligenceScreenState: ObservableObject {
 private struct MetalIntelligenceScreen: View {
     @ObservedObject var state: MetalIntelligenceScreenState
     let background: Color
-    let paper: Color
+    let textColor: UIColor
     let share: () -> Void
     let close: () -> Void
     let changeMood: (PulseMood?) -> Bool
@@ -403,6 +402,7 @@ private struct MetalIntelligenceScreen: View {
     @ScaledMetric(relativeTo: .largeTitle) private var percentSize = 27.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var paper: Color { Color(uiColor: textColor) }
     private var secondary: Color { paper.opacity(0.68) }
     private let pink = Color(red: 1, green: 0.49, blue: 0.96)
     private let purple = Color(red: 0.52, green: 0.17, blue: 0.98)
@@ -457,7 +457,6 @@ private struct MetalIntelligenceScreen: View {
         }
         .background(background.ignoresSafeArea())
         .foregroundStyle(paper)
-        .preferredColorScheme(.dark)
         .alert("Mood unavailable", isPresented: Binding(
             get: { unavailableMood != nil }, set: { if !$0 { unavailableMood = nil } })) {
             Button("OK", role: .cancel) { unavailableMood = nil }
@@ -493,15 +492,15 @@ private struct MetalIntelligenceScreen: View {
 
     private var toolbar: some View {
         HStack {
-            IntelligenceToolbarButton(symbol: "xmark", label: "Close Metal Intelligence", action: close)
+            IntelligenceToolbarButton(symbol: "xmark", label: "Close Metal Intelligence", tint: textColor, action: close)
                 .frame(width: 44, height: 44)
             Spacer()
             IntelligenceToolbarButton(symbol: "square.and.arrow.up", label: "Share diagnostic report",
-                exporting: state.exporting, action: share)
+                tint: textColor, exporting: state.exporting, action: share)
                 .frame(width: 44, height: 44)
                 .overlay {
                     if state.exporting {
-                        ProgressView().tint(.white).controlSize(.small)
+                        ProgressView().tint(paper).controlSize(.small)
                             .frame(width: 44, height: 44, alignment: .center)
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
@@ -578,7 +577,7 @@ private struct MetalIntelligenceScreen: View {
             .padding(.horizontal, 17)
             .padding(.vertical, 9)
             .frame(minHeight: 42)
-            .background(LinearGradient(colors: [Color(red: 0.115, green: 0.086, blue: 0.13), Color(white: 0.10)],
+            .background(LinearGradient(colors: [purple.opacity(0.14), paper.opacity(0.08)],
                 startPoint: .leading, endPoint: .trailing), in: Capsule())
         }
         .buttonStyle(.plain)
@@ -590,6 +589,7 @@ private struct MetalIntelligenceScreen: View {
 private struct IntelligenceToolbarButton: UIViewRepresentable {
     let symbol: String
     let label: String
+    let tint: UIColor
     var exporting = false
     let action: () -> Void
 
@@ -616,7 +616,7 @@ private struct IntelligenceToolbarButton: UIViewRepresentable {
             configuration = .tinted()
         }
         configuration.cornerStyle = .capsule
-        configuration.baseForegroundColor = .white
+        configuration.baseForegroundColor = tint
         configuration.image = UIImage(systemName: symbol)
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
         button.configuration = configuration

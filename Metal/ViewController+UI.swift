@@ -1551,7 +1551,9 @@ fragment float4 intelligenceWaveFragmentShader(
     outside += ultraviolet * 0.056 * intelligenceLight(p, float2(0.03, -0.54), float2(0.52, 0.22));
     outside *= glowRhythm;
     float vignette = 1.0 - smoothstep(0.65, 0.76, max(abs(p.x) * 0.55, abs(p.y)));
-    return float4(clamp(mix(outside, body, inside) * vignette, 0.0, 1.0), 1.0);
+    float3 color = clamp(mix(outside, body, inside) * vignette, 0.0, 1.0);
+    float opacity = max(inside * vignette, max(color.r, max(color.g, color.b)));
+    return float4(color, opacity);
 }
 """
 
@@ -2090,7 +2092,7 @@ final class IntelligenceWaveView: MTKView, MTKViewDelegate {
         backgroundColor = .clear
         isOpaque = false
         isUserInteractionEnabled = false
-        clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         isPaused = true
         enableSetNeedsDisplay = true
         let notifications: [Notification.Name] = [UIApplication.didBecomeActiveNotification,
