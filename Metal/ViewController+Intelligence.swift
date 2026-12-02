@@ -168,14 +168,7 @@ extension ViewController {
     }
 
     private var moodThresholds: [String: Double] {
-        let manifest = MusicTagModel.manifest
-        let rows = (manifest?.metrics ?? []) + (manifest?.supplementalProbes ?? [])
-        let moodIDs = Set(PulseMood.allCases.map(\.descriptorID))
-        return Dictionary(rows.compactMap { row -> (String, Double)? in
-            guard moodIDs.contains(row.label), let threshold = row.validationThreshold,
-                  (0..<1).contains(threshold), threshold > 0 else { return nil }
-            return (row.label, threshold)
-        }, uniquingKeysWith: { first, _ in first })
+        MusicTagModel.manifest?.customizationThresholds ?? [:]
     }
 
     @discardableResult

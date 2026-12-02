@@ -88,6 +88,40 @@ def listening_samples(annotations, vectors, task, positive, stratify):
     return folds
 
 
+def expert_samples(directory, metadata, vectors, family, name):
+    import pyarrow.parquet as parquet
+
+    group = {"mood/theme": "mood", "genre": "genre", "instrument": "instrument"}[family]
+    taxonomy = "moodtheme" if group == "mood" else group
+    artists = {}
+    for split in SPLITS:
+        rows = annotation_rows(metadata / f"autotagging_{taxonomy}-{split.replace('val', 'validation')}.tsv")
+        for identity, artist, _, path, _, *_ in rows:
+            artists[identity] = (artist, track_id(path))
+
+    def tagged(path, field):
+        mapped = []
+        for row in parquet.read_table(path, columns=["source_id", field]).to_pylist():
+            if row["source_id"] not in artists:
+                continue
+            artist, identity = artists[row["source_id"]]
+            tags = {tag.strip() for tag in (row[field] or "").split(",")}
+            mapped.append((artist, identity, int(name in tags)))
+        return sorted(mapped, key=lambda row: row[1])
+
+    expert = tagged(directory / f"{group}-expert-test.parquet", "tags_expert")
+    training = tagged(directory / f"{group}-clear-train.parquet", "tags_clear")
+    heldout_artists = {artist for artist, _, _ in expert}
+    folds = [[], [], []]
+    for artist, identity, truth in training:
+        if artist in heldout_artists or identity not in vectors:
+            continue
+        group = int.from_bytes(sha256(artist.encode()).digest()[:8], "big") % 5
+        folds[int(group == 0)].append((artist, vectors[identity], truth))
+    folds[2] = [(artist, vectors[identity], truth) for artist, identity, truth in expert if identity in vectors]
+    return folds
+
+
 def fit(label, samples):
     truth = [np.asarray([label for _, _, label in fold], dtype=int) for fold in samples]
     support = [min(int(y.sum()), len(y) - int(y.sum())) for y in truth]
@@ -157,6 +191,8 @@ def main():
     parser.add_argument("--metadata", type=Path)
     parser.add_argument("--cohorts", type=Path)
     parser.add_argument("--listening-annotations", type=Path)
+    parser.add_argument("--expert-benchmark", type=Path,
+                        help="Directory with CLEAR *-clear-train.parquet and ExpertEval *-expert-test.parquet files")
     parser.add_argument("labels", nargs="+")
     args = parser.parse_args()
     vectors = {}
@@ -166,8 +202,10 @@ def main():
             vectors[track_id(path)] = rows.astype(np.float64)
     results, weights = [], {}
     for label in args.labels:
-        family, _ = label.split("---", 1)
-        if args.listening_annotations and label in ANNOTATED_LABELS:
+        family, name = label.split("---", 1)
+        if args.expert_benchmark and args.metadata:
+            samples = expert_samples(args.expert_benchmark, args.metadata, vectors, family, name)
+        elif args.listening_annotations and label in ANNOTATED_LABELS:
             task, positive = ANNOTATED_LABELS[label]
             samples = listening_samples(args.listening_annotations, vectors, task, positive,
                                         stratify=task != "mood_sad")

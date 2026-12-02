@@ -660,6 +660,14 @@ struct MusicTagManifest: Codable {
         labels + (supplementalProbes?.map(\.label) ?? []) + (emotion?.metrics.map(\.label) ?? [])
             + temporalEmotionLabels.map { $0 + MusicMoodDynamics.suffix }
     }
+    var customizationThresholds: [String: Double] {
+        let moodIDs = Set(PulseMood.allCases.map(\.descriptorID))
+        return Dictionary((metrics + (supplementalProbes ?? [])).compactMap { row -> (String, Double)? in
+            guard moodIDs.contains(row.label), let threshold = row.validationThreshold,
+                  threshold > 0, threshold < 1 else { return nil }
+            return (row.label, threshold)
+        }, uniquingKeysWith: { first, _ in first })
+    }
     var emotion: Emotion?
     let revision: String
     let dataset: String
@@ -1034,7 +1042,7 @@ struct IntelligenceRankComparison: Codable {
 }
 
 enum IntelligenceFeatureSource: String, CaseIterable {
-    case basicPitch, yamnet, openUnmix, loudness, truePeak
+    case basicPitch, yamnet, openUnmix, loudness, truePeak, moodTags, mertInstrumentTags
 
     func contains(_ descriptor: MusicDescriptor) -> Bool {
         switch self {
@@ -1043,6 +1051,10 @@ enum IntelligenceFeatureSource: String, CaseIterable {
         case .openUnmix: return VocalAnalysis.ids.contains(descriptor.id)
         case .loudness: return descriptor.id == IntegratedLoudness.descriptorID
         case .truePeak: return descriptor.id == TruePeakMeter.descriptorID
+        case .moodTags:
+            return descriptor.id.hasPrefix("mood/theme---") && descriptor.source == "MTG-Jamendo / MERT"
+        case .mertInstrumentTags:
+            return descriptor.id.hasPrefix("instrument---") && descriptor.source == "MTG-Jamendo / MERT"
         }
     }
 

@@ -79,6 +79,7 @@ enum MERTCoreMLChecks {
             from: Data(contentsOf: URL(fileURLWithPath: fixturePath)))
         let manifestBytes = try Data(contentsOf: URL(fileURLWithPath: manifestPath))
         let manifest = try JSONDecoder().decode(MusicTagManifest.self, from: manifestBytes)
+        expect(Set(manifest.customizationThresholds.keys) == Set(PulseMood.allCases.map(\.descriptorID)))
         expect(fixture.embedding.count == 1536)
         expect(MusicDSP.descriptorIDs.count + manifest.descriptorIDs.count > 100)
         expect(Set(manifest.labels).count == manifest.labels.count)

@@ -96,6 +96,10 @@ enum IntelligenceChecks {
         let result = MetalIntelligence.evaluate(candidates: candidates, analyses: heldOutCatalog,
             events: heldOut, splitAt: now - 10, vibe: .discover, k: 1)
         expect(result?.recall == 1 && result?.ndcg == 1)
+        heldOutCatalog["a"]?.tags = [
+            .init(id: PulseMood.calm.descriptorID, value: 0.8, source: "MTG-Jamendo / MERT"),
+            .init(id: "instrument---drummachine", value: 0.7, source: "MTG-Jamendo / MERT")
+        ]
         let signature = Data([127] + Array(repeating: 0, count: FragmentRetrieval.dimensions - 1))
         var compressedFragment = analysis([0, 0, 1])
         compressedFragment.fragmentAnchors = [FragmentAnchor(start: 18, end: 21, signature: signature)]
@@ -121,11 +125,14 @@ enum IntelligenceChecks {
         expect(rolling?.values.allSatisfy { (0...1).contains($0.recallAt10) && (0...1).contains($0.ndcgAt10) } == true)
         expect(audit.holdoutByVibe?.count == 4 && audit.diversityByVibe?.count == 4)
         expect(audit.featureCandidatesBySource?["loudness"] == 1 && audit.featureCandidatesBySource?["truePeak"] == 0)
+        expect(audit.featureCandidatesBySource?["moodTags"] == 1 && audit.featureCandidatesBySource?["mertInstrumentTags"] == 1)
         for mode in PulseVibe.allCases {
             let baseline = audit.holdoutByVibe?[mode.rawValue]?["expanded"]
             let ablation = audit.featureAblationByVibe?[mode.rawValue]?["without_loudness"]
             expect(ablation != nil && baseline?.windows == ablation?.windows)
             expect(audit.featureAblationByVibe?[mode.rawValue]?["without_truePeak"] == nil)
+            expect(audit.featureAblationByVibe?[mode.rawValue]?["without_moodTags"]?.windows == baseline?.windows)
+            expect(audit.featureAblationByVibe?[mode.rawValue]?["without_mertInstrumentTags"]?.windows == baseline?.windows)
         }
         var levelProfile = profile
         levelProfile.musicTaste.observe([level], reward: 4, currentSession: false)
@@ -164,10 +171,13 @@ enum IntelligenceChecks {
         expect(expanded.semantic > 0 && different.semantic == 0 && expanded.features["harmony"] != nil)
         expect(expanded.preference == mertOnly.preference && mertOnly.semantic == 0 && mertOnly.features.isEmpty)
         var bright = analysis([1, 0, 0])
-        bright.tags = [MusicDescriptor(id: PulseMood.cheerful.descriptorID, value: 0.80, source: "fixture", confidence: 0.65)]
+        bright.tags = [PulseMood.cheerful, .energetic].map { mood in
+            MusicDescriptor(id: mood.descriptorID, value: 0.80, source: "fixture", confidence: 0.65)
+        }
         var subdued = analysis([1, 0, 0])
         subdued.tags = [
             MusicDescriptor(id: PulseMood.sad.descriptorID, value: 0.75, source: "fixture", confidence: 0.65),
+            MusicDescriptor(id: PulseMood.calm.descriptorID, value: 0.77, source: "fixture", confidence: 0.65),
             MusicDescriptor(id: "mood/theme---arousal", value: -0.8, source: "fixture")
         ]
         let moodCandidates = ["bright", "subdued"].map { id in
@@ -202,6 +212,11 @@ enum IntelligenceChecks {
         moodRanking.mood = .calm
         expect(moodRanking.rank(.expanded).map(\.trackID) == original)
         expect(moodRanking.rank(.expanded).allSatisfy { $0.contributions["Mood · Calm"] == nil })
+        moodRanking.moodThresholds[PulseMood.calm.descriptorID] = 0.5
+        moodRanking.moodThresholds[PulseMood.energetic.descriptorID] = 0.5
+        expect(moodRanking.rank(.expanded).first?.trackID == "subdued")
+        moodRanking.mood = .energetic
+        expect(moodRanking.rank(.expanded).first?.trackID == "bright")
         expect(PulseMood.explicitLabels("not calm / HAPPY; Calm") ==
             [PulseMood.cheerful.descriptorID, PulseMood.calm.descriptorID])
         expect(PulseMood.explicitLabels("not calm / very sad").isEmpty)
