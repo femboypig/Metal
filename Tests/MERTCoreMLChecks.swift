@@ -42,6 +42,31 @@ enum MERTCoreMLChecks {
         print("44.1 kHz stereo PCM decoded to a 72,000-sample mono window")
     }
 
+    static func verifyMultichannelDecoding() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).caf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_Atmos_7_1_4)!
+        let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channelLayout: layout)
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 72_000)!
+        buffer.frameLength = buffer.frameCapacity
+        let channels = buffer.floatChannelData!
+        for channel in 0..<12 {
+            for frame in 0..<Int(buffer.frameLength) {
+                channels[channel][frame] = channel == 11 ? 0.6 : 0
+            }
+        }
+        do {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings,
+                                       commonFormat: .pcmFormatFloat32, interleaved: false)
+            try file.write(from: buffer)
+        }
+        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+        expect(file.processingFormat.channelCount == 12)
+        let window = try IntelligenceIndexer.decode(file, start: 0)
+        expect(window.samples.count == 72_000 && window.stereoSideEnergy == nil)
+        expect(window.samples.allSatisfy { abs($0 - 0.05) < 0.00001 }, "Samples lost across multichannel chunks")
+    }
+
     struct TagFixture: Decodable {
         let embedding: [Float]
         let scores: [Float]
@@ -89,6 +114,7 @@ enum MERTCoreMLChecks {
 
     static func main() throws {
         try verifyResampling()
+        try verifyMultichannelDecoding()
         if CommandLine.arguments.count == 6 {
             try verifyTags(package: CommandLine.arguments[3], fixturePath: CommandLine.arguments[4],
                 manifestPath: CommandLine.arguments[5])

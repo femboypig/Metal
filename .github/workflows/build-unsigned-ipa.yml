@@ -11,6 +11,10 @@ on:
         description: Verify live LRCLIB retrieval and offline storage for reported tracks
         type: boolean
         default: false
+      verify_lyrics_simulator:
+        description: Run the Lyrics viewport check on an iPhone simulator
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +28,26 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
+
+      - name: Check whether Lyrics needs a simulator
+        id: lyrics_viewport
+        env:
+          WORKFLOW_EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          RUN_MANUALLY: ${{ inputs.verify_lyrics_simulator }}
+        run: |
+          set -euo pipefail
+          if [[ "$WORKFLOW_EVENT" == workflow_dispatch ]]; then
+            echo "run=${RUN_MANUALLY:-false}" >> "$GITHUB_OUTPUT"
+          elif [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]] &&
+               { git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"; } &&
+               git diff --quiet "$BASE_SHA" HEAD -- 'Metal/Lyrics*.swift' Metal/OnDeviceLyricsSync.swift \
+                 'Metal/ViewController+Lyrics*.swift' Metal/Fonts Metal/Info.plist Metal.xcodeproj \
+                 Tests/LyricsViewportChecks.swift Tests/RunLyricsViewportChecks.sh; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Verify Xcode and SDK
         run: |
@@ -224,6 +248,7 @@ jobs:
           PY
 
       - name: Verify generated lyrics viewport in iOS Simulator
+        if: steps.lyrics_viewport.outputs.run == 'true'
         run: bash Tests/RunLyricsViewportChecks.sh
 
       - name: Embed entitlements for sideload resigners
