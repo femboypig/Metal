@@ -772,8 +772,9 @@ struct IntelligenceDetailTargets: Codable, Equatable {
                 if latest[a] != latest[b] { return (latest[a] ?? 0) > (latest[b] ?? 0) }
                 return a < b
             }
-        return Self(enriched: Set(ranked.prefix(12)),
-                    full: Set(ranked.filter { favorites.contains($0) || replayed.contains($0) }.prefix(3)))
+        let enriched = ranked.prefix(12)
+        return Self(enriched: Set(enriched),
+                    full: Set(enriched.filter { favorites.contains($0) || replayed.contains($0) }.prefix(3)))
     }
 }
 
