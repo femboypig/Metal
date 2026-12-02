@@ -412,28 +412,25 @@ private struct MetalIntelligenceScreen: View {
             let unit = min(1.14, max(0.82, geometry.size.width / 390))
             ZStack(alignment: .top) {
                 ScrollView {
-                    IntelligenceScreenLayout(viewportHeight: geometry.size.height, spacing: 16 * unit) {
-                        VStack(spacing: 8 * unit) {
-                            heading("Metal Intelligence", size: titleSize * unit)
-                            Text("Metal learns your music to make Your Vibe more personal.")
-                                .font(.system(size: bodySize * unit, weight: .medium))
-                                .lineSpacing(2)
-                                .foregroundStyle(secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: 250 * unit)
-                                .padding(.horizontal, 20)
+                    Group {
+                        if #available(iOS 16.0, *) {
+                            IntelligenceScreenLayout(viewportHeight: geometry.size.height, spacing: 16 * unit) {
+                                pageHeading(unit: unit)
+                                waveSection(unit: unit)
+                                indexingSection(unit: unit, width: geometry.size.width)
+                                customize
+                            }
+                        } else {
+                            VStack(spacing: 16 * unit) {
+                                pageHeading(unit: unit)
+                                waveSection(unit: unit)
+                                indexingSection(unit: unit, width: geometry.size.width)
+                                customize
+                                Spacer(minLength: 24 * unit)
+                            }
+                            .padding(.top, max(78, geometry.size.height / 2 - 210 * unit))
+                            .frame(minHeight: geometry.size.height)
                         }
-                        wave
-                            .frame(height: 204 * unit)
-                            .accessibilityHidden(true)
-                        VStack(spacing: 0) {
-                            heading("Indexing Library", size: sectionSize * unit)
-                            progress(unit: unit)
-                                .padding(.top, 8 * unit)
-                                .padding(.horizontal, max(26, geometry.size.width * 0.124))
-                            progressNote(unit: unit)
-                        }
-                        customize
                     }
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 470)
@@ -449,6 +446,35 @@ private struct MetalIntelligenceScreen: View {
             Button("OK", role: .cancel) { unavailableMood = nil }
         } message: {
             Text("No imported tracks have the \(unavailableMood?.rawValue ?? "selected") mood tag, and automatic detection is unavailable for it.")
+        }
+    }
+
+    private func pageHeading(unit: CGFloat) -> some View {
+        VStack(spacing: 8 * unit) {
+            heading("Metal Intelligence", size: titleSize * unit)
+            Text("Metal learns your music to make Your Vibe more personal.")
+                .font(.system(size: bodySize * unit, weight: .medium))
+                .lineSpacing(2)
+                .foregroundStyle(secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 250 * unit)
+                .padding(.horizontal, 20)
+        }
+    }
+
+    private func waveSection(unit: CGFloat) -> some View {
+        wave
+            .frame(height: 204 * unit)
+            .accessibilityHidden(true)
+    }
+
+    private func indexingSection(unit: CGFloat, width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            heading("Indexing Library", size: sectionSize * unit)
+            progress(unit: unit)
+                .padding(.top, 8 * unit)
+                .padding(.horizontal, max(26, width * 0.124))
+            progressNote(unit: unit)
         }
     }
 
@@ -577,6 +603,7 @@ private struct MetalIntelligenceScreen: View {
     }
 }
 
+@available(iOS 16.0, *)
 private struct IntelligenceScreenLayout: Layout {
     let viewportHeight: CGFloat
     let spacing: CGFloat
