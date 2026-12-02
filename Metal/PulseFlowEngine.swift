@@ -6,6 +6,7 @@ enum PulseFlowEngine {
         previousTrackID: String?, recentTrackIDs: [String], reservedTrackIDs: Set<String>,
         previousUpcoming: [String] = [], seed: UInt64, limit: Int = 10,
         personalization: [String: Double] = [:], embeddings: [String: [Float]] = [:],
+        useModeAudioTarget: Bool = true,
         onSelection: ((String, Double, [String: Double]) -> Void)? = nil) -> [String] {
         guard limit > 0 else { return [] }
         let safe = candidates.filter { $0.recentRejection < 0.7 && $0.fatiguePenalty < 0.6 }
@@ -24,19 +25,19 @@ enum PulseFlowEngine {
             dynamics: average(\.dynamics, fallback: 0.5))
         let target: AudioVibeProfile
         func clamp(_ value: Double, _ low: Double, _ high: Double) -> Double { min(high, max(low, value)) }
-        switch vibe {
-        case .forYou: target = baseline
-        case .favorites:
+        switch (useModeAudioTarget, vibe) {
+        case (false, _), (_, .forYou): target = baseline
+        case (_, .favorites):
             target = AudioVibeProfile(bpm: clamp(baseline.bpm - 14, 70, 112),
                 energy: clamp(baseline.energy - 0.15, 0.25, 0.52),
                 brightness: clamp(baseline.brightness - 0.12, 0.2, 0.52),
                 dynamics: clamp(baseline.dynamics - 0.10, 0.25, 0.55))
-        case .discover:
+        case (_, .discover):
             target = AudioVibeProfile(bpm: clamp(baseline.bpm + 18, 110, 160),
                 energy: clamp(baseline.energy + 0.22, 0.62, 0.9),
                 brightness: clamp(baseline.brightness + 0.16, 0.55, 0.9),
                 dynamics: clamp(baseline.dynamics + 0.2, 0.6, 0.95))
-        case .rediscover:
+        case (_, .rediscover):
             target = AudioVibeProfile(bpm: clamp(baseline.bpm - 26, 60, 96),
                 energy: clamp(baseline.energy - 0.28, 0.12, 0.36),
                 brightness: clamp(baseline.brightness - 0.2, 0.15, 0.42),

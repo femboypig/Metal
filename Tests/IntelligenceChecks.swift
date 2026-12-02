@@ -183,14 +183,21 @@ enum IntelligenceChecks {
         moodRanking.mood = .sad
         expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued", "bright"])
         expect(moodRanking.rank(.expanded).first?.contributions["Mood · Sad"] ?? 0 > 0)
+        for mode in [PulseVibe.favorites, .rediscover] {
+            moodRanking.vibe = mode
+            let result = moodRanking.rank(.expanded)
+            expect(result.map(\.trackID) == ["subdued"] && (result.first?.contributions["Mood · Sad"] ?? 0) > 0)
+        }
+        moodRanking.vibe = .forYou
         moodRanking.mood = .cheerful
         expect(moodRanking.rank(.expanded).first?.trackID == "bright")
-        moodRanking.vibe = .favorites
-        expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued"])
-        moodRanking.vibe = .rediscover
-        expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued"])
         moodRanking.vibe = .discover
         expect(moodRanking.rank(.expanded).map(\.trackID) == ["bright"])
+        expect((moodRanking.rank(.expanded).first?.contributions["Mood · Cheerful"] ?? 0) > 0)
+        moodRanking.mood = .sad
+        let discoveryWithoutMatches = moodRanking.rank(.expanded).map(\.trackID)
+        moodRanking.mood = nil
+        expect(moodRanking.rank(.expanded).map(\.trackID) == discoveryWithoutMatches)
         moodRanking.vibe = .forYou
         moodRanking.mood = .calm
         expect(moodRanking.rank(.expanded).map(\.trackID) == original)

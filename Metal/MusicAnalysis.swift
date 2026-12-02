@@ -627,6 +627,8 @@ struct MusicTagManifest: Codable {
         var previousProbeOnSameTest: [String: Double]?
         var originalRevision: String?
         var trainingTracks: Int?
+        var trainingAnnotations: String?
+        var evaluationSplit: String?
     }
     struct Emotion: Codable {
         struct Metric: Codable {
@@ -1100,15 +1102,20 @@ struct IntelligenceRankingContext {
         var components: [String: [String: Double]] = [:]
         var adjustment: [String: Double] = [:]
         var eligible: [DailyMixCandidate] = []
-        let selectedMood = mood.flatMap { value in
-            moodThresholds[value.descriptorID] != nil || candidates.contains { $0.explicitMoodLabels.contains(value.descriptorID) }
-                ? value : nil
+        let selectedMood = variant == .expanded ? mood : nil
+        var moodMatches: [String: Double] = [:]
+        if let selectedMood {
+            for candidate in candidates where belongsToMode(candidate) && !reserved.contains(candidate.id) {
+                if let score = moodScore(selectedMood, candidate: candidate) {
+                    moodMatches[candidate.id] = score
+                }
+            }
         }
         for candidate in candidates {
             var parts: [String: Double] = [:]
-            if variant == .expanded, let mood = selectedMood {
+            if let mood = selectedMood, !moodMatches.isEmpty {
                 guard belongsToMode(candidate) else { continue }
-                if let score = moodScore(mood, candidate: candidate) { parts["Mood · " + mood.rawValue] = score }
+                parts["Mood · " + mood.rawValue] = moodMatches[candidate.id]
             }
             eligible.append(candidate)
             if variant != .legacy, let analysis = analyses[candidate.id] {
@@ -1136,7 +1143,8 @@ struct IntelligenceRankingContext {
         var selected: [IntelligenceRankItem] = []
         _ = PulseFlowEngine.nextTracks(from: eligible, vibe: vibe, previousTrackID: previous,
             recentTrackIDs: recent, reservedTrackIDs: reserved, previousUpcoming: upcoming, seed: seed,
-            personalization: adjustment, embeddings: variant == .legacy ? [:] : analyses.mapValues(\.embedding)) {
+            personalization: adjustment, embeddings: variant == .legacy ? [:] : analyses.mapValues(\.embedding),
+            useModeAudioTarget: moodMatches.isEmpty) {
                 id, score, base in
                 let parts = (components[id] ?? [:]).merging(base) { first, second in first + second }
                 selected.append(IntelligenceRankItem(trackID: id, score: score, contributions: parts,

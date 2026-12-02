@@ -124,6 +124,8 @@ enum IntelligencePipelineChecks {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
         precondition(records[id]?.tags?.contains(where: { $0.id == "genre---house" }) == true)
+        let supplementalIDs = Set(["instrument---drummachine", PulseMood.sad.descriptorID])
+        precondition(supplementalIDs.isSubset(of: Set((records[id]?.tags ?? []).map(\.id))))
         wait("No saved inference snapshot while indexing in Serious") {
             initial!.snapshot().coverage[id]?.segments == 1
         }
@@ -141,6 +143,20 @@ enum IntelligencePipelineChecks {
         initial!.setEnabled(false)
         wait("First worker did not pause before restart") { initial?.snapshot().pauseReason == "App inactive" }
         initial = nil
+
+        let cacheFile = try FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
+            .first { $0.pathExtension == "mert" }!
+        let cached = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: Data(contentsOf: cacheFile))
+        var oldSegments = cached.segments
+        for index in oldSegments.indices {
+            oldSegments[index].tags?.removeAll { supplementalIDs.contains($0.id) }
+        }
+        let oldTags = IntelligenceAnalysis(revision: cached.revision, size: cached.size, modified: cached.modified,
+            embedding: cached.embedding, segments: oldSegments, survey: cached.survey, detailCursor: cached.detailCursor,
+            duration: cached.duration, probeRevision: cached.probeRevision, supplementalProbeRevision: "mtg-jamendo-mert-supplemental-v3",
+            tags: cached.tags?.filter { !supplementalIDs.contains($0.id) },
+            fragmentRevision: cached.fragmentRevision, fragmentAnchors: cached.fragmentAnchors)
+        try PropertyListEncoder().encode(oldTags).write(to: cacheFile, options: .atomic)
 
         records.removeAll()
         let indexer = IntelligenceIndexer(prefersCPU: true, environment: conditions.current)
@@ -167,6 +183,7 @@ enum IntelligencePipelineChecks {
         precondition(base.deferredStages?["Dense MERT"] == 1 && base.deferredStages?["YAMNet"] == 1)
         precondition(records[id]?.survey?.transcription == nil && records[id]?.survey?.truePeakComplete != true)
         precondition(base.mertInferenceSeconds.isEmpty && base.lastBackgroundCheckpointAt != nil)
+        precondition(supplementalIDs.isSubset(of: Set((records[id]?.tags ?? []).map(\.id))))
 
         indexer.setDetailTargets(enriched: [id], full: [])
         wait("Selected track did not finish Dense MERT and YAMNet") {
