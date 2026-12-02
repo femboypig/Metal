@@ -56,13 +56,13 @@ enum IntelligencePipelineChecks {
         let atmosFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: atmos)
         precondition(IntelligenceIndexer.surroundGains(atmosFormat) == [1, 1, 1, 0, 1.41, 1.41, 1, 1, 1, 1, 1, 1])
         let positioned = [
-            AudioChannelDescription(mChannelLabel: kAudioChannelLabel_LFEScreen, mChannelFlags: 0, mCoordinates: (0, 0, 0)),
+            AudioChannelDescription(mChannelLabel: kAudioChannelLabel_LFEScreen, mChannelFlags: [], mCoordinates: (0, 0, 0)),
             AudioChannelDescription(mChannelLabel: kAudioChannelLabel_UseCoordinates,
-                                    mChannelFlags: kAudioChannelFlags_SphericalCoordinates, mCoordinates: (60, 0, 1)),
+                                    mChannelFlags: .sphericalCoordinates, mCoordinates: (60, 0, 1)),
             AudioChannelDescription(mChannelLabel: kAudioChannelLabel_UseCoordinates,
-                                    mChannelFlags: kAudioChannelFlags_RectangularCoordinates, mCoordinates: (-1, 0, 1)),
+                                    mChannelFlags: .rectangularCoordinates, mCoordinates: (-1, 0, 1)),
             AudioChannelDescription(mChannelLabel: kAudioChannelLabel_UseCoordinates,
-                                    mChannelFlags: kAudioChannelFlags_SphericalCoordinates, mCoordinates: (-120, 0, 1))
+                                    mChannelFlags: .sphericalCoordinates, mCoordinates: (-120, 0, 1))
         ]
         let positionOffset = MemoryLayout<AudioChannelLayout>.offset(of: \.mChannelDescriptions)!
         let positionBytes = UnsafeMutableRawPointer.allocate(

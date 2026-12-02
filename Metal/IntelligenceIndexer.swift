@@ -1578,8 +1578,8 @@ final class IntelligenceIndexer {
                              Double(description.mCoordinates.1), Double(description.mCoordinates.2))
             guard x.isFinite, y.isFinite, z.isFinite else { return nil }
             let flags = description.mChannelFlags
-            let spherical = flags & kAudioChannelFlags_SphericalCoordinates != 0
-            let rectangular = flags & kAudioChannelFlags_RectangularCoordinates != 0
+            let spherical = flags.contains(.sphericalCoordinates)
+            let rectangular = flags.contains(.rectangularCoordinates)
             switch (spherical, rectangular) {
             case (true, false):
                 guard z > 0 else { return nil }
