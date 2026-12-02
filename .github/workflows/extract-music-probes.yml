@@ -9,6 +9,10 @@ on:
       evaluation_per_task:
         type: number
         default: 90
+      focus_labels:
+        description: Space-separated MTG-Jamendo labels for additional artist-disjoint samples
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -26,9 +30,15 @@ jobs:
         env:
           TRAIN_PER_TASK: ${{ inputs.train_per_task }}
           EVALUATION_PER_TASK: ${{ inputs.evaluation_per_task }}
+          FOCUS_LABELS: ${{ inputs.focus_labels }}
+        shell: bash
         run: |
+          set -eo pipefail
           python -m pip install 'numpy<2'
-          python Tools/prepare_music_probes.py "$RUNNER_TEMP/music-probes" "$TRAIN_PER_TASK" "$EVALUATION_PER_TASK"
+          read -r -a labels <<< "$FOCUS_LABELS"
+          focus=()
+          for label in "${labels[@]}"; do focus+=(--focus-label "$label"); done
+          python Tools/prepare_music_probes.py "$RUNNER_TEMP/music-probes" "$TRAIN_PER_TASK" "$EVALUATION_PER_TASK" "${focus[@]}"
       - name: Extract shipped Core ML embeddings
         run: |
           xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/ExtractMusicProbes.swift -o "$RUNNER_TEMP/extract"
@@ -49,4 +59,10 @@ jobs:
         with:
           name: music-probe-vectors
           path: ${{ runner.temp }}/music-probes/vectors
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: inputs.focus_labels != ''
+        with:
+          name: music-probe-cohorts
+          path: ${{ runner.temp }}/music-probes/focused-cohorts.json
           if-no-files-found: error

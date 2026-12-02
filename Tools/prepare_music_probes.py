@@ -1,14 +1,35 @@
 """Download short excerpts and prepare paths for the macOS Core ML extractor."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 from itertools import zip_longest
 import subprocess
-import sys
+import numpy as np
 
 from train_music_tags import BASE, TASKS, catalog, choose, verify_artist_splits
 
 
-def main(root, train, evaluation):
+def focused_tracks(records, artists, baseline, labels):
+    rng = np.random.default_rng(815)
+    budget = {"train": 120, "val": 40, "test": 45}
+    selections = {}
+    for label in sorted(set(labels)):
+        group = next(group for group, prefix in TASKS.items() if label.startswith(prefix + "---"))
+        folds = {}
+        for split, limit in budget.items():
+            paths = [path for path, tasks in records.items()
+                     if group in tasks and tasks[group][0] == split and label in tasks[group][1]
+                     and tasks[group][2] > 30 and path not in baseline[split]]
+            first_by_artist = {}
+            for path in rng.permutation(sorted(paths)):
+                first_by_artist.setdefault(artists[path], str(path))
+            folds[split] = list(first_by_artist.values())[:limit]
+        selections[label] = folds
+    return selections
+
+
+def main(root, train, evaluation, focus):
     (root / "metadata").mkdir(parents=True, exist_ok=True)
     (root / "clips").mkdir(exist_ok=True)
     files = [f"MTG{group}.{split}.jsonl" for group in TASKS for split in ("train", "val", "test")]
@@ -17,10 +38,13 @@ def main(root, train, evaluation):
     with ThreadPoolExecutor(9) as executor:
         list(executor.map(metadata, files))
     records = catalog(root)
-    verify_artist_splits(root, records)
-    by_split = [choose(records, split, size, 700+i)
-                for i, (split, size) in enumerate([("train", train), ("val", evaluation), ("test", evaluation)])]
-    paths = list(dict.fromkeys(path for batch in zip_longest(*by_split) for path in batch if path))
+    artists = verify_artist_splits(root, records)
+    by_split = {split: choose(records, split, size, 700+i)
+                for i, (split, size) in enumerate([("train", train), ("val", evaluation), ("test", evaluation)])}
+    baseline = {split: set(paths) for split, paths in by_split.items()}
+    selections = focused_tracks(records, artists, baseline, focus)
+    extra_folds = [selections[label][split] for label in selections for split in by_split]
+    paths = list(dict.fromkeys(path for batch in zip_longest(*by_split.values(), *extra_folds) for path in batch if path))
     def fetch(path):
         target = root / "clips" / Path(path).name
         if target.exists():
@@ -33,12 +57,31 @@ def main(root, train, evaluation):
     (root / "paths.txt").write_text("".join(f"{item}\n" for item in clips))
     print(f"Obtained {len(clips)}/{len(paths)} annotated excerpts", flush=True)
     available = {p.name for p in clips}
-    for split, chosen in zip(("train", "val", "test"), by_split):
+    for split, chosen in by_split.items():
         retrieved = sum(Path(path).name in available for path in chosen)
         print(f"{split}: {retrieved}/{len(chosen)} excerpts")
         if retrieved < len(chosen) * .75:
             raise RuntimeError(f"Too few licensed samples downloaded for {split}")
+    if focus:
+        def names(paths):
+            return [Path(path).name for path in paths if Path(path).name in available]
+
+        included = {label: {split: names(paths) for split, paths in folds.items()}
+                    for label, folds in selections.items()}
+        print({label: {split: len(paths) for split, paths in folds.items()} for label, folds in included.items()})
+        (root / "focused-cohorts.json").write_text(json.dumps({
+            "baseline": {split: names(paths) for split, paths in by_split.items()},
+            "added": included,
+        }, indent=2) + "\n")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("train", type=int)
+    parser.add_argument("evaluation", type=int)
+    parser.add_argument("--focus-label", action="append", default=[])
+    args = parser.parse_args()
+    if any(not any(label.startswith(prefix + "---") for prefix in TASKS.values()) for label in args.focus_label):
+        parser.error("Use complete MTG-Jamendo labels, such as mood/theme---calm")
+    main(args.root, args.train, args.evaluation, args.focus_label)

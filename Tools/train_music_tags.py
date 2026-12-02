@@ -76,7 +76,8 @@ def metrics(scores, labels, threshold=.5):
     recall = positives / count
     fpr = (ends + 1 - positives) / (len(hits) - count)
     ap = float(np.dot(precision, np.diff(np.r_[0, recall])))
-    auc = float(np.trapz(np.r_[0, recall], np.r_[0, fpr]))
+    recall_edges = np.r_[0, recall]
+    auc = float(np.dot(np.diff(np.r_[0, fpr]), (recall_edges[1:] + recall_edges[:-1]) / 2))
     tp = int(((scores >= .5) & (labels == 1)).sum())
     f1 = 2 * tp / (count + int((scores >= .5).sum()))
     decisions = scores >= threshold
