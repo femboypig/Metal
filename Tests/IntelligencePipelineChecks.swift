@@ -55,6 +55,33 @@ enum IntelligencePipelineChecks {
         let atmos = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_Atmos_7_1_4)!
         let atmosFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: atmos)
         precondition(IntelligenceIndexer.surroundGains(atmosFormat) == [1, 1, 1, 0, 1.41, 1.41, 1, 1, 1, 1, 1, 1])
+        let positioned = [
+            AudioChannelDescription(mChannelLabel: kAudioChannelLabel_LFEScreen, mChannelFlags: 0, mCoordinates: (0, 0, 0)),
+            AudioChannelDescription(mChannelLabel: kAudioChannelLabel_UseCoordinates,
+                                    mChannelFlags: kAudioChannelFlags_SphericalCoordinates, mCoordinates: (60, 0, 1)),
+            AudioChannelDescription(mChannelLabel: kAudioChannelLabel_UseCoordinates,
+                                    mChannelFlags: kAudioChannelFlags_RectangularCoordinates, mCoordinates: (-1, 0, 1)),
+            AudioChannelDescription(mChannelLabel: kAudioChannelLabel_UseCoordinates,
+                                    mChannelFlags: kAudioChannelFlags_SphericalCoordinates, mCoordinates: (-120, 0, 1))
+        ]
+        let positionOffset = MemoryLayout<AudioChannelLayout>.offset(of: \.mChannelDescriptions)!
+        let positionBytes = UnsafeMutableRawPointer.allocate(
+            byteCount: positionOffset + positioned.count * MemoryLayout<AudioChannelDescription>.stride,
+            alignment: MemoryLayout<AudioChannelLayout>.alignment)
+        defer { positionBytes.deallocate() }
+        var header = AudioChannelLayout()
+        header.mChannelLayoutTag = kAudioChannelLayoutTag_UseChannelDescriptions
+        header.mNumberChannelDescriptions = UInt32(positioned.count)
+        withUnsafeBytes(of: &header) { positionBytes.copyMemory(from: $0.baseAddress!, byteCount: positionOffset) }
+        positioned.withUnsafeBytes {
+            positionBytes.advanced(by: positionOffset).copyMemory(from: $0.baseAddress!, byteCount: $0.count)
+        }
+        let customLayout = AVAudioChannelLayout(layout: positionBytes.assumingMemoryBound(to: AudioChannelLayout.self))
+        let customFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: customLayout)
+        precondition(IntelligenceIndexer.surroundGains(customFormat) == [0, 1.41, 1, 1.41])
+        precondition(IntegratedLoudness.speakerGain(azimuth: 121, elevation: 0) == 1)
+        precondition(IntegratedLoudness.speakerGain(azimuth: 90, elevation: 30) == 1)
+        precondition(IntegratedLoudness.speakerGain(azimuth: 181, elevation: 0) == nil)
         let audio = root.appendingPathComponent("импорт — music.wav")
         let library = root.appendingPathComponent("All")
         try FileManager.default.createDirectory(at: library, withIntermediateDirectories: false)

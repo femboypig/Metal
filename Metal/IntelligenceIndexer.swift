@@ -1525,8 +1525,16 @@ final class IntelligenceIndexer {
     }
 
     static func surroundGains(_ format: AVAudioFormat) -> [Double]? {
-        guard let tag = format.channelLayout?.layoutTag else { return nil }
-        switch tag {
+        guard let layout = format.channelLayout else { return nil }
+        switch layout.layoutTag {
+        case kAudioChannelLayoutTag_UseChannelDescriptions:
+            let raw = layout.layout
+            let count = Int(raw.pointee.mNumberChannelDescriptions)
+            guard (1...32).contains(count), count == Int(format.channelCount),
+                  let offset = MemoryLayout<AudioChannelLayout>.offset(of: \.mChannelDescriptions) else { return nil }
+            let channels = UnsafeRawPointer(raw).advanced(by: offset).assumingMemoryBound(to: AudioChannelDescription.self)
+            let gains = UnsafeBufferPointer(start: channels, count: count).compactMap(Self.positionedChannelGain)
+            return gains.count == count && gains.contains { $0 > 0 } ? gains : nil
         // Core Audio PCM channel order, with BS.1770-5 position weights.
         case kAudioChannelLayoutTag_Atmos_5_1_2: return [1, 1, 1, 0, 1.41, 1.41, 1, 1]
         case kAudioChannelLayoutTag_Atmos_5_1_4: return [1, 1, 1, 0, 1.41, 1.41, 1, 1, 1, 1]
@@ -1553,6 +1561,35 @@ final class IntelligenceIndexer {
         case kAudioChannelLayoutTag_AAC_7_1_B: return [1, 1, 1, 1.41, 1.41, 1, 1, 0]
         case kAudioChannelLayoutTag_AAC_7_1_C: return [1, 1, 1, 1.41, 1.41, 0, 1, 1]
         case kAudioChannelLayoutTag_WAVE_7_1: return [1, 1, 1, 0, 1, 1, 1.41, 1.41]
+        default: return nil
+        }
+    }
+
+    static func positionedChannelGain(_ description: AudioChannelDescription) -> Double? {
+        switch description.mChannelLabel {
+        case kAudioChannelLabel_LFEScreen, kAudioChannelLabel_LFE2: return 0
+        case kAudioChannelLabel_Left, kAudioChannelLabel_Right, kAudioChannelLabel_Center,
+             kAudioChannelLabel_CenterSurround, kAudioChannelLabel_RearSurroundLeft,
+             kAudioChannelLabel_RearSurroundRight: return 1
+        case kAudioChannelLabel_LeftSurround, kAudioChannelLabel_RightSurround,
+             kAudioChannelLabel_LeftSurroundDirect, kAudioChannelLabel_RightSurroundDirect: return 1.41
+        case kAudioChannelLabel_UseCoordinates:
+            let (x, y, z) = (Double(description.mCoordinates.0),
+                             Double(description.mCoordinates.1), Double(description.mCoordinates.2))
+            guard x.isFinite, y.isFinite, z.isFinite else { return nil }
+            let flags = description.mChannelFlags
+            let spherical = flags & kAudioChannelFlags_SphericalCoordinates != 0
+            let rectangular = flags & kAudioChannelFlags_RectangularCoordinates != 0
+            switch (spherical, rectangular) {
+            case (true, false):
+                guard z > 0 else { return nil }
+                return IntegratedLoudness.speakerGain(azimuth: x, elevation: y)
+            case (false, true):
+                guard x != 0 || y != 0 || z != 0 else { return nil }
+                return IntegratedLoudness.speakerGain(azimuth: atan2(x, y) * 180 / .pi,
+                    elevation: atan2(z, hypot(x, y)) * 180 / .pi)
+            default: return nil
+            }
         default: return nil
         }
     }

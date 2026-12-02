@@ -1283,7 +1283,12 @@ struct IntelligenceRankingContext {
 struct IntegratedLoudness: Codable {
     static let descriptorID = "integrated_lufs"
     static let source = "DSP / ITU-R BS.1770-5"
-    static let layoutRevision = 4
+    static let layoutRevision = 5
+
+    static func speakerGain(azimuth: Double, elevation: Double) -> Double? {
+        guard (-180...180).contains(azimuth), (-90...90).contains(elevation) else { return nil }
+        return abs(elevation) < 30 && (60...120).contains(abs(azimuth)) ? 1.41 : 1
+    }
     private struct Biquad: Codable {
         let b0: Double
         let b1: Double
