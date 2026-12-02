@@ -31,6 +31,7 @@ extension ViewController {
             self.scheduleWidgetRecommendationsPublish(delay: 3)
             if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
+        updateIntelligenceDetailTargets(library: Set(byID.keys))
         let replayIDs = intelligenceReplayIDs
         for event in (listeningTelemetry.sessions ?? []).suffix(150) where replayIDs.contains(event.filename) {
             for range in (event.replayedRanges ?? []).suffix(3) {
@@ -45,6 +46,19 @@ extension ViewController {
             self.intelligenceLyricProfiles = restored.merging(self.intelligenceLyricProfiles) { _, current in current }
         }
         updateIntelligenceActivity()
+    }
+
+    func updateIntelligenceDetailTargets(library: Set<String>? = nil) {
+        let targets = IntelligenceDetailTargets.select(
+            library: library ?? Set(tracks.map { $0.url.lastPathComponent }), favorites: favoriteTracks,
+            events: listeningTelemetry.sessions ?? [])
+        let defaults = UserDefaults.standard
+        let previous = defaults.data(forKey: IntelligenceDetailTargets.storageKey)
+            .flatMap { try? JSONDecoder().decode(IntelligenceDetailTargets.self, from: $0) }
+        if targets != previous, let data = try? JSONEncoder().encode(targets) {
+            defaults.set(data, forKey: IntelligenceDetailTargets.storageKey)
+        }
+        intelligenceIndexer.setDetailTargets(enriched: targets.enriched, full: targets.full)
     }
 
     func indexIntelligenceLyrics(track: Track, document: LyricsDocument? = nil) {
@@ -339,6 +353,10 @@ final class IntelligenceBackgroundAnalysis {
     private(set) var status = "Waiting for library"
 
     func register() {
+        if let data = UserDefaults.standard.data(forKey: IntelligenceDetailTargets.storageKey),
+           let targets = try? JSONDecoder().decode(IntelligenceDetailTargets.self, from: data) {
+            worker.setDetailTargets(enriched: targets.enriched, full: targets.full)
+        }
         lastBackgroundCheckpointAt = UserDefaults.standard.object(forKey: sessionKey + ".checkpoint") as? Date
         if let data = UserDefaults.standard.data(forKey: sessionKey + ".interruption") {
             lastInterruption = try? JSONDecoder().decode(Session.self, from: data)

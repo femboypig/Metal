@@ -180,6 +180,7 @@ extension ViewController {
         telemetryLastPlaybackTime = 0
         telemetrySessionListeningSeconds = 0
         saveListeningTelemetry()
+        updateIntelligenceDetailTargets()
         publishWidgetRecommendations()
         if activeFilter == .all, libraryCollection != .all { filterTracks() }
         refreshCollectionMenus()

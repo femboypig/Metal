@@ -119,7 +119,7 @@ enum IntelligencePipelineChecks {
         let indexer = IntelligenceIndexer(prefersCPU: true, environment: conditions.current)
         indexer.update(urls: imported, root: cache) { records[$0] = $1 }
         wait("Relaunch did not restore the partial checkpoint") {
-            indexer.snapshot().queuedDetail == 1 && records[id]?.embedding.count == 1536
+            indexer.snapshot().queueReady == true && records[id]?.embedding.count == 1536
         }
         let restoredPartial = indexer.snapshot()
         precondition(restoredPartial.hasSchedulableWork && restoredPartial.pendingTrackIDs == [id])
@@ -132,6 +132,25 @@ enum IntelligencePipelineChecks {
         indexer.setBackgroundAnalysisEnabled(true)
         conditions.set(.nominal)
         indexer.conditionsChanged()
+        wait("Library pass did not finish through the restored checkpoint") {
+            indexer.snapshot().workerState == "Completed"
+        }
+        let base = indexer.snapshot()
+        precondition(base.completedDSP == 1 && base.completedTracks == 1 && !base.hasSchedulableWork)
+        precondition(base.deferredStages?["Dense MERT"] == 1 && base.deferredStages?["YAMNet"] == 1)
+        precondition(records[id]?.survey?.transcription == nil && records[id]?.survey?.truePeakComplete != true)
+        precondition(base.mertInferenceSeconds.isEmpty && base.lastBackgroundCheckpointAt != nil)
+
+        indexer.setDetailTargets(enriched: [id], full: [])
+        wait("Selected track did not finish Dense MERT and YAMNet") {
+            indexer.snapshot().completedStages?["YAMNet"] == 1 && indexer.snapshot().workerState == "Completed"
+        }
+        let enriched = indexer.snapshot()
+        precondition(enriched.completedStages?["Dense MERT"] == 1 && enriched.deferredStages?["Open-Unmix"] == 1)
+        precondition(records[id]?.survey?.transcription == nil)
+        let expandedWindows = enriched.mertInferenceSeconds.count
+        let sourceWindows = enriched.soundSourceInferenceSeconds?.count
+        indexer.setDetailTargets(enriched: [id], full: [id])
         let noteDeadline = Date().addingTimeInterval(45)
         while (records[id]?.survey?.transcription?.checkpoint ?? 0) < 100_000 &&
               Date() < noteDeadline {
@@ -165,6 +184,8 @@ enum IntelligencePipelineChecks {
         precondition(records[id]?.acousticDescriptors.contains { $0.id == TruePeakMeter.descriptorID } == true)
         precondition(records[id]?.detailCursor ?? 0 >= 4.79)
         let completedIndex = indexer.snapshot()
+        precondition(completedIndex.mertInferenceSeconds.count == expandedWindows
+            && completedIndex.soundSourceInferenceSeconds?.count == sourceWindows)
         precondition(completedIndex.lastCheckpointTrack == id && !completedIndex.hasSchedulableWork)
         precondition(completedIndex.lastBackgroundCheckpointAt == completedIndex.lastCheckpointAt)
         precondition(completedIndex.visibleProgress?.fraction == 1)

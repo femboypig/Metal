@@ -748,6 +748,35 @@ struct IntelligenceStageProgress: Codable {
     let fraction: Double?
 }
 
+struct IntelligenceDetailTargets: Codable, Equatable {
+    static let storageKey = "Metal_IndexingLibraryDetailTargets"
+    let enriched: Set<String>
+    let full: Set<String>
+
+    static func select(library: Set<String>, favorites: Set<String>,
+                       events: [ListeningSessionEvent]) -> Self {
+        var counts: [String: Int] = [:]
+        var latest: [String: Double] = [:]
+        var replayed = Set<String>()
+        for event in events where library.contains(event.filename) && MetalIntelligence.reward(event) >= 0.5 {
+            counts[event.filename, default: 0] += 1
+            latest[event.filename] = max(latest[event.filename] ?? 0, event.timestamp)
+            if event.replayedRanges?.isEmpty == false { replayed.insert(event.filename) }
+        }
+        let ranked = library.filter { favorites.contains($0) || counts[$0, default: 0] >= 2 || replayed.contains($0) }
+            .sorted { a, b in
+                func score(_ id: String) -> Int {
+                    (favorites.contains(id) ? 4 : 0) + (replayed.contains(id) ? 2 : 0) + min(3, counts[id, default: 0])
+                }
+                if score(a) != score(b) { return score(a) > score(b) }
+                if latest[a] != latest[b] { return (latest[a] ?? 0) > (latest[b] ?? 0) }
+                return a < b
+            }
+        return Self(enriched: Set(ranked.prefix(12)),
+                    full: Set(ranked.filter { favorites.contains($0) || replayed.contains($0) }.prefix(3)))
+    }
+}
+
 struct IntelligenceIndexError: Codable {
     let trackID: String
     let error: String
@@ -790,6 +819,7 @@ struct IntelligenceIndexStats: Codable {
     var workerReason: String?
     var queuedQuick: Int?
     var pendingStages: [String: Int]?
+    var deferredStages: [String: Int]?
     var blockedStages: [String]?
     var lastCheckpointAt: Date?
     var lastCheckpointTrack: String?

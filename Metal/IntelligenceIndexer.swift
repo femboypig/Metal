@@ -135,6 +135,8 @@ final class IntelligenceIndexer {
     private var jobs: [Job] = []
     private static let detailStages = ["Dense MERT", "Loudness / true peak", "Basic Pitch", "YAMNet", "Open-Unmix",
         "Music tags", "Supplemental tags", "Fragment retrieval"]
+    private static let libraryStages: Set<String> = ["Music tags", "Supplemental tags", "Fragment retrieval"]
+    private static let enrichedStages: Set<String> = libraryStages.union(["Dense MERT", "YAMNet"])
 
     private struct Pending {
         let quick: Bool
@@ -144,6 +146,8 @@ final class IntelligenceIndexer {
     private var pending: [String: Pending] = [:]
     private var stalledBatches: [String: Int] = [:]
     private var detailOrder: [String] = []
+    private var enrichedTracks = Set<String>()
+    private var fullDetailTracks = Set<String>()
     private var byID: [String: Job] = [:]
     private var replayWindows: [String: [Double]] = [:]
     private var richCache: [String: IntelligenceAnalysis] = [:]
@@ -478,8 +482,24 @@ final class IntelligenceIndexer {
             guard !windows.contains(where: { abs($0 - start) < 0.08 }) else { return }
             windows.append(start)
             self.replayWindows[id] = Array(windows.suffix(6))
+            self.publishDiagnostics()
             self.schedule()
         }
+    }
+
+    func setDetailTargets(enriched: Set<String>, full: Set<String>) {
+        queue.async {
+            guard self.enrichedTracks != enriched || self.fullDetailTracks != full else { return }
+            self.enrichedTracks = enriched
+            self.fullDetailTracks = full
+            self.publishDiagnostics()
+            self.schedule()
+        }
+    }
+
+    private func scheduledDetails(_ details: Set<String>, for id: String) -> Set<String> {
+        if fullDetailTracks.contains(id) || priorityIDs.contains(id) { return details }
+        return details.intersection(enrichedTracks.contains(id) ? Self.enrichedStages : Self.libraryStages)
     }
 
     func setPlaybackTrack(_ id: String?) {
@@ -565,17 +585,25 @@ final class IntelligenceIndexer {
             }
             result.richCacheEntries = self.richCache.count
             let entries = pending.values
+            let required = Dictionary(uniqueKeysWithValues: pending.map { id, work in
+                (id, scheduledDetails(work.detail, for: id))
+            })
             let blocked = unavailableDetails()
             result.queuedQuick = neuralUnavailable ? 0 : entries.filter(\.quick).count
             result.queuedSurvey = entries.filter(\.survey).count
-            result.queuedDetail = entries.filter { !$0.detail.subtracting(blocked).isEmpty }.count
+            result.queuedDetail = required.values.filter { !$0.subtracting(blocked).isEmpty }.count
             var allStages: [String: Int] = ["Quick MERT": result.queuedQuick ?? 0, "DSP survey": result.queuedSurvey]
-            for entry in entries {
-                for step in entry.detail { allStages[step, default: 0] += 1 }
+            var deferredStages: [String: Int] = [:]
+            for (id, work) in pending {
+                let active = required[id] ?? []
+                for step in active { allStages[step, default: 0] += 1 }
+                for step in work.detail.subtracting(active) { deferredStages[step, default: 0] += 1 }
             }
+            result.deferredStages = deferredStages
             result.queueReady = !hydrating && result.libraryRegistered
             result.pendingTrackIDs = Set(pending.compactMap { id, work in
-                (work.quick && !neuralUnavailable) || work.survey || !work.detail.subtracting(blocked).isEmpty ? id : nil
+                let detail = required[id] ?? []
+                return (work.quick && !neuralUnavailable) || work.survey || !detail.subtracting(blocked).isEmpty ? id : nil
             }).union(priorityIDs).union(neuralUnavailable ? [] : Array(replayWindows.keys))
             result.pendingInitialTrackIDs = Set(pending.compactMap { id, work in
                 (work.quick && !neuralUnavailable) || work.survey ? id : nil
@@ -591,14 +619,14 @@ final class IntelligenceIndexer {
                 for name in Self.detailStages where !blocked.contains(name) && !work.detail.contains(name) {
                     completed[name, default: 0] += 1
                 }
-                if !work.quick && !work.survey && work.detail.isEmpty { completedTracks += 1 }
+                if !work.quick && !work.survey && required[id]?.isEmpty == true { completedTracks += 1 }
             }
             result.completedStages = completed
             result.completedTracks = completedTracks
             result.blockedStages = blocked.sorted()
             let detailTrack = result.activeTrack ?? nextDetailJob?.id
             result.detailProgress = detailTrack.flatMap { id in
-                let outstanding = availableDetails(pending[id]?.detail ?? [])
+                let outstanding = (required[id] ?? []).subtracting(blocked)
                 guard let name = Self.detailStages.first(where: { outstanding.contains($0) }) else { return nil }
                 return IntelligenceStageProgress(name: name, fraction: result.coverage[id]?.fraction(for: name))
             }
@@ -622,7 +650,8 @@ final class IntelligenceIndexer {
             } else if result.inFlightStage != nil {
                 result.workerState = "Running"
             } else if result.queuedQuick == 0 && result.queuedSurvey == 0 && result.queuedDetail == 0 {
-                let failures = !result.skipped.isEmpty || allStages.contains { blocked.contains($0.key) && $0.value > 0 }
+                let failures = !result.skipped.isEmpty || (neuralUnavailable && entries.contains(where: \.quick))
+                    || allStages.contains { blocked.contains($0.key) && $0.value > 0 }
                 result.workerState = failures ? "Failed" : "Completed"
                 if failures { result.workerReason = "Some tracks or models could not complete. See Errors and model status." }
             } else {
@@ -847,7 +876,7 @@ final class IntelligenceIndexer {
 
     private var nextDetailJob: Job? {
         detailOrder.lazy.first { id in
-            self.pending[id].map { !self.availableDetails($0.detail).isEmpty } ?? false
+            self.pending[id].map { !self.availableDetails(self.scheduledDetails($0.detail, for: id)).isEmpty } ?? false
         }.flatMap { byID[$0] }
     }
 
@@ -915,6 +944,7 @@ final class IntelligenceIndexer {
         }
         let surveying = replay == nil && (pending[job.id]?.survey == true ||
             pending[job.id]?.detail.contains("Music tags") == true && diagnostics.tagError == nil)
+        let requestedStages = scheduledDetails(pending[job.id]?.detail ?? [], for: job.id)
         diagnostics.phase = surveying ? "DSP Survey" : "Detailed analysis"
         diagnostics.activeCheckpoint = checkpointDescription(cached)
         stage(job.id, "Open audio and decode")
@@ -924,7 +954,7 @@ final class IntelligenceIndexer {
         let start = ProcessInfo.processInfo.systemUptime
         do {
             let result = try autoreleasepool {
-                try analyze(job, previous: cached, surveying: surveying, replay: requestedReplays)
+                try analyze(job, previous: cached, surveying: surveying, replay: requestedReplays, stages: requestedStages)
             }
             stage(job.id, "Save audio checkpoint")
             try persist(result, for: job)
@@ -945,11 +975,12 @@ final class IntelligenceIndexer {
                     priorityIDs.removeAll { $0 == job.id }
                     log(job.id, "Complete", "Current stages finished; see model status for fallbacks")
                 }
-                if replay == nil && canAnalyze && (todo.survey || !availableDetails(todo.detail).isEmpty)
+                let remaining = availableDetails(scheduledDetails(todo.detail, for: job.id))
+                if replay == nil && canAnalyze && (todo.survey || !remaining.isEmpty)
                     && progress(cached) == progress(result) {
                     stalledBatches[job.id, default: 0] += 1
                     if stalledBatches[job.id, default: 0] >= 2 {
-                        let blocked = todo.survey ? "DSP survey" : availableDetails(todo.detail).sorted().joined(separator: ", ")
+                        let blocked = todo.survey ? "DSP survey" : remaining.sorted().joined(separator: ", ")
                         throw IndexFailure.noProgress(blocked)
                     }
                 } else { stalledBatches.removeValue(forKey: job.id) }
@@ -1064,7 +1095,7 @@ final class IntelligenceIndexer {
     }
 
     private func analyze(_ job: Job, previous: IntelligenceAnalysis?, surveying: Bool, replay: [Double],
-                         quick: Bool = false) throws -> IntelligenceAnalysis {
+                         quick: Bool = false, stages: Set<String> = []) throws -> IntelligenceAnalysis {
         // Preserve the underlying file-access error before AVFAudio wraps it.
         try FileHandle(forReadingFrom: job.url).close()
         let file = try AVAudioFile(forReading: job.url, commonFormat: .pcmFormatFloat32, interleaved: false)
@@ -1115,7 +1146,7 @@ final class IntelligenceIndexer {
         if surveying, survey.dspComplete == true, survey.rhythmRevision != MusicDSP.rhythmRevision {
             MusicDSP.complete(&survey, neural: segments)
         }
-        let scanLevels = surveying || (!quick && replay.isEmpty && (neuralUnavailable || cursor >= duration))
+        let scanLevels = stages.contains("Loudness / true peak") && !quick && replay.isEmpty
         if scanLevels, survey.loudnessComplete != true || peakNeedsCheck(survey) ||
             layoutNeedsCheck(survey), !reduced || !usedStage {
             stage(job.id, "Loudness and true peak")
@@ -1123,7 +1154,7 @@ final class IntelligenceIndexer {
             usedStage = true
             log(job.id, "Loudness", "\(survey.loudness?.frames ?? 0) PCM frames")
         }
-        var starts = replay.map { min(max(0, duration - 3), max(0, $0)) }
+        let starts = replay.map { min(max(0, duration - 3), max(0, $0)) }
         if quick {
             if canAnalyze && quickAttempts < 3 {
                 stage(job.id, "Quick MERT")
@@ -1131,7 +1162,7 @@ final class IntelligenceIndexer {
                 quickAttempts += 1
                 if let segment = try measureSegment(file, at: time, duration: duration, existing: segments) { segments.append(segment) }
             }
-        } else if !surveying && starts.isEmpty {
+        } else if !surveying && starts.isEmpty && stages.contains("Dense MERT") {
             if !neuralUnavailable && cursor < duration { stage(job.id, "Dense MERT") }
             // 0.5 s overlap avoids losing context exactly on a window edge.
             for _ in 0..<(reduced ? 1 : 2) where !neuralUnavailable && cursor < duration && canAnalyze {
@@ -1141,9 +1172,6 @@ final class IntelligenceIndexer {
                 cursor += 2.5
             }
         } else if !reduced || !usedStage {
-            if segments.isEmpty {
-                starts += Array(IntelligenceAudio.windows(duration: duration).enumerated().filter { $0.offset % 3 == 0 }.map(\.element))
-            }
             if revision != nil && (survey.dspComplete ?? (survey.coveredUntil >= duration - 0.02)) {
                 for index in segments.indices.filter({ segments[$0].tags == nil }).prefix(reduced ? 1 : 12) where canAnalyze {
                     stage(job.id, "Music tags")
@@ -1187,7 +1215,7 @@ final class IntelligenceIndexer {
                 value: peak, source: TruePeakMeter.source))
         }
         let specialize = !quick && !surveying && starts.isEmpty && (neuralUnavailable || cursor >= duration)
-        if specialize, !pitchUnavailable, let pitchURL, !reduced || !usedStage,
+        if specialize, stages.contains("Basic Pitch"), !pitchUnavailable, let pitchURL, !reduced || !usedStage,
            (survey.transcription?.revision != TranscribedMusic.revision ||
             Double(survey.transcription?.checkpoint ?? 0) / MusicNoteDecoder.sampleRate < duration - 0.0001) {
             stage(job.id, "Basic Pitch inference")
@@ -1199,7 +1227,7 @@ final class IntelligenceIndexer {
             survey.descriptors.removeAll { $0.source == "Basic Pitch" }
             survey.descriptors += transcription.descriptors()
         }
-        if specialize, !sourceUnavailable, let soundSources, let manifest = MusicSourceModel.manifest,
+        if specialize, stages.contains("YAMNet"), !sourceUnavailable, let soundSources, let manifest = MusicSourceModel.manifest,
            !reduced || !usedStage, (survey.soundSources?.revision != manifest.revision ||
             (survey.soundSources?.cursor ?? 0) < duration - 0.0001) {
             stage(job.id, "YAMNet inference")
@@ -1209,7 +1237,7 @@ final class IntelligenceIndexer {
         }
         let manifest = MusicSourceModel.manifest
         let detected = manifest.flatMap { survey.soundSources?.descriptors($0) } ?? []
-        if specialize, !sourceUnavailable, !vocalUnavailable, !reduced || !usedStage,
+        if specialize, stages.contains("Open-Unmix"), !sourceUnavailable, !vocalUnavailable, !reduced || !usedStage,
            let vocalSeparator, let manifest,
            let timeline = survey.soundSources, timeline.cursor >= duration - 0.0001 {
             stage(job.id, "Open-Unmix inference")

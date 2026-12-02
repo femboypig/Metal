@@ -188,6 +188,13 @@ enum IntelligenceChecks {
         expect(taggedRanking.rank(.expanded).first?.trackID == "bright")
         expect(taggedRanking.rank(.expanded).first?.contributions["Mood · Calm"] == 1)
         expect(PulseMood.energetic.boost(score: 0.2, threshold: 0.3, reliability: 0.8) == nil)
+        let largeLibrary = Set((0..<30).map { "track-\($0)" })
+        let targets = IntelligenceDetailTargets.select(library: largeLibrary,
+            favorites: largeLibrary.union(["removed"]), events: [])
+        expect(targets.enriched.count == 12 && targets.full.count == 3)
+        expect(targets.full.isSubset(of: targets.enriched) && targets.enriched.isSubset(of: largeLibrary))
+        let coldStart = IntelligenceDetailTargets.select(library: largeLibrary, favorites: [], events: [])
+        expect(coldStart.enriched.isEmpty && coldStart.full.isEmpty)
         moodRanking.mood = nil
         expect(moodRanking.rank(.expanded).map(\.trackID) == original)
         print("Metal Intelligence: audio input, clusters, contextual taste, rejection, replay segments, persistence and metrics passed")
