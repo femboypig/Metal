@@ -15,7 +15,11 @@ from train_music_tags import metrics
 
 
 SPLITS = ("train", "val", "test")
-ANNOTATED_LABELS = {"mood_sad": "sad", "mood_aggressive": "aggressive"}
+ANNOTATED_LABELS = {
+    "mood/theme---sad": ("mood_sad", "sad"),
+    "mood/theme---aggressive": ("mood_aggressive", "aggressive"),
+    "genre---alternative": ("genre_dortmund", "alternative"),
+}
 
 
 def track_id(path):
@@ -48,7 +52,8 @@ def uploader_samples(metadata, cohorts, vectors, family, label):
     return samples
 
 
-def listening_samples(annotations, vectors, task, positive):
+def listening_samples(annotations, vectors, task, positive, stratify):
+    by_artist = {}
     folds = [[], [], []]
     for _, artist, _, path, _, *labels in annotation_rows(annotations):
         identity = track_id(path)
@@ -58,9 +63,28 @@ def listening_samples(annotations, vectors, task, positive):
                       (item.split("---", 1) for item in labels) if name == task), [])
         if len(votes) != 3 or len(set(votes)) != 1:
             continue
-        group = int.from_bytes(sha256(artist.encode()).digest()[:8], "big") % 10
-        fold = 0 if group < 6 else 1 if group < 8 else 2
-        folds[fold].append((artist, vectors[identity], int(votes[0] == positive)))
+        sample = (artist, vectors[identity], int(votes[0] == positive))
+        if stratify:
+            by_artist.setdefault(artist, []).append(sample)
+        else:
+            group = int.from_bytes(sha256(artist.encode()).digest()[:8], "big") % 10
+            fold = 0 if group < 6 else 1 if group < 8 else 2
+            folds[fold].append(sample)
+    if stratify:
+        # Assign whole artists before fitting so rare positives are represented in every fold.
+        positives = [0, 0, 0]
+        totals = [0, 0, 0]
+        proportions = [0.6, 0.2, 0.2]
+        ordered = sorted(by_artist.items(), key=lambda entry: (
+            -sum(row[2] for row in entry[1]), -len(entry[1]), sha256(entry[0].encode()).digest()))
+        for _, rows in ordered:
+            count = sum(row[2] for row in rows)
+            fold = min(range(3), key=lambda index: (
+                (positives[index] + count / 2) / proportions[index] if count else 0,
+                (totals[index] + len(rows) / 2) / proportions[index]))
+            positives[fold] += count
+            totals[fold] += len(rows)
+            folds[fold].extend(rows)
     return folds
 
 
@@ -142,10 +166,11 @@ def main():
             vectors[track_id(path)] = rows.astype(np.float64)
     results, weights = [], {}
     for label in args.labels:
-        family, name = label.split("---", 1)
-        task = f"mood_{name}"
-        if args.listening_annotations and family == "mood/theme" and task in ANNOTATED_LABELS:
-            samples = listening_samples(args.listening_annotations, vectors, task, ANNOTATED_LABELS[task])
+        family, _ = label.split("---", 1)
+        if args.listening_annotations and label in ANNOTATED_LABELS:
+            task, positive = ANNOTATED_LABELS[label]
+            samples = listening_samples(args.listening_annotations, vectors, task, positive,
+                                        stratify=task != "mood_sad")
         elif args.metadata and args.cohorts:
             cohorts = json.loads(args.cohorts.read_text())
             samples = uploader_samples(args.metadata, cohorts, vectors, family.replace("mood/theme", "moodtheme"), label)

@@ -124,7 +124,7 @@ enum IntelligencePipelineChecks {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
         precondition(records[id]?.tags?.contains(where: { $0.id == "genre---house" }) == true)
-        let supplementalIDs = Set(["instrument---drummachine", PulseMood.sad.descriptorID])
+        let supplementalIDs = Set(["instrument---drummachine", PulseMood.sad.descriptorID, "mood/theme---aggressive"])
         precondition(supplementalIDs.isSubset(of: Set((records[id]?.tags ?? []).map(\.id))))
         wait("No saved inference snapshot while indexing in Serious") {
             initial!.snapshot().coverage[id]?.segments == 1
