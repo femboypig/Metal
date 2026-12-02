@@ -412,42 +412,29 @@ private struct MetalIntelligenceScreen: View {
             let unit = min(1.14, max(0.82, geometry.size.width / 390))
             ZStack(alignment: .top) {
                 ScrollView {
-                    VStack(spacing: 0) {
-                        heading("Metal Intelligence", size: titleSize * unit)
-                        Text("Metal learns your music to make Your Vibe more personal.")
-                            .font(.system(size: bodySize * unit, weight: .medium))
-                            .lineSpacing(2)
-                            .foregroundStyle(secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: 250 * unit)
-                            .padding(.horizontal, 20)
-                            .padding(.top, 8 * unit)
+                    IntelligenceScreenLayout(viewportHeight: geometry.size.height, spacing: 16 * unit) {
+                        VStack(spacing: 8 * unit) {
+                            heading("Metal Intelligence", size: titleSize * unit)
+                            Text("Metal learns your music to make Your Vibe more personal.")
+                                .font(.system(size: bodySize * unit, weight: .medium))
+                                .lineSpacing(2)
+                                .foregroundStyle(secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: 250 * unit)
+                                .padding(.horizontal, 20)
+                        }
                         wave
                             .frame(height: 204 * unit)
                             .accessibilityHidden(true)
-                            .padding(.top, 6 * unit)
-                        heading("Indexing Library", size: sectionSize * unit)
-                        Text(state.status.subtitle)
-                            .font(.system(size: bodySize * unit))
-                            .foregroundStyle(secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 22)
-                            .padding(.top, 8 * unit)
-
-                        progress
-                            .padding(.top, 22 * unit)
-                            .padding(.horizontal, max(26, geometry.size.width * 0.124))
-
-                        progressNote(unit: unit)
-                        Spacer(minLength: 24 * unit)
+                        VStack(spacing: 0) {
+                            heading("Indexing Library", size: sectionSize * unit)
+                            progress(unit: unit)
+                                .padding(.top, 8 * unit)
+                                .padding(.horizontal, max(26, geometry.size.width * 0.124))
+                            progressNote(unit: unit)
+                        }
                         customize
-                        Spacer(minLength: 24 * unit)
-                        progressNote(unit: unit)
-                            .hidden()
-                            .accessibilityHidden(true)
                     }
-                    .padding(.top, max(73, 65 * unit))
-                    .frame(minHeight: geometry.size.height)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 470)
                     .frame(maxWidth: .infinity)
@@ -511,12 +498,16 @@ private struct MetalIntelligenceScreen: View {
         .padding(.top, 22)
     }
 
-    private var progress: some View {
+    private func progress(unit: CGFloat) -> some View {
         let fraction = state.status.fraction
         let percent = fraction.map { "\(Int($0 * 100))%" } ?? "—"
-        return VStack(spacing: 10) {
+        return VStack(spacing: 13 * unit) {
+            Text(state.status.subtitle)
+                .font(.system(size: bodySize * unit))
+                .foregroundStyle(secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Text(percent)
-                .font(.system(size: percentSize, weight: .semibold).monospacedDigit())
+                .font(.system(size: percentSize * unit, weight: .heavy).monospacedDigit())
                 .tracking(-0.6)
                 .foregroundStyle(fraction == nil ? secondary : paper)
             GeometryReader { geometry in
@@ -537,7 +528,7 @@ private struct MetalIntelligenceScreen: View {
             .accessibilityHidden(true)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Current indexing stage progress")
+        .accessibilityLabel(state.status.subtitle)
         .accessibilityValue(fraction == nil ? "Progress unavailable" : percent)
     }
 
@@ -583,6 +574,36 @@ private struct MetalIntelligenceScreen: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Customize")
         .accessibilityValue(mood.isEmpty ? "Your Vibe" : mood)
+    }
+}
+
+private struct IntelligenceScreenLayout: Layout {
+    let viewportHeight: CGFloat
+    let spacing: CGFloat
+
+    private func positions(in width: CGFloat?, subviews: Subviews) -> (sizes: [CGSize], top: [CGFloat], height: CGFloat) {
+        let proposal = ProposedViewSize(width: width, height: nil)
+        let sizes = subviews.map { $0.sizeThatFits(proposal) }
+        let waveTop = max(78 + sizes[0].height + spacing, viewportHeight / 2 - sizes[1].height / 2)
+        let indexingTop = waveTop + sizes[1].height + spacing
+        let indexingBottom = indexingTop + sizes[2].height
+        let gap = max(2 * spacing, (viewportHeight - indexingBottom - sizes[3].height) / 2)
+        let customizeTop = indexingBottom + gap
+        return (sizes, [waveTop - spacing - sizes[0].height, waveTop, indexingTop, customizeTop],
+                max(viewportHeight, customizeTop + sizes[3].height + gap))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let layout = positions(in: proposal.width, subviews: subviews)
+        return CGSize(width: proposal.width ?? layout.sizes.map(\.width).max() ?? 0, height: layout.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let layout = positions(in: bounds.width, subviews: subviews)
+        for index in subviews.indices {
+            subviews[index].place(at: CGPoint(x: bounds.midX, y: bounds.minY + layout.top[index]),
+                                  anchor: .top, proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
     }
 }
 
