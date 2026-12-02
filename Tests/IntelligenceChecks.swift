@@ -88,8 +88,10 @@ enum IntelligenceChecks {
         }
         let candidates = [candidate("a", unheard: false), candidate("b", unheard: false),
             candidate("neighbor", unheard: true), candidate("unrelated", unheard: true)]
-        let heldOutCatalog = catalog.merging(["neighbor": analysis([1, 0, 0]),
+        var heldOutCatalog = catalog.merging(["neighbor": analysis([1, 0, 0]),
             "unrelated": analysis([0, 0, 1])]) { left, _ in left }
+        let level = MusicDescriptor(id: IntegratedLoudness.descriptorID, value: -12, source: IntegratedLoudness.source)
+        heldOutCatalog["a"]?.survey = MusicSurvey(descriptors: [level])
         let heldOut = [first, second, rejected, event("neighbor", days: 0)]
         let result = MetalIntelligence.evaluate(candidates: candidates, analyses: heldOutCatalog,
             events: heldOut, splitAt: now - 10, vibe: .discover, k: 1)
@@ -118,6 +120,22 @@ enum IntelligenceChecks {
         expect(rolling?.count == 3 && (rolling?["expanded"]?.windows ?? 0) > 1)
         expect(rolling?.values.allSatisfy { (0...1).contains($0.recallAt10) && (0...1).contains($0.ndcgAt10) } == true)
         expect(audit.holdoutByVibe?.count == 4 && audit.diversityByVibe?.count == 4)
+        expect(audit.featureCandidatesBySource?["loudness"] == 1 && audit.featureCandidatesBySource?["truePeak"] == 0)
+        for mode in PulseVibe.allCases {
+            let baseline = audit.holdoutByVibe?[mode.rawValue]?["expanded"]
+            let ablation = audit.featureAblationByVibe?[mode.rawValue]?["without_loudness"]
+            expect(ablation != nil && baseline?.windows == ablation?.windows)
+            expect(audit.featureAblationByVibe?[mode.rawValue]?["without_truePeak"] == nil)
+        }
+        var levelProfile = profile
+        levelProfile.musicTaste.observe([level], reward: 4, currentSession: false)
+        let levelContext = IntelligenceRankingContext(candidates: candidates, profile: levelProfile,
+            analyses: heldOutCatalog, vibe: .forYou, now: now, previous: nil,
+            recent: [], reserved: [], upcoming: [], seed: 17)
+        let withLevel = levelContext.rank(.expanded).first { $0.trackID == "a" }
+        let withoutLevel = levelContext.rank(.expanded, omitting: .loudness).first { $0.trackID == "a" }
+        expect((withLevel?.contributions["DSP/tag acoustic"] ?? 0) > 0 && withoutLevel != nil)
+        expect(withoutLevel?.contributions["DSP/tag acoustic"] == nil)
         var afterWindow = candidate("future import", unheard: true)
         afterWindow.availableSince = now + 86_400
         let auditedFuture = IntelligenceRankingContext(candidates: candidates + [afterWindow], profile: profile,

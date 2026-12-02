@@ -1026,6 +1026,25 @@ struct IntelligenceRankComparison: Codable {
     var contributionCounts: [String: Int]?
     var holdoutByVibe: [String: [String: IntelligenceHoldout]]?
     var diversityByVibe: [String: [String: Double]]?
+    var featureAblationByVibe: [String: [String: IntelligenceHoldout]]?
+    var featureCandidatesBySource: [String: Int]?
+    var featureAblationScope: String?
+}
+
+enum IntelligenceFeatureSource: String, CaseIterable {
+    case basicPitch, yamnet, openUnmix, loudness, truePeak
+
+    func contains(_ descriptor: MusicDescriptor) -> Bool {
+        switch self {
+        case .basicPitch: return descriptor.source == "Basic Pitch"
+        case .yamnet: return descriptor.source == "Google YAMNet / AudioSet"
+        case .openUnmix: return VocalAnalysis.ids.contains(descriptor.id)
+        case .loudness: return descriptor.id == IntegratedLoudness.descriptorID
+        case .truePeak: return descriptor.id == TruePeakMeter.descriptorID
+        }
+    }
+
+    var resultKey: String { "without_" + rawValue }
 }
 
 struct IntelligenceHoldout: Codable {
@@ -1071,7 +1090,12 @@ struct IntelligenceRankingContext {
         return mood.boost(score: Double(tag.value), threshold: threshold, reliability: Double(confidence))
     }
 
-    func rank(_ variant: Variant) -> [IntelligenceRankItem] {
+    func rank(_ variant: Variant, omitting source: IntelligenceFeatureSource? = nil) -> [IntelligenceRankItem] {
+        rank(variant, omitting: source, evidenceCache: [:])
+    }
+
+    private func rank(_ variant: Variant, omitting source: IntelligenceFeatureSource?,
+                      evidenceCache: [String: MetalIntelligence.Evidence]) -> [IntelligenceRankItem] {
         var evidenceByID: [String: MetalIntelligence.Evidence] = [:]
         var components: [String: [String: Double]] = [:]
         var adjustment: [String: Double] = [:]
@@ -1087,14 +1111,22 @@ struct IntelligenceRankingContext {
                 if let score = moodScore(mood, candidate: candidate) { parts["Mood · " + mood.rawValue] = score }
             }
             eligible.append(candidate)
-            if variant != .legacy, let analysis = analyses[candidate.id],
-               !analysis.embedding.isEmpty || (variant == .expanded &&
-                   (analysis.descriptorCount > 0 || analysis.lyricEmbedding?.isEmpty == false)) {
-                let evidence = MetalIntelligence.evidence(for: analysis, id: candidate.id,
-                    profile: profile, includeDescriptors: variant == .expanded)
-                parts.merge(MetalIntelligence.rankingComponents(evidence, candidate: candidate, vibe: vibe,
-                    profile: profile, now: now, includeDescriptors: variant == .expanded), uniquingKeysWith: +)
-                evidenceByID[candidate.id] = evidence
+            if variant != .legacy, let analysis = analyses[candidate.id] {
+                let filtered = source.map { omitted in
+                    (analysis.acousticDescriptors + (analysis.tags ?? [])).filter { !omitted.contains($0) }
+                }
+                let hasFeatures = variant == .expanded && (analysis.lyricEmbedding?.isEmpty == false ||
+                    (filtered.map { !$0.isEmpty } ?? (analysis.descriptorCount > 0)))
+                if !analysis.embedding.isEmpty || hasFeatures {
+                    var evidence = evidenceCache[candidate.id] ?? MetalIntelligence.evidence(for: analysis, id: candidate.id,
+                        profile: profile, includeDescriptors: variant == .expanded)
+                    if variant == .expanded, let filtered {
+                        evidence.features = profile.musicTaste.contributions(filtered)
+                    }
+                    parts.merge(MetalIntelligence.rankingComponents(evidence, candidate: candidate, vibe: vibe,
+                        profile: profile, now: now, includeDescriptors: variant == .expanded), uniquingKeysWith: +)
+                    evidenceByID[candidate.id] = evidence
+                }
             }
             if !parts.isEmpty {
                 components[candidate.id] = parts
@@ -1113,12 +1145,14 @@ struct IntelligenceRankingContext {
         return selected
     }
 
-    private func holdout() -> [String: [String: IntelligenceHoldout]] {
+    private func holdout(sources: [IntelligenceFeatureSource]) -> [String: [String: IntelligenceHoldout]] {
         let ordered = events.sorted { $0.timestamp < $1.timestamp }
         guard ordered.count >= 24 else { return [:] }
         let cutoff = ordered.count * 4 / 5
         let windowSize = max(5, (ordered.count - cutoff + 5) / 6)
-        let variants: [(String, Variant)] = [("legacy", .legacy), ("mert", .mert), ("expanded", .expanded)]
+        let variants: [(String, Variant, IntelligenceFeatureSource?)] =
+            [("legacy", .legacy, nil), ("mert", .mert, nil), ("expanded", .expanded, nil)]
+            + sources.map { ($0.resultKey, .expanded, $0) }
         var totals: [PulseVibe: [String: (recall: Double, ndcg: Double)]] = [:]
         var relevantTracks = Set<String>()
         var interactions = 0
@@ -1175,13 +1209,19 @@ struct IntelligenceRankingContext {
             }
             let learned = MetalIntelligence.fit(events: prefix, analyses: analyses, favorites: favorites,
                 previous: prior, now: date, hour: first.hour, weekday: first.weekday, favoriteChanges: changes)
+            let evidenceCache = Dictionary(historicalCandidates.compactMap { candidate
+                -> (String, MetalIntelligence.Evidence)? in
+                guard let analysis = analyses[candidate.id] else { return nil }
+                return (candidate.id, MetalIntelligence.evidence(for: analysis, id: candidate.id, profile: learned))
+            }, uniquingKeysWith: { first, _ in first })
             let recentTracks = prefix.suffix(40).map(\.filename)
             for mode in PulseVibe.allCases {
                 let replay = IntelligenceRankingContext(candidates: historicalCandidates, profile: learned, analyses: analyses,
                     vibe: mode, now: date, previous: prior, recent: recentTracks,
                     reserved: Set(prior.map { [$0] } ?? []), upcoming: [], seed: seed ^ UInt64(start))
-                for (name, variant) in variants {
-                    let metrics = MetalIntelligence.metrics(ranked: replay.rank(variant).map(\.trackID), relevant: relevant, k: 10)
+                for (name, variant, source) in variants {
+                    let ranked = replay.rank(variant, omitting: source, evidenceCache: evidenceCache)
+                    let metrics = MetalIntelligence.metrics(ranked: ranked.map(\.trackID), relevant: relevant, k: 10)
                     let previous = totals[mode]?[name] ?? (0, 0)
                     totals[mode, default: [:]][name] = (previous.recall + metrics.recall, previous.ndcg + metrics.ndcg)
                 }
@@ -1199,7 +1239,14 @@ struct IntelligenceRankingContext {
     func comparison() -> IntelligenceRankComparison {
         let outputs = rank(.expanded)
         let candidateAnalyses = candidates.compactMap { analyses[$0.id] }
-        let evaluations = holdout()
+        let sourceCounts = IntelligenceFeatureSource.allCases.map { source in
+            (source, candidateAnalyses.filter {
+                ($0.acousticDescriptors + ($0.tags ?? [])).contains(where: source.contains)
+            }.count)
+        }
+        let evaluations = holdout(sources: sourceCounts.filter { $0.1 > 0 }.map { $0.0 })
+        let baseline = evaluations.mapValues { $0.filter { !$0.key.hasPrefix("without_") } }
+        let ablations = evaluations.mapValues { $0.filter { $0.key.hasPrefix("without_") } }
         var diversity: [String: [String: Double]] = [:]
         let byID = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let recentIDs = Set(recent.suffix(40))
@@ -1219,11 +1266,14 @@ struct IntelligenceRankingContext {
         }
         let counts = outputs.flatMap { $0.contributions.filter { abs($0.value) > 1e-8 }.map(\.key) }
         return IntelligenceRankComparison(seed: seed, candidates: candidates.count, vibe: vibe.title,
-            legacy: rank(.legacy), mert: rank(.mert), expanded: outputs, holdout: evaluations[vibe.rawValue],
+            legacy: rank(.legacy), mert: rank(.mert), expanded: outputs, holdout: baseline[vibe.rawValue],
             mertCandidates: candidateAnalyses.filter { !$0.embedding.isEmpty }.count,
             featureCandidates: candidateAnalyses.filter { $0.descriptorCount > 0 || $0.lyricEmbedding?.isEmpty == false }.count,
             contributionCounts: Dictionary(grouping: counts, by: { $0 }).mapValues(\.count),
-            holdoutByVibe: evaluations, diversityByVibe: diversity)
+            holdoutByVibe: baseline, diversityByVibe: diversity,
+            featureAblationByVibe: ablations, featureCandidatesBySource: Dictionary(uniqueKeysWithValues:
+                sourceCounts.map { ($0.0.rawValue, $0.1) }),
+            featureAblationScope: "Retrospective replay with the current audio index and preferences learned only before each evaluation window.")
     }
 }
 

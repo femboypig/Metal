@@ -142,8 +142,10 @@ private final class MetalIntelligenceController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .black
+        let background = owner?.primaryBackgroundColor() ?? .systemBackground
+        view.backgroundColor = background
         let host = UIHostingController(rootView: MetalIntelligenceScreen(state: screen,
+            background: Color(uiColor: background), paper: Color(uiColor: owner?.primaryTextColor() ?? .label),
             share: { [weak self] in self?.export() }, close: { [weak self] in self?.dismiss(animated: true) },
             changeMood: { [weak self] mood in self?.owner?.setIntelligenceMood(mood) ?? false }))
         addChild(host)
@@ -388,18 +390,20 @@ private final class MetalIntelligenceScreenState: ObservableObject {
 
 private struct MetalIntelligenceScreen: View {
     @ObservedObject var state: MetalIntelligenceScreenState
+    let background: Color
+    let paper: Color
     let share: () -> Void
     let close: () -> Void
     let changeMood: (PulseMood?) -> Bool
     @State private var unavailableMood: PulseMood?
     @AppStorage(PulseMood.preferenceKey) private var mood = ""
-    @ScaledMetric(relativeTo: .title) private var titleSize = 25.0
+    @ScaledMetric(relativeTo: .title) private var titleSize = 29.0
     @ScaledMetric(relativeTo: .title2) private var sectionSize = 22.5
     @ScaledMetric(relativeTo: .body) private var bodySize = 14.0
     @ScaledMetric(relativeTo: .largeTitle) private var percentSize = 27.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let secondary = Color(white: 0.73)
+    private var secondary: Color { paper.opacity(0.68) }
     private let pink = Color(red: 1, green: 0.49, blue: 0.96)
     private let purple = Color(red: 0.52, green: 0.17, blue: 0.98)
 
@@ -411,7 +415,7 @@ private struct MetalIntelligenceScreen: View {
                     VStack(spacing: 0) {
                         heading("Metal Intelligence", size: titleSize * unit)
                         Text("Metal learns your music to make Your Vibe more personal.")
-                            .font(.system(size: bodySize * unit))
+                            .font(.system(size: bodySize * unit, weight: .medium))
                             .lineSpacing(2)
                             .foregroundStyle(secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -451,8 +455,8 @@ private struct MetalIntelligenceScreen: View {
                 toolbar
             }
         }
-        .background(Color.black.ignoresSafeArea())
-        .foregroundStyle(Color.white)
+        .background(background.ignoresSafeArea())
+        .foregroundStyle(paper)
         .preferredColorScheme(.dark)
         .alert("Mood unavailable", isPresented: Binding(
             get: { unavailableMood != nil }, set: { if !$0 { unavailableMood = nil } })) {
@@ -480,28 +484,20 @@ private struct MetalIntelligenceScreen: View {
 
     private func heading(_ title: String, size: CGFloat) -> some View {
         Text(title)
-            .font(.system(size: size, weight: .heavy))
-            .tracking(-0.45)
+            .font(.custom(UIFont(name: "Fraunces72pt-Bold", size: size)?.fontName ?? "Georgia-Bold", fixedSize: size))
+            .tracking(-0.65)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 20)
             .accessibilityAddTraits(.isHeader)
     }
 
     private var toolbar: some View {
-        ZStack(alignment: .topTrailing) {
-            Button(action: close) {
-                Capsule()
-                    .fill(Color(white: 0.45))
-                    .frame(width: 54, height: 3.5)
-                    .frame(width: 82, height: 38)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close Metal Intelligence")
-            .frame(maxWidth: .infinity)
-            .padding(.top, -9)
-
-            IntelligenceShareButton(exporting: state.exporting, action: share)
+        HStack {
+            IntelligenceToolbarButton(symbol: "xmark", label: "Close Metal Intelligence", action: close)
+                .frame(width: 44, height: 44)
+            Spacer()
+            IntelligenceToolbarButton(symbol: "square.and.arrow.up", label: "Share diagnostic report",
+                exporting: state.exporting, action: share)
                 .frame(width: 44, height: 44)
                 .overlay {
                     if state.exporting {
@@ -511,9 +507,9 @@ private struct MetalIntelligenceScreen: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .padding(.top, 22)
-                .padding(.trailing, 14)
         }
+        .padding(.horizontal, 14)
+        .padding(.top, 22)
     }
 
     private var progress: some View {
@@ -521,22 +517,21 @@ private struct MetalIntelligenceScreen: View {
         let percent = fraction.map { "\(Int($0 * 100))%" } ?? "—"
         return VStack(spacing: 10) {
             Text(percent)
-                .font(.system(size: percentSize, weight: .heavy).monospacedDigit())
+                .font(.system(size: percentSize, weight: .semibold).monospacedDigit())
                 .tracking(-0.6)
-                .foregroundStyle(fraction == nil ? secondary : .white)
+                .foregroundStyle(fraction == nil ? secondary : paper)
             GeometryReader { geometry in
                 let height = geometry.size.height
                 let width = geometry.size.width
                 let fill = width * (fraction ?? 0)
                 ZStack(alignment: .leading) {
-                    Rectangle()
-                        .fill(Color(red: 0.16, green: 0.14, blue: 0.17))
-                    Rectangle()
+                    Capsule().fill(paper.opacity(0.13))
+                    Capsule()
                         .fill(LinearGradient(colors: [purple, Color(red: 0.86, green: 0.22, blue: 0.99), pink],
                             startPoint: .leading, endPoint: .trailing))
                         .frame(width: fill, height: height)
                 }
-                .clipped()
+                .clipShape(Capsule())
             }
             .frame(height: 15)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: fraction)
@@ -592,8 +587,10 @@ private struct MetalIntelligenceScreen: View {
     }
 }
 
-private struct IntelligenceShareButton: UIViewRepresentable {
-    let exporting: Bool
+private struct IntelligenceToolbarButton: UIViewRepresentable {
+    let symbol: String
+    let label: String
+    var exporting = false
     let action: () -> Void
 
     final class Coordinator {
@@ -611,7 +608,7 @@ private struct IntelligenceShareButton: UIViewRepresentable {
         button.addAction(UIAction { [weak coordinator = context.coordinator] _ in
             coordinator?.action()
         }, for: .touchUpInside)
-        button.accessibilityLabel = "Share diagnostic report"
+        button.accessibilityLabel = label
         var configuration: UIButton.Configuration
         if #available(iOS 26.0, *) {
             configuration = .glass()
@@ -620,7 +617,7 @@ private struct IntelligenceShareButton: UIViewRepresentable {
         }
         configuration.cornerStyle = .capsule
         configuration.baseForegroundColor = .white
-        configuration.image = UIImage(systemName: "square.and.arrow.up")
+        configuration.image = UIImage(systemName: symbol)
         configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)
         button.configuration = configuration
         return button
@@ -628,12 +625,11 @@ private struct IntelligenceShareButton: UIViewRepresentable {
 
     func updateUIView(_ button: UIButton, context: Context) {
         context.coordinator.action = action
-        let image = exporting ? nil : UIImage(systemName: "square.and.arrow.up")
         if (button.configuration?.image == nil) != exporting {
-            button.configuration?.image = image
+            button.configuration?.image = exporting ? nil : UIImage(systemName: symbol)
         }
         button.isUserInteractionEnabled = !exporting
-        button.accessibilityLabel = exporting ? "Preparing report" : "Share diagnostic report"
+        button.accessibilityLabel = exporting ? "Preparing report" : label
     }
 }
 
