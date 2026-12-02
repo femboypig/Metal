@@ -15,7 +15,7 @@ from train_music_tags import catalog, metrics, verify_artist_splits
 CANDIDATES = {
     "Genre": ["house", "rap", "trap", "phonk", "indie", "alternative", "metal", "punk", "rnb", "experimental"],
     "Instrument": ["strings", "brass", "drummachine", "percussion"],
-    "Mood": ["melancholic", "nostalgic", "sad", "euphoric", "anxious", "aggressive", "romantic", "serene",
+    "Mood": ["calm", "energetic", "melancholic", "nostalgic", "sad", "euphoric", "anxious", "aggressive", "romantic", "serene",
              "tense", "dark", "atmospheric"],
 }
 PREFIXES = {"Genre": "genre", "Instrument": "instrument", "Mood": "mood/theme"}
@@ -56,8 +56,10 @@ def main():
     parser.add_argument("--mood-expansion", action="store_true", help="expand with exact Energetic, Calm and Sad labels")
     parser.add_argument("--balanced-label", action="append", default=[],
                         help="compare positive-class weights using validation average precision for this label")
+    parser.add_argument("--focused-cohorts", type=Path,
+                        help="additional training samples and separate test cohorts from prepare_music_probes.py")
     args = parser.parse_args()
-    args.expand |= args.mood_expansion
+    args.expand |= args.mood_expansion or args.focused_cohorts is not None
     torch.manual_seed(2044)
     torch.set_num_threads(3)
     records = catalog(args.corpus)
@@ -71,10 +73,17 @@ def main():
             if vec.ndim == 2 and vec.shape[1] == 1536 and len(vec):
                 vectors[path] = vec.astype(np.float32)
     prior = json.loads(args.manifest.read_text())
-    released = {item["label"] for item in prior.get("supplementalProbes", [])} if args.expand else set()
+    released = set(prior["labels"])
+    if args.expand:
+        released.update(item["label"] for item in prior.get("supplementalProbes", []))
+    cohorts = json.loads(args.focused_cohorts.read_text()) if args.focused_cohorts else None
+    baseline = {fold: set(files) for fold, files in cohorts["baseline"].items()} if cohorts else {}
+    focused_train = {name for folds in cohorts["added"].values() for name in folds["train"]} if cohorts else set()
     report = []
     for group, names in ({"Mood": ["energetic", "calm", "sad"]} if args.mood_expansion else CANDIDATES).items():
-        partitions = [[p for p in vectors if records[p].get(group, (None,))[0] == split]
+        partitions = [[p for p in vectors if records[p].get(group, (None,))[0] == split
+                       and (not cohorts or Path(p).name in baseline[split]
+                            or (split == "train" and Path(p).name in focused_train))]
                       for split in ("train", "val", "test")]
         train_windows, val_windows, test_windows = [[vectors[p] for p in part] for part in partitions]
         for name in names:
@@ -102,6 +111,18 @@ def main():
             v = metrics(val, yv, threshold)
             t = metrics(predict(model, test_windows), yt, threshold)
             print(label, "validation", v, "test", t)
+            companion = None
+            if cohorts and label in cohorts["added"]:
+                extra = set(cohorts["added"][label]["test"])
+                extra -= baseline["test"]
+                qualified = [p for p in vectors if records[p].get(group, (None,))[0] == "test"
+                             and Path(p).name in extra]
+                if qualified:
+                    scores = predict(model, [vectors[p] for p in qualified])
+                    truth = np.array([label in records[p][group][1] for p in qualified])
+                    companion = {"positives": int(truth.sum()), "samples": len(truth),
+                                 "recallAtValidationThreshold": float(np.mean(scores[truth] >= threshold)) if truth.any() else 0}
+                    print(label, "independent focused positives", companion)
             if (v["AUROC"] < .62 or v["AP"] <= float(yv.mean()) + .04
                 or v["F1_at_validation_threshold"] < .24 or t["AUROC"] < .65
                 or t["AP"] <= float(yt.mean()) + .04 or t["F1_at_validation_threshold"] < .22):
@@ -110,10 +131,14 @@ def main():
                            "bias": float(model.bias.detach()[0]), "trainingTracks": len(y),
                            "validationThreshold": threshold, "validation": v, "test": t,
                            "architecture": f"linear, positive-class weight exponent {balance:g}, L2 {regularizer:g}"})
+            if companion is not None:
+                report[-1]["focusedTest"] = companion
     if not report:
         raise ValueError("No supplemental probe passed the release gate")
     if args.expand:
-        prior["supplementalRevision"] = "mtg-jamendo-mert-supplemental-v3"
+        previous = (prior.get("supplementalRevision") or "").rsplit("-v", 1)[-1]
+        version = int(previous) + 1 if previous.isdigit() else 3
+        prior["supplementalRevision"] = f"mtg-jamendo-mert-supplemental-v{version}"
     else:
         prior["supplementalRevision"] = "mtg-jamendo-mert-supplemental-v2" if args.balanced_label else "mtg-jamendo-mert-supplemental-v1"
     metadata = [{k: v for k, v in row.items() if k not in ("weights", "bias")} for row in report]
