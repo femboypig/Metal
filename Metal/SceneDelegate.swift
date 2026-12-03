@@ -111,7 +111,6 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         flush = application.beginBackgroundTask(withName: "Save playback state", expirationHandler: finish)
         LocalStateFiles.whenWritesFinish(finish)
-        (UIApplication.shared.delegate as? AppDelegate)?.saveContext()
     }
 
 

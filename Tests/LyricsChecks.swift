@@ -218,6 +218,13 @@ import Foundation
   _ = try await (sharedFirst, sharedSecond)
   let sharedCalls = await sharedProvider.calls
   precondition(sharedCalls == 1, "Provider searches for the same recording must be coalesced")
+  let cappedProvider = TestLyricsProvider()
+  let capped = LyricsProviderManager(providers: [("One", cappedProvider), ("Two", cappedProvider)])
+  async let capFirst = capped.search(query)
+  async let capSecond = capped.search(LyricsQuery(title: "Distinct", artist: "Artist", album: "", duration: 200))
+  _ = try await (capFirst, capSecond)
+  let capPeak = await cappedProvider.peak
+  precondition(capPeak == 2, "All searches must share the same two provider slots")
   do {
    _ = try await LyricsProviderManager(providers: []).searchDetailed(query)
    preconditionFailure("An empty registry must never look like a successful search with no lyrics")
@@ -317,6 +324,8 @@ import Foundation
 
 actor TestLyricsProvider: LyricsProvider {
  var calls = 0
+ private var active = 0
+ private(set) var peak = 0
  private var startWaiters: [CheckedContinuation<Void, Never>] = []
  func waitUntilStarted() async {
   if calls > 0 { return }
@@ -324,6 +333,9 @@ actor TestLyricsProvider: LyricsProvider {
  }
  func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {
   calls += 1
+  active += 1
+  peak = max(active, peak)
+  defer { active -= 1 }
   let waiters = startWaiters; startWaiters = []
   for waiter in waiters { waiter.resume() }
   try await Task.sleep(nanoseconds: 150_000_000)

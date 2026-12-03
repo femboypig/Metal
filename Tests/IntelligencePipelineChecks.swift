@@ -101,6 +101,13 @@ enum IntelligencePipelineChecks {
         try LocalAudioFiles.copy(audio, into: library)
         let imported = try LocalAudioFiles.urls(in: library)
         precondition(imported.count == 1 && imported[0].lastPathComponent == audio.lastPathComponent)
+        let collisionLibrary = root.appendingPathComponent("Collision")
+        try FileManager.default.createDirectory(at: collisionLibrary, withIntermediateDirectories: false)
+        let original = collisionLibrary.appendingPathComponent(audio.lastPathComponent)
+        try Data("keep this file".utf8).write(to: original)
+        let copy = try LocalAudioFiles.copy(audio, into: collisionLibrary)
+        precondition(copy != original && copy.pathExtension == "wav")
+        precondition(try! Data(contentsOf: original) == Data("keep this file".utf8))
         let conditions = Conditions()
         var initial: IntelligenceIndexer? = IntelligenceIndexer(prefersCPU: true, environment: conditions.current)
         let id = audio.lastPathComponent

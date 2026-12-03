@@ -7,7 +7,7 @@ enum ListeningHistoryChecks {
         defer { try? FileManager.default.removeItem(at: url) }
         guard case .missing = LocalStateFiles.read([String].self, at: url) else { fatalError("Expected missing state") }
         LocalStateFiles.save(["original"], at: url)
-        guard case .found(["original"]) = LocalStateFiles.read([String].self, at: url) else {
+        guard case let .found(persisted) = LocalStateFiles.read([String].self, at: url), persisted == ["original"] else {
             fatalError("Writes must be visible to subsequent reads")
         }
         let damaged = Data("invalid JSON".utf8)

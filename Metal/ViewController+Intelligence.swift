@@ -252,6 +252,7 @@ extension ViewController {
             self.lastMixExtensionAttempt = nil
             self.intelligenceRanking = nil
             self.pulseContinuationRequest = nil
+            self.pulseActivationRequest = nil
             self.intelligenceDetails.removeAll()
             self.intelligenceDetailOrder.removeAll()
             self.saveListeningTelemetry()

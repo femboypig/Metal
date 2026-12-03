@@ -131,16 +131,12 @@ extension ViewController {
     }
     func setLyricsVisible(_ visible: Bool) {
         lyricsVisible = visible
-        let changes = {
-            self.coverCarouselContainer.isHidden = visible
-            self.coverCarouselContainer.accessibilityElementsHidden = visible
-            self.lyricsView.isHidden = !visible
-        }
-        if UIAccessibility.isReduceMotionEnabled { changes() }
-        else { UIView.transition(with: coverCarouselContainer.superview!, duration: 0.18,
-            options: [.transitionCrossDissolve, .allowAnimatedContent], animations: changes) }
-        if visible { loadLyrics(); beginAutomaticLyricsSync() }
-        else {
+        if visible {
+            loadLyrics()
+            showLyricsSurface(!lyricsLoading)
+            beginAutomaticLyricsSync()
+        } else {
+            showLyricsSurface(false)
             if lyricsLoading {
                 lyricsTask?.cancel()
                 lyricsTask = nil
@@ -150,6 +146,20 @@ extension ViewController {
             applyCarouselLayout(isPlaying: audioPlayer?.isPlaying == true, animated: false)
         }
         updatePlayerOptionsMenu()
+    }
+
+    private func showLyricsSurface(_ visible: Bool) {
+        guard lyricsView.isHidden == visible else { return }
+        let changes = {
+            self.coverCarouselContainer.isHidden = visible
+            self.coverCarouselContainer.accessibilityElementsHidden = visible
+            self.lyricsView.isHidden = !visible
+        }
+        if UIAccessibility.isReduceMotionEnabled || coverCarouselContainer.superview == nil { changes() }
+        else if let container = coverCarouselContainer.superview {
+            UIView.transition(with: container, duration: 0.18,
+                options: [.transitionCrossDissolve, .allowAnimatedContent], animations: changes)
+        }
     }
     func updateLyrics() {
         guard lyricsVisible else { return }
@@ -163,9 +173,10 @@ extension ViewController {
         cancelOnDeviceLyricsSync()
         lyricsGeneration += 1
         let generation = lyricsGeneration
+        let retainDisplayedLyrics = force && lyricsTrackURL == track.url && lyricsView.document != nil
         lyricsTrackURL = track.url; lyricsIdentity = ""
         lyricsLoading = true
-        lyricsView.display(nil, loading: true)
+        if !retainDisplayedLyrics { lyricsView.display(nil, loading: true) }
         lyricsTask = Task { [weak self] in
             let query = self?.lyricsQuery(for: track) ?? LyricsQuery(title: track.title, artist: track.artist, album: "", duration: track.duration)
             let result = await LyricsService.shared.load(url: track.url, query: query, force: force)
@@ -175,6 +186,7 @@ extension ViewController {
             if let document = result.1 { self.indexIntelligenceLyrics(track: track, document: document) }
             self.lyricsView.display(result.1, state: result.2)
             self.lyricsView.update(time: self.audioPlayer?.currentTime ?? 0)
+            self.showLyricsSurface(self.lyricsVisible)
             if self.audioPlayer?.isPlaying == true && self.updateTimer?.isValid != true { self.startTimer() }
             self.updatePlayerOptionsMenu()
             self.beginAutomaticLyricsSync()

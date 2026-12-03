@@ -764,25 +764,32 @@ extension ViewController {
         }
         let songsDir = songsDirectoryURL
 
-        var imported = Set<String>()
-        for url in urls {
-            let shouldAccess = url.startAccessingSecurityScopedResource()
-            do {
-                try LocalAudioFiles.copy(url, into: songsDir)
-                imported.insert(url.lastPathComponent)
-                trackImportedAt[url.lastPathComponent] = Date().timeIntervalSince1970
-            } catch {
-                print("Failed to import audio: \(error)")
+        libraryImportQueue.async { [weak self] in
+            var imported = Set<String>()
+            for url in urls {
+                let shouldAccess = url.startAccessingSecurityScopedResource()
+                defer { if shouldAccess { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let destination = try LocalAudioFiles.copy(url, into: songsDir)
+                    imported.insert(destination.lastPathComponent)
+                } catch {
+                    print("Failed to import audio: \(error)")
+                }
             }
-
-            if shouldAccess {
-                url.stopAccessingSecurityScopedResource()
+            let completed = imported
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard !completed.isEmpty else {
+                    self.showToast(message: "Could not import music", success: false)
+                    return
+                }
+                let now = Date().timeIntervalSince1970
+                for id in completed where self.trackImportedAt[id] == nil { self.trackImportedAt[id] = now }
+                self.loadLocalTracks()
+                IntelligenceBackgroundAnalysis.shared.didImport(completed)
+                self.showToast(message: "Imported \(completed.count) song(s)", success: true)
             }
         }
-
-        loadLocalTracks()
-        IntelligenceBackgroundAnalysis.shared.didImport(imported)
-        showToast(message: "Imported \(imported.count) song(s)", success: true)
     }
 
     func removeFromPlaylist(track: Track, name: String) {

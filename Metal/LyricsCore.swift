@@ -243,10 +243,21 @@ actor LyricsInFlight<Value> {
 actor LyricsStore {
     struct Entry: Codable { var cached: LyricsDocument?; var imported: LyricsDocument?; var checked: Date?; var adjustment: Double = 0; var results: [String: LyricsDocument]?; var selected: String?; var offsets: [String: Double]?; var lookupSignature: String?; var searchOverride: LyricsSearchMetadata?; var syncAttempt: LyricsSyncAttempt? }
     let directory: URL
+    private var unreadableEntries = Set<String>()
     init(directory: URL) { self.directory = directory; try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
     func read(_ id: String) -> Entry {
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent(id + ".json")),
-              var entry = try? JSONDecoder().decode(Entry.self, from: data) else { return Entry() }
+        var entry: Entry
+        do {
+            let data = try Data(contentsOf: directory.appendingPathComponent(id + ".json"))
+            entry = try JSONDecoder().decode(Entry.self, from: data)
+            unreadableEntries.remove(id)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            unreadableEntries.remove(id)
+            return Entry()
+        } catch {
+            if unreadableEntries.insert(id).inserted { print("Metal preserved an unreadable Lyrics record: \(error)") }
+            return Entry()
+        }
         if entry.offsets == nil && entry.adjustment != 0 {
             let key = entry.imported != nil ? "imported" : entry.cached?.resultKey ?? "legacy"
             entry.offsets = [key: entry.adjustment]; entry.adjustment = 0
@@ -273,8 +284,9 @@ actor LyricsStore {
         guard entry.searchOverride == searchOverride else { return }
         for doc in alternatives {
             guard let key = doc.resultKey else { continue }
+            let previous = entry.results?[key]
             if entry.results == nil { entry.results = [:] }
-            entry.results?[key] = retainingTiming(doc, from: entry.results?[key])
+            entry.results?[key] = retainingTiming(doc, from: previous)
         }
         if let selected {
             let key = selected.resultKey
@@ -373,7 +385,10 @@ actor LyricsStore {
         doc?.offset += entry.offsets?[key] ?? entry.adjustment
         return doc
     }
-    func write(_ entry: Entry, id: String) throws { try JSONEncoder().encode(entry).write(to: directory.appendingPathComponent(id + ".json"), options: .atomic) }
+    func write(_ entry: Entry, id: String) throws {
+        guard !unreadableEntries.contains(id) else { throw CocoaError(.fileWriteNoPermission) }
+        try JSONEncoder().encode(entry).write(to: directory.appendingPathComponent(id + ".json"), options: .atomic)
+    }
 }
 
 enum LyricsFollowPolicy {

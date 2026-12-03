@@ -44,7 +44,6 @@
 		04C749222FEFF60C00B62262 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C749212FEFF60C00B62262 /* SceneDelegate.swift */; };
 		04C749242FEFF60C00B62262 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C749232FEFF60C00B62262 /* ViewController.swift */; };
 		04C749272FEFF60C00B62262 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 04C749252FEFF60C00B62262 /* Main.storyboard */; };
-		04C7492A2FEFF60C00B62262 /* Metal.xcdatamodeld in Sources */ = {isa = PBXBuildFile; fileRef = 04C749282FEFF60C00B62262 /* Metal.xcdatamodeld */; };
 		04C7492C2FEFF60E00B62262 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 04C7492B2FEFF60E00B62262 /* Assets.xcassets */; };
 		04C7492F2FEFF60E00B62262 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 04C7492D2FEFF60E00B62262 /* LaunchScreen.storyboard */; };
 		F10000000000000000000001 /* DrukWideBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* DrukWideBold.ttf */; };
@@ -152,7 +151,6 @@
 		04C749212FEFF60C00B62262 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		04C749232FEFF60C00B62262 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		04C749262FEFF60C00B62262 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
-		04C749292FEFF60C00B62262 /* Metal.xcdatamodel */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcdatamodel; path = Metal.xcdatamodel; sourceTree = "<group>"; };
 		04C7492B2FEFF60E00B62262 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		04C7492E2FEFF60E00B62262 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		04C749302FEFF60E00B62262 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -317,7 +315,6 @@
 				04C7492B2FEFF60E00B62262 /* Assets.xcassets */,
 				04C7492D2FEFF60E00B62262 /* LaunchScreen.storyboard */,
 				04C749302FEFF60E00B62262 /* Info.plist */,
-				04C749282FEFF60C00B62262 /* Metal.xcdatamodeld */,
 				F10000000000000000000002 /* DrukWideBold.ttf */,
 			);
 			path = Metal;
@@ -515,7 +512,6 @@
 				04C70E9B52FD56029627DD4A /* ViewController+TableView.swift in Sources */,
 				04C73A70623B584C9196D8A9 /* ViewController+Gestures.swift in Sources */,
 				04C749242FEFF60C00B62262 /* ViewController.swift in Sources */,
-				04C7492A2FEFF60C00B62262 /* Metal.xcdatamodeld in Sources */,
 				04C749202FEFF60C00B62262 /* AppDelegate.swift in Sources */,
 				04C749222FEFF60C00B62262 /* SceneDelegate.swift in Sources */,
 			);
@@ -807,18 +803,6 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCVersionGroup section */
-		04C749282FEFF60C00B62262 /* Metal.xcdatamodeld */ = {
-			isa = XCVersionGroup;
-			children = (
-				04C749292FEFF60C00B62262 /* Metal.xcdatamodel */,
-			);
-			currentVersion = 04C749292FEFF60C00B62262 /* Metal.xcdatamodel */;
-			path = Metal.xcdatamodeld;
-			sourceTree = "<group>";
-			versionGroupType = wrapper.xcdatamodel;
-		};
-/* End XCVersionGroup section */
 	};
 	rootObject = 04C749142FEFF60C00B62262 /* Project object */;
 }

@@ -24,19 +24,29 @@ enum LocalAudioFiles {
         }, uniquingKeysWith: { first, _ in first })
     }
 
-    static func copy(_ source: URL, into directory: URL) throws {
+    @discardableResult
+    static func copy(_ source: URL, into directory: URL) throws -> URL {
         let files = FileManager.default
-        let destination = directory.appendingPathComponent(source.lastPathComponent)
-        guard source.standardizedFileURL != destination.standardizedFileURL else { return }
+        guard extensions.contains(source.pathExtension.lowercased()),
+              try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw CocoaError(.fileReadUnsupportedScheme)
+        }
+        var destination = directory.appendingPathComponent(source.lastPathComponent)
+        if source.standardizedFileURL == destination.standardizedFileURL { return destination }
+        let stem = source.deletingPathExtension().lastPathComponent
+        let suffix = source.pathExtension
+        var copyNumber = 2
+        while files.fileExists(atPath: destination.path) {
+            if files.contentsEqual(atPath: source.path, andPath: destination.path) { return destination }
+            destination = directory.appendingPathComponent("\(stem) (\(copyNumber))").appendingPathExtension(suffix)
+            copyNumber += 1
+        }
         let staging = directory.appendingPathComponent(".import-" + UUID().uuidString)
         defer { try? files.removeItem(at: staging) }
         try files.copyItem(at: source, to: staging)
         try files.setAttributes([.modificationDate: Date()], ofItemAtPath: staging.path)
-        if files.fileExists(atPath: destination.path) {
-            _ = try files.replaceItemAt(destination, withItemAt: staging, options: .usingNewMetadataOnly)
-        } else {
-            try files.moveItem(at: staging, to: destination)
-        }
+        try files.moveItem(at: staging, to: destination)
+        return destination
     }
 }
 
