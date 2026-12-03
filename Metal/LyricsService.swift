@@ -23,16 +23,40 @@ actor LyricsService {
         if let manager { return try await manager.search(query) }
         return try await provider.search(query)
     }
-    var revisions: [String: Int] = [:]
-    var requests: [String: Task<(LyricsDocument?, LyricsLookupState), Never>] = [:]
+    private let requests = LyricsInFlight<(LyricsDocument?, LyricsLookupState)>()
+    private struct FileIdentity {
+        let size: Int
+        let modified: Date
+        let value: String
+    }
+    private var identities: [URL: FileIdentity] = [:]
+
     static func identity(_ url: URL) throws -> String {
-        // Streaming content fingerprint survives a rename and does not load the audio file into RAM.
-        let handle = try FileHandle(forReadingFrom: url); defer { try? handle.close() }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
         var hash = SHA256()
-        while let data = try handle.read(upToCount: 262144), !data.isEmpty { hash.update(data: data) }
+        while let data = try handle.read(upToCount: 262_144), !data.isEmpty {
+            try Task.checkCancellation()
+            hash.update(data: data)
+        }
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
-    func identifier(url: URL) -> String { (try? Self.identity(url)) ?? "" }
+
+    private func cachedIdentity(_ url: URL) throws -> String {
+        let file = URL(fileURLWithPath: url.path)
+        let values = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        if let match = identities[url], match.size == values.fileSize, match.modified == values.contentModificationDate {
+            return match.value
+        }
+        let value = try Self.identity(url)
+        if let size = values.fileSize, let modified = values.contentModificationDate {
+            if identities.count >= 256 { identities.removeAll(keepingCapacity: true) }
+            identities[url] = FileIdentity(size: size, modified: modified, value: value)
+        }
+        return value
+    }
+
+    func identifier(url: URL) -> String { (try? cachedIdentity(url)) ?? "" }
     func effectiveQuery(url: URL, fallback: LyricsQuery, id: String) async -> LyricsQuery {
         var query = fallback
         let asset = AVURLAsset(url: url)
@@ -51,12 +75,12 @@ actor LyricsService {
         return query
     }
     func updateSearch(_ metadata: LyricsSearchMetadata?, id: String) async {
-        revisions[id, default: 0] += 1
-        requests[id]?.cancel(); requests[id] = nil
         try? await store.searchMetadata(metadata, id: id)
+        await requests.cancel(id)
     }
     func sourceCatalog(url: URL, query: LyricsQuery) async -> (String, LyricsQuery, [LyricsCandidate], [LyricsProviderAttempt], String?) {
         let id = identifier(url: url)
+        guard !id.isEmpty else { return ("", query, [], [], "Audio file unavailable") }
         let effective = await effectiveQuery(url: url, fallback: query, id: id)
         let cached = await cachedCandidates(id: id)
         var candidates = cached.1
@@ -105,48 +129,44 @@ actor LyricsService {
         try? await store.select(document, id: id)
     }
     func load(url: URL, query: LyricsQuery, force: Bool = false) async -> (String, LyricsDocument?, LyricsLookupState) {
-        guard let id = try? Self.identity(url) else { return ("", nil, .unreadable) }
+        guard let id = try? cachedIdentity(url) else { return ("", nil, .unreadable) }
+        let entry = await store.read(id)
+        if let doc = await store.resolved(id), (!doc.lines.isEmpty || doc.instrumental), !force || entry.imported != nil {
+            return (id, doc, .ready)
+        }
         let q = await effectiveQuery(url: url, fallback: query, id: id)
         let signature = "lyrics-search-v6:" + q.cacheKey
-        let revision = revisions[id, default: 0]
-        let entry = await store.read(id)
-        if let doc = await store.resolved(id), (!doc.lines.isEmpty || doc.instrumental), !force || entry.imported != nil { return (id, doc, .ready) }
-        // Ignore legacy negative entries and metadata changes. Never cache transport
-        // failures as missing lyrics; only a completed lookup can create a negative entry.
-        if !force, entry.lookupSignature == signature, let date = entry.checked, Date().timeIntervalSince(date) < 1800 { return (id, nil, .missing) }
-        if let task = requests[id] { let result = await task.value; return (id, result.0, result.1) }
-        let task = Task<(LyricsDocument?, LyricsLookupState), Never> {
-            let asset = AVURLAsset(url: url)
-            let metadata = asset.metadata + asset.availableMetadataFormats.flatMap { asset.metadata(forFormat: $0) }
-            for item in metadata {
-                let identifier = item.identifier?.rawValue.lowercased() ?? ""
-                if ["lyrics", "uslt", "©lyr"].contains(where: { identifier.contains($0) }),
-                   let value = item.stringValue, !value.isEmpty {
-                    var doc = LyricsParser.parse(value, source: "Embedded")
-                    guard !doc.lines.isEmpty else { continue }
-                    try? await self.store.cache(doc, id: id)
-                    doc.offset += entry.adjustment; return (doc, .ready)
+        if !force, entry.lookupSignature == signature, let date = entry.checked, Date().timeIntervalSince(date) < 1800 {
+            return (id, nil, .missing)
+        }
+        do {
+            let result = try await requests.run(id) {
+                try Task.checkCancellation()
+                let asset = AVURLAsset(url: url)
+                let metadata = asset.metadata + asset.availableMetadataFormats.flatMap { asset.metadata(forFormat: $0) }
+                for item in metadata {
+                    let identifier = item.identifier?.rawValue.lowercased() ?? ""
+                    if ["lyrics", "uslt", "©lyr"].contains(where: { identifier.contains($0) }),
+                       let value = item.stringValue, !value.isEmpty {
+                        let doc = LyricsParser.parse(value, source: "Embedded")
+                        guard !doc.lines.isEmpty else { continue }
+                        try await self.store.commitLookup(doc, alternatives: [], id: id,
+                                                          searchOverride: entry.searchOverride, signature: signature)
+                        return (await self.store.resolved(id), .ready)
+                    }
                 }
-            }
-            do {
                 let results = try await self.search(q)
-                guard !Task.isCancelled else { return (await self.store.resolved(id), .unavailable) }
-                for candidate in results.prefix(8) { try? await self.store.cache(candidate.document(q), id: id) }
                 let selected = LyricsCandidateMatcher.best(results, query: q)
-                try? await self.store.cache(selected, id: id, lookupSignature: signature)
+                try await self.store.commitLookup(selected, alternatives: results.prefix(8).map { $0.document(q) },
+                                                  id: id, searchOverride: entry.searchOverride, signature: signature)
                 let resolved = await self.store.resolved(id)
                 return (resolved, resolved == nil ? .missing : .ready)
-            } catch {
-                // The manager already backs off individual failing providers. A
-                // global service cooldown would suppress healthy providers on other songs.
-                let resolved = await self.store.resolved(id)
-                return (resolved, resolved == nil ? .unavailable : .ready)
             }
+            return (id, result.0, result.1)
+        } catch {
+            let resolved = await store.resolved(id)
+            return (id, resolved, resolved == nil ? .unavailable : .ready)
         }
-        requests[id] = task
-        let result = await task.value
-        if revisions[id, default: 0] == revision { requests[id] = nil }
-        return (id, result.0, result.1)
     }
     func automatic(id: String) async { try? await store.select(nil, id: id) }
     func imported(_ doc: LyricsDocument?, id: String) async { try? await store.install(doc, id: id) }

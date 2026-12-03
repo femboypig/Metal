@@ -385,6 +385,7 @@ private enum PulseControlArtwork {
 
 extension ViewController {
     func selectPulseVibe(_ vibe: PulseVibe) {
+        if pulseVibe != vibe { pulseActivationRequest = nil }
         pulseVibe = vibe
         UserDefaults.standard.set(vibe.rawValue, forKey: "Metal_PulseVibe")
         myWaveView.setVibe(vibe)
@@ -397,13 +398,14 @@ extension ViewController {
         selectPulseVibe(vibe)
         setPlayerPresented(false, animated: false)
         setLibraryCollapsed(true, animated: false)
-        if autoplay, !activatePulseVibe(), tracks.isEmpty {
-            showToast(message: "Import music to play Your Vibe", success: false)
+        if autoplay {
+            if tracks.isEmpty { showToast(message: "Import music to play Your Vibe", success: false) }
+            else { activatePulseVibe() }
         }
     }
 
-    @discardableResult
-    func activatePulseVibe(preferredTrack: Track? = nil) -> Bool {
+    func activatePulseVibe(preferredTrack: Track? = nil, onStarted: (() -> Void)? = nil) {
+        guard !tracks.isEmpty else { return }
         updateIntelligenceActivity()
         let current = currentPlaybackTrack()
         let snapshot = playbackQueueSnapshot()
@@ -414,17 +416,33 @@ extension ViewController {
         let seedTrack = preferredTrack ?? current
         let reserved = tracks.count > 1 || preferredTrack != nil
             ? Set(seedTrack.map { [$0.url.lastPathComponent] } ?? []) : []
-        let ids = intelligentPulseTracks(from: vibeCandidates(),
+        let request = UUID()
+        pulseActivationRequest = request
+        let work = pulseRankingWork(from: vibeCandidates(),
             previousTrackID: seedTrack?.url.lastPathComponent, recentTrackIDs: pulseRecentListeningIDs,
             reservedTrackIDs: reserved,
             previousUpcoming: oldUpcoming, seed: UInt64.random(in: .min ... .max))
-        let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
-        let upcoming = preferredTrack.map { [$0] } ?? []
-        let selection = upcoming + ids.compactMap { byID[$0] }
-        guard !selection.isEmpty else {
-            if !tracks.isEmpty { showToast(message: "No matching tracks for this vibe yet", success: false) }
-            return false
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let (context, ids) = work()
+            DispatchQueue.main.async {
+                guard let self, self.pulseActivationRequest == request else { return }
+                self.pulseActivationRequest = nil
+                guard self.pulseVibe == context.vibe, self.intelligenceMood == context.mood else { return }
+                let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
+                let first = preferredTrack.flatMap { byID[$0.url.lastPathComponent] }.map { [$0] } ?? []
+                let selection = first + ids.compactMap { byID[$0] }
+                guard !selection.isEmpty else {
+                    if !self.tracks.isEmpty { self.showToast(message: "No matching tracks for this vibe yet", success: false) }
+                    return
+                }
+                self.publishPulseRanking(context, selected: ids)
+                self.installPulseQueue(selection, oldUpcoming: oldUpcoming, recent: recent, onStarted: onStarted)
+            }
         }
+    }
+
+    private func installPulseQueue(_ selection: [Track], oldUpcoming: [String], recent: [String],
+                                   onStarted: (() -> Void)?) {
         pulseContinuationRequest = nil
         if aidj.isTransitioning { aidj.cancel(keeping: audioPlayer) }
         audioPlayer?.delegate = self
@@ -452,8 +470,7 @@ extension ViewController {
         // customization is a selection, not negative feedback about the old song.
         pendingListeningEndReason = .selection
         persistedSettings.playbackPosition = 0
-        playCurrentTrack()
-        return true
+        playCurrentTrack(onStarted: onStarted)
     }
 
     func shakePulseVibeIfVisible() -> Bool {
@@ -468,9 +485,10 @@ extension ViewController {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastMixShakeTime > 1.6 else { return true }
         lastMixShakeTime = now
-        if activatePulseVibe() {
+        activatePulseVibe { [weak self] in
+            guard let self else { return }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            myWaveView.shakeMix()
+            self.myWaveView.shakeMix()
             UIAccessibility.post(notification: .announcement,
                 argument: "Vibe refreshed. Playing a new selection.")
         }

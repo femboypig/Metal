@@ -99,6 +99,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var lyricsView: LyricsView!
     var lyricsVisible = false
     var lyricsTask: Task<Void, Never>?
+    var lyricsLoading = false
     var lyricsSyncTask: Task<Void, Never>?
     var lyricsSyncGeneration = 0
     var lyricsSyncStatus: String?
@@ -181,6 +182,9 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     }
     var isUpdatingMixQueue = false
     var pulseContinuationRequest: UUID?
+    var pulseActivationRequest: UUID?
+    var playbackLoadRequest: UUID?
+    let playbackLoadQueue = DispatchQueue(label: "metal.playback.load", qos: .userInitiated)
     var lastMixExtensionAttempt: String?
     weak var queueSheetTable: UITableView?
     weak var queueSheetCountLabel: UILabel?
@@ -370,11 +374,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
             updateTableGradientMaskFrame()
             updateFilterPillBorders()
             updatePlayerControlsTheme(isDark: traitCollection.userInterfaceStyle == .dark)
-            if let index = currentTrackIndex, index < tracks.count {
-                updatePlayerTheme(with: tracks[index].artwork)
-            } else {
-                updatePlayerTheme(with: nil)
-            }
+            updatePlayerTheme(with: currentPlaybackTrack()?.presentationArtwork)
             setNeedsStatusBarAppearanceUpdate()
         }
     }

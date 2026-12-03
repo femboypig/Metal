@@ -199,9 +199,6 @@ enum MetalWidgetBridge {
         let encoded = try JSONEncoder().encode(snapshot)
         guard decode(encoded) != nil else { throw CocoaError(.fileWriteInvalidFileName) }
         try encoded.write(to: root.appendingPathComponent(filename), options: .atomic)
-        if let legacy = try? JSONEncoder().encode(snapshot.tracks) {
-            try? legacy.write(to: root.appendingPathComponent(legacyFilename), options: .atomic)
-        }
     }
 
     static func save(_ snapshot: MetalWidgetSnapshot) throws {
@@ -210,8 +207,5 @@ enum MetalWidgetBridge {
             throw CocoaError(.fileWriteNoPermission)
         }
         try write(snapshot, to: root)
-        if let legacy = try? JSONEncoder().encode(snapshot.tracks) {
-            UserDefaults(suiteName: group)?.set(legacy, forKey: legacyKey)
-        }
     }
 }

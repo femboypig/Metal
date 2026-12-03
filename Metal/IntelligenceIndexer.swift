@@ -97,10 +97,15 @@ final class IntelligenceIndexer {
 
     private enum IndexFailure: LocalizedError {
         case noProgress(String)
+        case checkpointTooLarge
         var errorDescription: String? {
-            switch self { case .noProgress(let stage): return "Checkpoint did not advance: " + stage }
+            switch self {
+            case .noProgress(let stage): return "Checkpoint did not advance: " + stage
+            case .checkpointTooLarge: return "Checkpoint reached the safe size limit. Previous audio analysis was preserved."
+            }
         }
     }
+    private static let maximumCheckpointBytes = 32_000_000
 
     private struct Job {
         let url: URL
@@ -697,7 +702,7 @@ final class IntelligenceIndexer {
     private func read(_ job: Job) -> IntelligenceAnalysis? {
         if let cached = richCache[job.id] { return cached }
         guard let url = cacheURL(for: job.id) else { return nil }
-        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size >= 32_000_000 {
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > Self.maximumCheckpointBytes {
             diagnostics.skipped[job.id] = "Existing checkpoint is too large to load safely. The file was preserved."
             return nil
         }
@@ -757,6 +762,7 @@ final class IntelligenceIndexer {
         #endif
         let previousSize = try? output.resourceValues(forKeys: [.fileSizeKey]).fileSize
         let data = try encoder.encode(result)
+        guard data.count <= Self.maximumCheckpointBytes else { throw IndexFailure.checkpointTooLarge }
         let backgroundCheckpoint = hasOnlyBackgroundPermission
         try data.write(to: output, options: options)
         diagnostics.cacheEntries += previousSize == nil ? 1 : 0
@@ -1075,10 +1081,19 @@ final class IntelligenceIndexer {
     }
 
     private func stage(_ track: String, _ name: String) {
+        guard diagnostics.activeTrack != track || diagnostics.inFlightStage != name else { return }
         diagnostics.activeTrack = track
         diagnostics.inFlightStage = name
         diagnostics.stageStartedAt = Date()
-        publishDiagnostics()
+        snapshotLock.lock()
+        if workerRevision == submittedRevision {
+            published.activeTrack = track
+            published.inFlightStage = name
+            published.stageStartedAt = diagnostics.stageStartedAt
+            published.snapshotAt = diagnostics.stageStartedAt
+            published.workerState = "Running"
+        }
+        snapshotLock.unlock()
     }
 
     private func endStage() {

@@ -44,8 +44,8 @@ extension ViewController {
         migrateNestedMetalLayoutIfNeeded()
         loadTrackMetadataCache()
 
-        if let data = try? Data(contentsOf: settingsFileURL),
-           let savedSettings = try? JSONDecoder().decode(MetalSettingsDocument.self, from: data) {
+        let savedSettings = LocalStateFiles.read(MetalSettingsDocument.self, at: settingsFileURL)
+        if case let .found(savedSettings) = savedSettings {
             persistedSettings = savedSettings
         } else {
             let defaults = UserDefaults.standard
@@ -58,7 +58,7 @@ extension ViewController {
                 playbackPosition: 0,
                 playerFontStyle: "wide"
             )
-            writeSettingsDocument()
+            if case .missing = savedSettings { writeSettingsDocument() }
         }
 
         persistedSettings.aidjEnabled = true
@@ -69,12 +69,12 @@ extension ViewController {
         trackImportedAt = persistedSettings.importedTrackDates ?? [:]
         UserDefaults.standard.set(persistedSettings.aidjEnabled, forKey: "Metal_AIDJEnabled")
 
-        if let data = try? Data(contentsOf: playlistsFileURL),
-           let savedPlaylists = try? JSONDecoder().decode([String: [String]].self, from: data) {
+        let savedPlaylists = LocalStateFiles.read([String: [String]].self, at: playlistsFileURL)
+        if case let .found(savedPlaylists) = savedPlaylists {
             playlists = savedPlaylists
         } else {
             playlists = UserDefaults.standard.dictionary(forKey: "Metal_Playlists") as? [String: [String]] ?? [:]
-            savePlaylists()
+            if case .missing = savedPlaylists { savePlaylists() }
         }
     }
 
@@ -118,10 +118,7 @@ extension ViewController {
     }
 
     private func writeJSON<T: Encodable>(_ value: T, to url: URL) {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(value) else { return }
-        try? data.write(to: url, options: .atomic)
+        LocalStateFiles.save(value, at: url)
     }
 
     // MARK: - Playlists Pill Selector Generator
@@ -544,7 +541,11 @@ extension ViewController {
 
         do {
             let audioFiles = try LocalAudioFiles.urls(in: songsDir)
-            observedAudioFiles = LocalAudioFiles.signatures(audioFiles)
+            let signatures = LocalAudioFiles.signatures(audioFiles)
+            for url in audioFiles where observedAudioFiles[url.lastPathComponent] != signatures[url.lastPathComponent] {
+                Track.invalidateArtwork(for: url)
+            }
+            observedAudioFiles = signatures
             let liveIDs = Set(audioFiles.map(\.lastPathComponent))
             trackImportedAt = trackImportedAt.filter { liveIDs.contains($0.key) }
             for url in audioFiles where trackImportedAt[url.lastPathComponent] == nil {
@@ -576,7 +577,7 @@ extension ViewController {
                 playbackQueue = tracks
             }
             prepareAudioVibes()
-            Track.preheatArtwork(for: tracks.map(\.url))
+            Track.preheatArtwork(for: tracks.prefix(12).map(\.url))
             rebuildFiltersRow()
             saveSettings()
 
@@ -910,7 +911,7 @@ extension ViewController {
         miniPlayPauseButton?.setImage(playIcon.image(size: 22), for: .normal)
         miniPlayPauseButton?.accessibilityLabel = isPlaying ? "Pause" : "Play"
 
-        if let artwork = track.artwork {
+        if let artwork = track.presentationArtwork {
             miniCoverView?.image = artwork
             if #available(iOS 26.0, *) {
                 applyMiniPlayerColors(useArtworkBackground: false)

@@ -285,10 +285,11 @@ enum IntelligencePipelineChecks {
         precondition(!profile.longTerm.isEmpty && !profile.negative.isEmpty)
         let evidence = MetalIntelligence.evidence(for: records[id], id: id, profile: profile)
         precondition(evidence.preference > 0 && evidence.avoidance > 0 && !evidence.features.isEmpty)
-        let candidate = DailyMixCandidate(id: id, artist: "Voice", duration: 4.8, taste: 0.7, isUnheard: false,
-            lastPlayedAt: now - 86400,
-            vibe: AudioVibeProfile(bpm: 110, energy: 0.5, brightness: 0.5, dynamics: 0.5))
         for vibe in PulseVibe.allCases {
+            let candidate = DailyMixCandidate(id: id, artist: "Voice", duration: 4.8, taste: 0.7,
+                isUnheard: vibe == .discover, lastPlayedAt: now - 86400,
+                vibe: AudioVibeProfile(bpm: 110, energy: 0.5, brightness: 0.5, dynamics: 0.5),
+                isFavorite: vibe == .favorites, isRediscovery: vibe == .rediscover)
             let context = IntelligenceRankingContext(candidates: [candidate], profile: profile, analyses: records,
                 vibe: vibe, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1)
             let comparison = context.comparison()

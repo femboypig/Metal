@@ -723,7 +723,7 @@ extension ViewController {
             }
         }))
         
-        presentCustomBottomSheet(title: "Add to Playlist", subtitle: track.title, artwork: track.artwork, items: items)
+        presentCustomBottomSheet(title: "Add to Playlist", subtitle: track.title, artwork: track.presentationArtwork, items: items)
     }
     
     // MARK: - Circular Sleep Timer

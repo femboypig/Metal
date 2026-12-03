@@ -5,6 +5,7 @@
 
 import UIKit
 import AVFoundation
+import ImageIO
 
 extension Notification.Name {
     static let metalTrackArtworkDidLoad = Notification.Name("MetalTrackArtworkDidLoad")
@@ -32,24 +33,36 @@ struct Track {
 
     private static let artworkCache: NSCache<NSURL, UIImage> = {
         let cache = NSCache<NSURL, UIImage>()
-        cache.countLimit = 500
-        cache.totalCostLimit = 256 * 1024 * 1024
+        cache.countLimit = 96
+        cache.totalCostLimit = 64 * 1024 * 1024
         return cache
     }()
+    private static let missingArtwork: NSCache<NSURL, NSNumber> = {
+        let cache = NSCache<NSURL, NSNumber>()
+        cache.countLimit = 512
+        return cache
+    }()
+    private static let artworkQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "metal.artwork"
+        queue.qualityOfService = .utility
+        queue.maxConcurrentOperationCount = 2
+        return queue
+    }()
+    private static let artworkLock = NSLock()
+    private static var artworkRequests: [URL: UUID] = [:]
 
     var cachedArtwork: UIImage? { Self.artworkCache.object(forKey: url as NSURL) }
 
-    var artwork: UIImage? {
-        let nsURL = url as NSURL
-        if let cached = Track.artworkCache.object(forKey: nsURL) {
-            return cached
-        }
-        if let image = Track.extractArtwork(from: url) {
-            let cost = Int(image.size.width * image.size.height * 4)
-            Track.artworkCache.setObject(image, forKey: nsURL, cost: cost)
-            return image
-        }
+    var presentationArtwork: UIImage? {
+        if let cachedArtwork { return cachedArtwork }
+        Self.prepareArtwork(for: url)
         return nil
+    }
+
+    // Widget generation runs on its own utility queue.
+    var artwork: UIImage? {
+        cachedArtwork ?? Self.extractArtwork(from: url)
     }
 
     init(url: URL, metadata: TrackMetadataSnapshot? = nil) {
@@ -143,37 +156,43 @@ struct Track {
 
     static func prepareArtwork(for url: URL) {
         let nsURL = url as NSURL
-        guard artworkCache.object(forKey: nsURL) == nil else { return }
-        DispatchQueue.global(qos: .utility).async {
-            if let image = extractArtwork(from: url) {
-                let cost = Int(image.size.width * image.size.height * 4)
-                artworkCache.setObject(image, forKey: nsURL, cost: cost)
-                DispatchQueue.main.async {
-                    NotificationCenter.default.post(
-                        name: .metalTrackArtworkDidLoad,
-                        object: nil,
-                        userInfo: ["url": url]
-                    )
-                }
+        artworkLock.lock()
+        defer { artworkLock.unlock() }
+        guard artworkCache.object(forKey: nsURL) == nil, missingArtwork.object(forKey: nsURL) == nil,
+              artworkRequests[url] == nil else { return }
+        let request = UUID()
+        artworkRequests[url] = request
+        artworkQueue.addOperation {
+            let image = autoreleasepool { extractArtwork(from: url) }
+            artworkLock.lock()
+            guard artworkRequests[url] == request else { artworkLock.unlock(); return }
+            artworkRequests[url] = nil
+            if let image, let cgImage = image.cgImage {
+                artworkCache.setObject(image, forKey: nsURL, cost: cgImage.bytesPerRow * cgImage.height)
+            } else {
+                missingArtwork.setObject(1, forKey: nsURL)
+            }
+            artworkLock.unlock()
+            guard image != nil else { return }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .metalTrackArtworkDidLoad, object: nil, userInfo: ["url": url])
             }
         }
     }
 
     static func preheatArtwork(for urls: [URL]) {
-        DispatchQueue.global(qos: .utility).async {
-            for url in urls {
-                let nsURL = url as NSURL
-                if artworkCache.object(forKey: nsURL) == nil {
-                    if let image = extractArtwork(from: url) {
-                        let cost = Int(image.size.width * image.size.height * 4)
-                        artworkCache.setObject(image, forKey: nsURL, cost: cost)
-                    }
-                }
-            }
-        }
+        urls.forEach(prepareArtwork(for:))
     }
 
-    static func extractArtwork(from url: URL) -> UIImage? {
+    static func invalidateArtwork(for url: URL) {
+        artworkLock.lock()
+        defer { artworkLock.unlock() }
+        artworkRequests[url] = nil
+        artworkCache.removeObject(forKey: url as NSURL)
+        missingArtwork.removeObject(forKey: url as NSURL)
+    }
+
+    private static func extractArtwork(from url: URL) -> UIImage? {
         let asset = AVURLAsset(url: url)
 
         // 1. Common metadata (ID3, iTunes, Vorbis, etc.)
@@ -218,18 +237,16 @@ struct Track {
     }
 
     private static func imageFromMetadataItem(_ item: AVMetadataItem) -> UIImage? {
-        if let data = item.dataValue, let img = UIImage(data: data) {
-            return img
-        }
-        if let data = item.value as? Data, let img = UIImage(data: data) {
-            return img
-        }
-        if let dict = item.value as? [String: Any], let data = dict["data"] as? Data, let img = UIImage(data: data) {
-            return img
-        }
-        if let dict = item.extraAttributes as? [String: Any], let data = dict["data"] as? Data, let img = UIImage(data: data) {
-            return img
-        }
-        return nil
+        guard let data = item.dataValue ?? (item.value as? Data)
+            ?? (item.value as? [String: Any])?["data"] as? Data
+            ?? (item.extraAttributes as? [String: Any])?["data"] as? Data,
+            let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1_200
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
     }
 }

@@ -84,10 +84,12 @@ extension ViewController {
         let previousID = currentPlaybackTrack()?.url.lastPathComponent
         let seedID = playbackSource == .trackVibe ? vibeSeedFilename : previousID
         if playbackSource == .pulseVibe {
-            let ids = intelligentPulseTracks(from: candidates,
-                previousTrackID: previousID, recentTrackIDs: pulseRecentListeningIDs,
-                reservedTrackIDs: reserved, previousUpcoming: pulsePreviousUpcoming,
-                seed: UInt64.random(in: .min ... .max))
+            // A rapid series of skips can consume the pre-ranked queue before
+            // its refill completes. Use the existing taste scores for a short bridge.
+            let eligible = candidates.filter { IntelligenceRankingContext.belongsToMode($0, vibe: pulseVibe) }
+            let ids = PulseFlowEngine.nextTracks(from: eligible, vibe: pulseVibe, previousTrackID: previousID,
+                recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
+                previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max), limit: 3)
             let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
             return ids.compactMap { byID[$0] }
         }
@@ -181,7 +183,33 @@ extension ViewController {
     /// Preserve a useful Previous history while regenerating only upcoming songs.
     func replaceMixUpcoming(keepQueueIfEmpty: Bool = false) {
         guard isContinuousMix, let current = currentPlaybackTrack(), !isUpdatingMixQueue else { return }
-        let added = nextMixTracks(reserving: [current.url.lastPathComponent])
+        let id = current.url.lastPathComponent
+        if playbackSource == .pulseVibe {
+            let request = UUID()
+            pulseContinuationRequest = request
+            let work = pulseRankingWork(from: vibeCandidates(), previousTrackID: id,
+                recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: [id],
+                previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max))
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let (context, ids) = work()
+                DispatchQueue.main.async {
+                    guard let self, self.pulseContinuationRequest == request else { return }
+                    self.pulseContinuationRequest = nil
+                    guard self.playbackSource == .pulseVibe, self.pulseVibe == context.vibe,
+                          self.intelligenceMood == context.mood,
+                          let liveTrack = self.currentPlaybackTrack() else { return }
+                    let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+                    let additions = ids.compactMap { byID[$0] }.filter { $0.url != liveTrack.url }
+                    self.publishPulseRanking(context, selected: additions.map { $0.url.lastPathComponent })
+                    self.installMixUpcoming(additions, current: liveTrack, keepQueueIfEmpty: keepQueueIfEmpty)
+                }
+            }
+            return
+        }
+        installMixUpcoming(nextMixTracks(reserving: [id]), current: current, keepQueueIfEmpty: keepQueueIfEmpty)
+    }
+
+    private func installMixUpcoming(_ added: [Track], current: Track, keepQueueIfEmpty: Bool) {
         if keepQueueIfEmpty && added.isEmpty { return }
         pulseContinuationRequest = nil
         isUpdatingMixQueue = true

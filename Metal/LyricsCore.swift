@@ -201,7 +201,44 @@ struct LRCLIBProvider: LyricsProvider {
         return try Self.candidates(data).sorted { $0.score(q) > $1.score(q) }
     }
 }
-struct LyricsSearchMetadata: Codable { var title: String; var artist: String }
+struct LyricsSearchMetadata: Codable, Equatable { var title: String; var artist: String }
+
+actor LyricsInFlight<Value> {
+    private struct Request {
+        let task: Task<Value, Error>
+        var clients: Set<UUID>
+    }
+
+    private var requests: [String: Request] = [:]
+
+    func run(_ key: String, operation: @escaping () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        let client = UUID()
+        if requests[key] == nil {
+            requests[key] = Request(task: Task { try await operation() }, clients: [])
+        }
+        guard let task = requests[key]?.task else { throw CancellationError() }
+        requests[key]?.clients.insert(client)
+        defer { leave(key, client: client) }
+        return try await withTaskCancellationHandler {
+            let result = try await task.value
+            try Task.checkCancellation()
+            return result
+        } onCancel: {
+            Task { await self.leave(key, client: client) }
+        }
+    }
+
+    func cancel(_ key: String) {
+        requests.removeValue(forKey: key)?.task.cancel()
+    }
+
+    private func leave(_ key: String, client: UUID) {
+        guard var request = requests[key], request.clients.remove(client) != nil else { return }
+        if request.clients.isEmpty { cancel(key) }
+        else { requests[key] = request }
+    }
+}
 
 actor LyricsStore {
     struct Entry: Codable { var cached: LyricsDocument?; var imported: LyricsDocument?; var checked: Date?; var adjustment: Double = 0; var results: [String: LyricsDocument]?; var selected: String?; var offsets: [String: Double]?; var lookupSignature: String?; var searchOverride: LyricsSearchMetadata?; var syncAttempt: LyricsSyncAttempt? }
@@ -228,6 +265,29 @@ actor LyricsStore {
         entry.cached = value
         if let value, let key = value.resultKey { if entry.results == nil { entry.results = [:] }; entry.results?[key] = value }
         entry.checked = Date(); entry.lookupSignature = lookupSignature; try write(entry, id: id)
+    }
+    func commitLookup(_ selected: LyricsDocument?, alternatives: [LyricsDocument], id: String,
+                      searchOverride: LyricsSearchMetadata?, signature: String) throws {
+        try Task.checkCancellation()
+        var entry = read(id)
+        guard entry.searchOverride == searchOverride else { return }
+        for doc in alternatives {
+            guard let key = doc.resultKey else { continue }
+            if entry.results == nil { entry.results = [:] }
+            entry.results?[key] = retainingTiming(doc, from: entry.results?[key])
+        }
+        if let selected {
+            let key = selected.resultKey
+            let cached = key.flatMap { entry.results?[$0] }
+            entry.cached = retainingTiming(selected, from: cached ?? entry.cached)
+            if let key {
+                if entry.results == nil { entry.results = [:] }
+                entry.results?[key] = entry.cached
+            }
+        }
+        entry.checked = Date()
+        entry.lookupSignature = signature
+        try write(entry, id: id)
     }
     func syncAttempt(_ fingerprint: String?, id: String) throws {
         var entry = read(id)

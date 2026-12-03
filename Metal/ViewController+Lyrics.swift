@@ -140,7 +140,15 @@ extension ViewController {
         else { UIView.transition(with: coverCarouselContainer.superview!, duration: 0.18,
             options: [.transitionCrossDissolve, .allowAnimatedContent], animations: changes) }
         if visible { loadLyrics(); beginAutomaticLyricsSync() }
-        else { cancelOnDeviceLyricsSync(); applyCarouselLayout(isPlaying: audioPlayer?.isPlaying == true, animated: false) }
+        else {
+            if lyricsLoading {
+                lyricsTask?.cancel()
+                lyricsTask = nil
+                lyricsGeneration += 1
+            }
+            cancelOnDeviceLyricsSync()
+            applyCarouselLayout(isPlaying: audioPlayer?.isPlaying == true, animated: false)
+        }
         updatePlayerOptionsMenu()
     }
     func updateLyrics() {
@@ -156,11 +164,13 @@ extension ViewController {
         lyricsGeneration += 1
         let generation = lyricsGeneration
         lyricsTrackURL = track.url; lyricsIdentity = ""
+        lyricsLoading = true
         lyricsView.display(nil, loading: true)
         lyricsTask = Task { [weak self] in
             let query = self?.lyricsQuery(for: track) ?? LyricsQuery(title: track.title, artist: track.artist, album: "", duration: track.duration)
             let result = await LyricsService.shared.load(url: track.url, query: query, force: force)
             guard !Task.isCancelled, let self, self.lyricsGeneration == generation else { return }
+            self.lyricsLoading = false
             self.lyricsIdentity = result.0
             if let document = result.1 { self.indexIntelligenceLyrics(track: track, document: document) }
             self.lyricsView.display(result.1, state: result.2)

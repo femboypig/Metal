@@ -141,7 +141,7 @@ extension ViewController {
             if request.matches(fileSize: signature.fileSize, modificationDate: signature.modificationDate) {
                 selectPulseVibe(vibe)
                 recordManualSelection(for: track)
-                if activatePulseVibe(preferredTrack: track) { setPlayerPresented(true) }
+                activatePulseVibe(preferredTrack: track) { [weak self] in self?.setPlayerPresented(true) }
                 return
             }
         }
@@ -150,18 +150,60 @@ extension ViewController {
         scheduleWidgetRecommendationsPublish()
     }
 
-    func playCurrentTrack() {
+    func playCurrentTrack(onStarted: (() -> Void)? = nil) {
+        pulseActivationRequest = nil
+        playbackLoadRequest = nil
         cancelSleepFade()
         let queue = currentQueue
-        guard !queue.isEmpty, let index = currentTrackIndex, index < queue.count else { return }
-
+        guard let index = currentTrackIndex, queue.indices.contains(index) else { return }
         let track = queue[index]
-        if lyricsVisible { lyricsTrackURL = nil; loadLyrics(track: track) }
-        playerHeaderLabel?.text = currentPlaybackContext
         let savedPosition = persistedSettings.lastTrackFile == track.url.lastPathComponent
             ? persistedSettings.playbackPosition
             : 0
+        if let ready = preparedPlayer, preparedPlayerURL == track.url {
+            preparedPlayer = nil
+            preparedPlayerURL = nil
+            startPreparedTrack(ready, track: track, savedPosition: savedPosition, onStarted: onStarted)
+            return
+        }
 
+        let request = UUID()
+        playbackLoadRequest = request
+        playbackPreparationGeneration += 1
+        preparedPlayer = nil
+        preparedPlayerURL = nil
+        Track.prepareArtwork(for: track.url)
+        playbackLoadQueue.async { [weak self] in
+            let prepared = Result {
+                let player = try AVAudioPlayer(contentsOf: track.url)
+                player.prepareToPlay()
+                return player
+            }
+            DispatchQueue.main.async {
+                guard let self, self.playbackLoadRequest == request else { return }
+                self.playbackLoadRequest = nil
+                let queue = self.currentQueue
+                guard let index = self.currentTrackIndex, queue.indices.contains(index),
+                      queue[index].url == track.url else { return }
+                switch prepared {
+                case let .success(player):
+                    self.startPreparedTrack(player, track: track, savedPosition: savedPosition, onStarted: onStarted)
+                case let .failure(error):
+                    if let playing = self.audioPlayer?.url,
+                       let previous = queue.firstIndex(where: { $0.url == playing }) {
+                        self.currentTrackIndex = previous
+                    }
+                    print("Audio Player playback error: \(error)")
+                    self.showToast(message: "Playback failed", success: false)
+                }
+            }
+        }
+    }
+
+    private func startPreparedTrack(_ prepared: AVAudioPlayer, track: Track, savedPosition: TimeInterval,
+                                    onStarted: (() -> Void)?) {
+        guard activateAudioSessionIfNeeded() else { return }
+        playerHeaderLabel?.text = currentPlaybackContext
         if aidj.isTransitioning { aidj.cancel(keeping: nil) }
         if let previousPlayer = audioPlayer, telemetrySessionFilename != nil {
             updateListeningTelemetry(with: previousPlayer)
@@ -176,79 +218,68 @@ extension ViewController {
             )
         }
         audioPlayer?.stop()
-        audioPlayer = nil
-
-        guard activateAudioSessionIfNeeded() else { return }
-
-        do {
-            if preparedPlayerURL == track.url, let readyPlayer = preparedPlayer {
-                audioPlayer = readyPlayer
-                preparedPlayer = nil
-                preparedPlayerURL = nil
-            } else {
-                playbackPreparationGeneration += 1
-                preparedPlayer = nil
-                preparedPlayerURL = nil
-                audioPlayer = try AVAudioPlayer(contentsOf: track.url)
-            }
-            audioPlayer?.delegate = self
-            audioPlayer?.prepareToPlay()
-            if let player = audioPlayer {
-                player.currentTime = savedPosition < player.duration - 1
-                    ? min(max(0, savedPosition), player.duration)
-                    : 0
-                lastSavedPlaybackBucket = Int(player.currentTime) / 30
-            }
-            audioPlayer?.play()
-            startListeningTelemetry(for: track, resumed: (audioPlayer?.currentTime ?? 0) > 1)
-            aidj.prepare(track: track.url, knownBPM: audioVibeCache[track.url.lastPathComponent]?.profile.bpm)
-            prepareUpcomingTrack()
-
-            let playbackImpact = UIImpactFeedbackGenerator(style: .medium)
-            playbackImpact.prepare()
-            playbackImpact.impactOccurred()
-
-            startTimer()
-
-            // Full UI updating
-            playPauseButton.setImage(PlaybackIcon.pause.image(size: 24), for: .normal)
-            trackTitleLabel.text = track.title
-
-            // Artist label handling (hiding if empty or unknown)
-            if track.artist != "Unknown Artist" && !track.artist.isEmpty {
-                artistLabel.text = track.artist
-                artistLabel.isHidden = false
-            } else {
-                artistLabel.text = ""
-                artistLabel.isHidden = true
-            }
-
-            updateCarouselArtworks(animated: false)
-
-            let loadedDuration = audioPlayer?.duration ?? track.duration
-            progressSlider.maximumValue = Float(loadedDuration)
-            progressSlider.value = Float(audioPlayer?.currentTime ?? 0)
-            elapsedLabel.text = formatTime(audioPlayer?.currentTime ?? 0)
-            remainingLabel.text = "-" + formatTime(max(0, loadedDuration - (audioPlayer?.currentTime ?? 0)))
-
-            startArtworkAnimation()
-            updateNowPlayingInfo()
-            tableView.reloadData()
-
-            updateMiniPlayerUI()
-            updatePlayerFavoriteButton()
-            updateRemoteFavoriteCommand()
-            updatePlayerTheme(with: track.artwork)
-            updatePlayerOptionsMenu()
-            savePlaybackState()
-
-        } catch {
-            print("Audio Player playback error: \(error)")
+        audioPlayer = prepared
+        prepared.delegate = self
+        prepared.currentTime = savedPosition < prepared.duration - 1
+            ? min(max(0, savedPosition), prepared.duration)
+            : 0
+        lastSavedPlaybackBucket = Int(prepared.currentTime) / 30
+        guard prepared.play() else {
+            audioPlayer = nil
             showToast(message: "Playback failed", success: false)
+            return
         }
+        if lyricsVisible { lyricsTrackURL = nil; loadLyrics(track: track) }
+        startListeningTelemetry(for: track, resumed: (audioPlayer?.currentTime ?? 0) > 1)
+        aidj.prepare(track: track.url, knownBPM: audioVibeCache[track.url.lastPathComponent]?.profile.bpm)
+        prepareUpcomingTrack()
+
+        let playbackImpact = UIImpactFeedbackGenerator(style: .medium)
+        playbackImpact.prepare()
+        playbackImpact.impactOccurred()
+
+        startTimer()
+
+        // Full UI updating
+        playPauseButton.setImage(PlaybackIcon.pause.image(size: 24), for: .normal)
+        trackTitleLabel.text = track.title
+
+        // Artist label handling (hiding if empty or unknown)
+        if track.artist != "Unknown Artist" && !track.artist.isEmpty {
+            artistLabel.text = track.artist
+            artistLabel.isHidden = false
+        } else {
+            artistLabel.text = ""
+            artistLabel.isHidden = true
+        }
+
+        updateCarouselArtworks(animated: false)
+
+        let loadedDuration = audioPlayer?.duration ?? track.duration
+        progressSlider.maximumValue = Float(loadedDuration)
+        progressSlider.value = Float(audioPlayer?.currentTime ?? 0)
+        elapsedLabel.text = formatTime(audioPlayer?.currentTime ?? 0)
+        remainingLabel.text = "-" + formatTime(max(0, loadedDuration - (audioPlayer?.currentTime ?? 0)))
+
+        startArtworkAnimation()
+        updateNowPlayingInfo()
+        tableView.reloadData()
+
+        updateMiniPlayerUI()
+        updatePlayerFavoriteButton()
+        updateRemoteFavoriteCommand()
+        updatePlayerTheme(with: track.presentationArtwork)
+        updatePlayerOptionsMenu()
+        savePlaybackState()
+        onStarted?()
     }
 
     func playOrPause() {
+        pulseActivationRequest = nil
+        if playbackLoadRequest != nil {
+            playbackLoadRequest = nil
+            if audioPlayer == nil { return }
+        }
         guard let player = audioPlayer else {
             let queue = currentQueue
             if !queue.isEmpty {
@@ -474,7 +505,7 @@ extension ViewController {
             self.updateMiniPlayerUI()
             self.updatePlayerFavoriteButton()
             self.updateRemoteFavoriteCommand()
-            self.updatePlayerTheme(with: nextTrack.artwork)
+            self.updatePlayerTheme(with: nextTrack.presentationArtwork)
             self.aidj.prepare(track: nextTrack.url, knownBPM: self.audioVibeCache[nextTrack.url.lastPathComponent]?.profile.bpm)
             self.prepareUpcomingTrack()
             self.scheduleWidgetRecommendationsPublish()
@@ -572,7 +603,7 @@ extension ViewController {
             savePlaybackState()
         }
 
-        if !isCoverDragging && !isCarouselAnimating && sleepFadeTimer == nil && !isRepeatEnabled && player.duration - player.currentTime <= 7.0 && player.duration > 14.0 && !aidj.isTransitioning {
+        if playbackLoadRequest == nil && !isCoverDragging && !isCarouselAnimating && sleepFadeTimer == nil && !isRepeatEnabled && player.duration - player.currentTime <= 7.0 && player.duration > 14.0 && !aidj.isTransitioning {
             transitionToNextTrack()
         }
     }
@@ -701,7 +732,7 @@ extension ViewController {
     func pulseColor(for track: Track) -> UIColor {
         if let cached = pulseArtworkColors[track.url] { return cached }
         let dark = traitCollection.userInterfaceStyle == .dark
-        let color = track.artwork?.extractPlayerPalette(isDark: dark).waveColor
+        let color = track.presentationArtwork?.extractPlayerPalette(isDark: dark).waveColor
             ?? fallbackPalette(for: track.title, isDark: dark).waveColor
         pulseArtworkColors[track.url] = color
         return color
@@ -754,6 +785,7 @@ extension ViewController {
         }
         updateListeningTelemetry(with: player)
         finishListeningTelemetry(completed: flag, skipped: false, progress: 1, reason: flag ? .completed : .failure)
+        guard playbackLoadRequest == nil else { return }
         if isRepeatEnabled {
             player.currentTime = 0
             savePlaybackState()
@@ -805,16 +837,22 @@ extension ViewController {
 
     @objc func trackArtworkDidLoad(_ notification: Notification) {
         guard let url = notification.userInfo?["url"] as? URL else { return }
-        tableView.reloadData()
-        guard audioPlayer?.url == url, let track = currentPlaybackTrack(), let artwork = track.artwork else {
-            scheduleWidgetRecommendationsPublish()
-            return
+        pulseArtworkColors.removeValue(forKey: url)
+        for indexPath in tableView.indexPathsForVisibleRows ?? [] where filteredTracks.indices.contains(indexPath.row) {
+            let track = filteredTracks[indexPath.row]
+            if track.url == url, let cell = tableView.cellForRow(at: indexPath) as? TrackCell {
+                cell.playingThumbnail.setArtwork(track.cachedArtwork, seed: track.title)
+            }
         }
-        if !isCarouselAnimating && !isCoverDragging { coverImageView.image = artwork }
-        miniCoverView.image = artwork
-        updatePlayerTheme(with: artwork)
-        updateNowPlayingInfo()
-        scheduleWidgetRecommendationsPublish()
+        if miniPlayerTrack()?.url == url { updateMiniPlayerUI() }
+        if !isCarouselAnimating && !isCoverDragging &&
+            (audioPlayer?.url == url || getPreviousTrack()?.url == url || getNextTrack()?.url == url) {
+            updateCarouselArtworks()
+        }
+        if let track = currentPlaybackTrack(), track.url == url, let artwork = track.cachedArtwork {
+            updatePlayerTheme(with: artwork)
+            updateNowPlayingInfo()
+        }
     }
 
     // MARK: - Cover Art Carousel
@@ -940,17 +978,17 @@ extension ViewController {
         let nextTrack = getNextTrack()
 
         let applyImages = {
-            self.coverImageView?.setArtwork(currentTrack?.artwork, seed: currentTrack?.title)
+            self.coverImageView?.setArtwork(currentTrack?.presentationArtwork, seed: currentTrack?.title)
             if let prev = prevTrack {
                 self.leftCoverCard?.isHidden = false
-                self.leftCoverImageView?.setArtwork(prev.artwork, seed: prev.title)
+                self.leftCoverImageView?.setArtwork(prev.presentationArtwork, seed: prev.title)
             } else {
                 self.leftCoverCard?.isHidden = true
             }
 
             if let next = nextTrack {
                 self.rightCoverCard?.isHidden = false
-                self.rightCoverImageView?.setArtwork(next.artwork, seed: next.title)
+                self.rightCoverImageView?.setArtwork(next.presentationArtwork, seed: next.title)
             } else {
                 self.rightCoverCard?.isHidden = true
             }

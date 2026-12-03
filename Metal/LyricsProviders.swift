@@ -160,6 +160,7 @@ enum LyricsProviderHTTP {
 private enum LyricsProviderResponse {
     case found(name: String, candidates: [LyricsCandidate])
     case failed(name: String, retryAfter: Double, statusCode: Int?)
+    case canceled
 }
 
 actor LyricsProviderManager: LyricsProvider {
@@ -168,7 +169,9 @@ actor LyricsProviderManager: LyricsProvider {
     var blockedStatus: [String: Int] = [:]
     var reports: [String: [LyricsProviderAttempt]] = [:]
     func report(_ query: LyricsQuery) async -> [LyricsProviderAttempt] { reports[query.cacheKey] ?? [] }
-    var requests: [String: Task<LyricsSearchOutcome, Error>] = [:]
+    private let requests = LyricsInFlight<LyricsSearchOutcome>()
+    private var activeProviders = 0
+    private var waitingProviders: [CheckedContinuation<Void, Never>] = []
     init() { providers = [("LRCLIB", LRCLIBProvider()), ("AMLL", AMLLProvider()), ("Better Lyrics", BetterLyricsProvider()), ("LiriQo", LiriQoProvider())] }
     init(providers: [(String, any LyricsProvider)]) { self.providers = providers }
     func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {
@@ -179,16 +182,30 @@ actor LyricsProviderManager: LyricsProvider {
     func searchDetailed(_ query: LyricsQuery) async throws -> LyricsSearchOutcome {
         try Task.checkCancellation()
         guard !providers.isEmpty else { throw LyricsProviderConfigurationError.noProviders }
-        let key = query.cacheKey
-        if let task = requests[key] {
-            let result = try await task.value; try Task.checkCancellation(); return result
+        return try await requests.run(query.cacheKey) { try await self.performSearch(query) }
+    }
+
+    private func searchProvider(_ provider: any LyricsProvider, name: String, query: LyricsQuery) async -> LyricsProviderResponse {
+        if Task.isCancelled { return .canceled }
+        if activeProviders == 2 {
+            await withCheckedContinuation { waitingProviders.append($0) }
+        } else {
+            activeProviders += 1
         }
-        let task = Task { try await self.performSearch(query) }
-        requests[key] = task
-        defer { requests[key] = nil }
-        let result = try await task.value
-        try Task.checkCancellation()
-        return result
+        defer {
+            if waitingProviders.isEmpty { activeProviders -= 1 }
+            else { waitingProviders.removeFirst().resume() }
+        }
+        do {
+            try Task.checkCancellation()
+            let candidates = try await provider.search(query)
+            try Task.checkCancellation()
+            return .found(name: name, candidates: candidates)
+        } catch {
+            if Task.isCancelled || error is CancellationError { return .canceled }
+            let response = error as? LyricsHTTPError
+            return .failed(name: name, retryAfter: response?.retryAfter ?? 60, statusCode: response?.statusCode)
+        }
     }
     private func performSearch(_ query: LyricsQuery) async throws -> LyricsSearchOutcome {
         // Two providers maximum in flight, with provider-specific backoff and partial-failure tolerance.
@@ -199,14 +216,12 @@ actor LyricsProviderManager: LyricsProvider {
             LyricsProviderAttempt(name: $0.0, resultCount: 0, matchCount: 0, failed: true, statusCode: blockedStatus[$0.0])
         }
         for batch in stride(from: 0, to: available.count, by: 2) {
+            try Task.checkCancellation()
             // Keep child tasks independent. Collect immutable responses first;
             // update accumulator arrays and actor state only after leaving the group.
             let responses = await withTaskGroup(of: LyricsProviderResponse.self, returning: [LyricsProviderResponse].self) { group in
                 for (name, provider) in available[batch..<min(batch + 2, available.count)] {
-                    group.addTask { [name, provider, query] in
-                        do { return .found(name: name, candidates: try await provider.search(query)) }
-                        catch { return .failed(name: name, retryAfter: (error as? LyricsHTTPError)?.retryAfter ?? 60, statusCode: (error as? LyricsHTTPError)?.statusCode) }
-                    }
+                    group.addTask { await self.searchProvider(provider, name: name, query: query) }
                 }
                 var collected: [LyricsProviderResponse] = []
                 for await response in group { collected.append(response) }
@@ -214,6 +229,7 @@ actor LyricsProviderManager: LyricsProvider {
             }
             for response in responses {
                 switch response {
+                case .canceled: break
                 case let .found(name, found):
                     results.append(contentsOf: found)
                     attempts.append(LyricsProviderAttempt(name: name, resultCount: found.count,
@@ -227,6 +243,7 @@ actor LyricsProviderManager: LyricsProvider {
                 }
             }
         }
+        try Task.checkCancellation()
         if reports.count >= 16 { reports.removeValue(forKey: reports.keys.sorted().first!) }
         let orderedAttempts = online.compactMap { entry in attempts.first { $0.name == entry.0 } }
         reports[query.cacheKey] = orderedAttempts

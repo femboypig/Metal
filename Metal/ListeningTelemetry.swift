@@ -12,29 +12,14 @@ extension ViewController {
     }
 
     func loadListeningTelemetry() {
-        guard let data = try? Data(contentsOf: telemetryFileURL),
-              let document = try? JSONDecoder().decode(ListeningTelemetryDocument.self, from: data) else {
-            listeningTelemetry = ListeningTelemetryDocument()
-            saveListeningTelemetry()
-            return
+        if case let .found(document) = LocalStateFiles.read(ListeningTelemetryDocument.self, at: telemetryFileURL) {
+            listeningTelemetry = document
+            listeningTelemetry.version = 2
         }
-        listeningTelemetry = document
-        listeningTelemetry.version = 2
     }
 
     func saveListeningTelemetry() {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(listeningTelemetry) else { return }
-        var url = telemetryFileURL
-        do {
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try url.setResourceValues(values)
-        } catch {
-            print("Could not save local listening history")
-        }
+        LocalStateFiles.save(listeningTelemetry, at: telemetryFileURL, excludeFromBackup: true)
     }
 
     func recordManualSelection(for track: Track) {

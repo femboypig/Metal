@@ -222,6 +222,13 @@ enum IntelligenceChecks {
         var moodRanking = IntelligenceRankingContext(candidates: moodCandidates, profile: profile, analyses: moodCatalog,
             vibe: .forYou, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1)
         let original = moodRanking.rank(.expanded).map(\.trackID)
+        for mode in [PulseVibe.favorites, .rediscover] {
+            moodRanking.vibe = mode
+            expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued"])
+        }
+        moodRanking.vibe = .discover
+        expect(moodRanking.rank(.expanded).map(\.trackID) == ["bright"])
+        moodRanking.vibe = .forYou
         moodRanking.moodThresholds = [PulseMood.sad.descriptorID: 0.5, PulseMood.cheerful.descriptorID: 0.5]
         moodRanking.mood = .sad
         expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued", "bright"])

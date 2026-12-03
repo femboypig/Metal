@@ -1241,7 +1241,7 @@ struct IntelligenceRankingContext {
 
     var moodThresholds: [String: Double] = [:]
 
-    private func belongsToMode(_ candidate: DailyMixCandidate) -> Bool {
+    static func belongsToMode(_ candidate: DailyMixCandidate, vibe: PulseVibe) -> Bool {
         switch vibe {
         case .forYou: return true
         case .favorites: return candidate.isFavorite || (candidate.equivalentPlays >= 2 && candidate.taste >= 0.58)
@@ -1271,16 +1271,16 @@ struct IntelligenceRankingContext {
         let selectedMood = variant == .expanded ? mood : nil
         var moodMatches: [String: Double] = [:]
         if let selectedMood {
-            for candidate in candidates where belongsToMode(candidate) && !reserved.contains(candidate.id) {
+            for candidate in candidates where Self.belongsToMode(candidate, vibe: vibe) && !reserved.contains(candidate.id) {
                 if let score = moodScore(selectedMood, candidate: candidate) {
                     moodMatches[candidate.id] = score
                 }
             }
         }
         for candidate in candidates {
+            guard Self.belongsToMode(candidate, vibe: vibe) else { continue }
             var parts: [String: Double] = [:]
             if let mood = selectedMood, !moodMatches.isEmpty {
-                guard belongsToMode(candidate) else { continue }
                 parts["Mood · " + mood.rawValue] = moodMatches[candidate.id]
             }
             eligible.append(candidate)

@@ -125,7 +125,7 @@ class TrackCell: UITableViewCell {
         
         durationLabel.text = colors.formatTime(track.duration)
         
-        playingThumbnail.setArtwork(track.artwork, seed: track.title)
+        playingThumbnail.setArtwork(track.presentationArtwork, seed: track.title)
 
         if isPlaying {
             titleLabel.textColor = UIColor(red: 0.93, green: 0.47, blue: 0.31, alpha: 1.0)

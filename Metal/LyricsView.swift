@@ -106,8 +106,8 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         table.setContentOffset(table.contentOffset, animated: false)
         document = doc; syncEngine = doc.flatMap(LyricsSyncEngine.init); active = nil; followTarget = nil; manual = false; resumeVisible = false; resume.layer.removeAllAnimations(); resume.alpha = 1; resume.transform = .identity; resume.isHidden = true
         let empty = doc?.lines.isEmpty ?? true
-        table.isHidden = empty; message.isHidden = !empty; actions.isHidden = !empty || loading
-        if loading { message.text = "Finding lyrics…" }
+        table.isHidden = empty; message.isHidden = !empty || loading; actions.isHidden = !empty || loading
+        if loading { message.text = nil }
         else if doc?.instrumental == true { message.text = "Instrumental" }
         else if state == .unavailable { message.text = "Lyrics unavailable.\nTry again shortly." }
         else if state == .unreadable { message.text = "Audio file unavailable." }

@@ -24,19 +24,15 @@ extension ViewController {
         audioVibeAnalyzer.analyze(urls: urls, cached: audioVibeCache) { [weak self] result in
             guard let self else { return }
             let changed = result != self.audioVibeCache
+            guard changed else { return }
             self.audioVibeCache = result
             self.saveAudioVibeCache()
-            guard changed else { return }
             self.scheduleWidgetRecommendationsPublish()
         }
     }
 
     private func saveAudioVibeCache() {
-        let document = AudioVibeCacheDocument(tracks: audioVibeCache)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(document) else { return }
-        try? data.write(to: audioVibeCacheURL, options: .atomic)
+        LocalStateFiles.save(AudioVibeCacheDocument(tracks: audioVibeCache), at: audioVibeCacheURL)
     }
 
     func vibeCandidates(now: Date = Date()) -> [DailyMixCandidate] {
@@ -45,12 +41,15 @@ extension ViewController {
         let hour = calendar.component(.hour, from: now)
         let weekday = calendar.component(.weekday, from: now)
         let events = Dictionary(grouping: listeningTelemetry.sessions ?? [], by: \.filename)
+        let playlistTracks = Set(playlists.values.joined())
         let recentSession = (listeningTelemetry.sessions ?? []).suffix(24).filter {
             timestamp - $0.timestamp < 30 * 60 && $0.reward != 0
         }
         return tracks.map { track -> DailyMixCandidate in
             let filename = track.url.lastPathComponent
             let telemetry = listeningTelemetry.tracks[filename] ?? TrackListeningTelemetry()
+            let baseTaste = fallbackTaste(telemetry: telemetry, favorite: favoriteTracks.contains(filename),
+                                          inPlaylist: playlistTracks.contains(filename))
             var affinity = 0.0
             var rejection = 0.0
             for event in events[filename] ?? [] {
@@ -75,7 +74,7 @@ extension ViewController {
                     let distance = min(delta, 24 - delta)
                     affinity += exp(-max(0, timestamp - playedAt) / (14 * 86_400))
                         * exp(-Double(distance * distance) / 18)
-                        * fallbackTaste(for: track, telemetry: telemetry) * 0.4
+                        * baseTaste * 0.4
                 }
             }
             let vibe = audioVibeCache[filename]?.profile
@@ -100,7 +99,7 @@ extension ViewController {
                 id: filename,
                 artist: track.artist,
                 duration: track.duration,
-                taste: min(1, max(0, fallbackTaste(for: track, telemetry: telemetry) + learned * 0.4)),
+                taste: min(1, max(0, baseTaste + learned * 0.4)),
                 isUnheard: !LibraryCollectionEngine.hasMeaningfulListen(telemetry, duration: track.duration),
                 lastPlayedAt: telemetry.lastPlayedAt,
                 vibe: vibe,
@@ -120,8 +119,7 @@ extension ViewController {
     }
 
     private func fallbackTaste(
-        for track: Track,
-        telemetry: TrackListeningTelemetry
+        telemetry: TrackListeningTelemetry, favorite: Bool, inPlaylist: Bool
     ) -> Double {
         let starts = Double(max(1, telemetry.playStarts))
         let completionRate = min(1, Double(telemetry.completedPlays) / starts)
@@ -133,11 +131,9 @@ extension ViewController {
                 / max(60, telemetry.totalDurationAtStarts)
         )
         let manualIntent = min(1, log2(Double(telemetry.manualSelections) + 1) / 4)
-        let filename = track.url.lastPathComponent
-
         var taste = telemetry.playStarts == 0 ? 0.12 : 0.20
-        taste += favoriteTracks.contains(filename) ? 0.34 : 0
-        taste += playlists.values.contains(where: { $0.contains(filename) }) ? 0.10 : 0
+        taste += favorite ? 0.34 : 0
+        taste += inPlaylist ? 0.10 : 0
         taste += completionRate * 0.20
         taste += listenRatio * 0.13
         taste += manualIntent * 0.11

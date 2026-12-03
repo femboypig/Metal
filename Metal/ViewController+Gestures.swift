@@ -316,7 +316,7 @@ extension ViewController {
         info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
         info[MPNowPlayingInfoPropertyExternalContentIdentifier] = track.url.lastPathComponent
         
-        let artwork = track.artwork ?? ArtworkPlaceholderRenderer.image(seed: track.title,
+        let artwork = track.presentationArtwork ?? ArtworkPlaceholderRenderer.image(seed: track.title,
             isDark: traitCollection.userInterfaceStyle == .dark)
         let squaredArtwork = artwork.squared()
         info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: squaredArtwork.size, requestHandler: { _ in squaredArtwork })
@@ -380,14 +380,14 @@ extension ViewController {
                     artistLabel.isHidden = true
                 }
                 
-                coverImageView.setArtwork(track.artwork, seed: track.title)
+                coverImageView.setArtwork(track.presentationArtwork, seed: track.title)
 
                 let restoredPosition = min(max(0, persistedSettings.playbackPosition), track.duration)
                 progressSlider.maximumValue = Float(track.duration)
                 progressSlider.value = Float(restoredPosition)
                 elapsedLabel.text = formatTime(restoredPosition)
                 remainingLabel.text = "-" + formatTime(max(0, track.duration - restoredPosition))
-                updatePlayerTheme(with: track.artwork)
+                updatePlayerTheme(with: track.presentationArtwork)
             }
         }
         isRestoringPersistentState = false

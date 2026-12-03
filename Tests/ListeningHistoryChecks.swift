@@ -3,6 +3,19 @@ import Foundation
 @main
 enum ListeningHistoryChecks {
     static func main() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard case .missing = LocalStateFiles.read([String].self, at: url) else { fatalError("Expected missing state") }
+        LocalStateFiles.save(["original"], at: url)
+        guard case .found(["original"]) = LocalStateFiles.read([String].self, at: url) else {
+            fatalError("Writes must be visible to subsequent reads")
+        }
+        let damaged = Data("invalid JSON".utf8)
+        try! damaged.write(to: url)
+        guard case .unreadable = LocalStateFiles.read([String].self, at: url) else { fatalError("Expected unreadable state") }
+        LocalStateFiles.save(["replacement"], at: url)
+        guard case .unreadable = LocalStateFiles.read([String].self, at: url) else { fatalError("Damaged input was overwritten") }
+        precondition((try! Data(contentsOf: url)) == damaged)
         precondition(ListeningSource(rawValue: "dailyMix")?.restoredPlaybackSource == .pulseVibe)
         precondition(ListeningSource.widget.restoredPlaybackSource == .widget)
         let now = 1_800_000_000.0
