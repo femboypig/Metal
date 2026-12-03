@@ -27,7 +27,7 @@ def expert_genre_tracks(root, records, artists):
         for row in parquet.read_table(target, columns=["source_id", field]).to_pylist():
             path = by_id.get(int(row["source_id"].split("_", 1)[1]))
             if path is not None:
-                paths.append((path, set((row[field] or "").split(", "))))
+                paths.append((path, {tag.strip() for tag in (row[field] or "").split(",")}))
         if kind == "expert":
             selected.extend(path for path, _ in paths)
         else:

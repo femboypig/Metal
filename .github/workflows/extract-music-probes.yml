@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -eo pipefail
-          python -m pip install 'numpy<2'
+          python -m pip install 'numpy>=2,<3'
           read -r -a labels <<< "$FOCUS_LABELS"
           focus=()
           for label in "${labels[@]}"; do focus+=(--focus-label "$label"); done
