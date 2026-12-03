@@ -62,8 +62,9 @@ class RemoteZip(io.RawIOBase):
 
 def archive_rows():
     with zipfile.ZipFile(RemoteZip("fma_metadata.zip")) as archive:
-        with archive.open("fma_metadata/tracks.csv") as data:
-            rows = csv.reader(io.TextIOWrapper(io.BufferedReader(data, buffer_size=1 << 20), encoding="utf-8"))
+        print("Reading the compressed FMA track manifest", flush=True)
+        with io.TextIOWrapper(io.BytesIO(archive.read("fma_metadata/tracks.csv")), encoding="utf-8") as data:
+            rows = csv.reader(data)
             columns = {key: i for i, key in enumerate(zip(next(rows), next(rows)))}
             next(rows)
             for row in rows:
@@ -124,14 +125,23 @@ def prepare(root):
             if target.is_file() and target.stat().st_size:
                 return target, row
             try:
-                target.write_bytes(worker.archive.read(f"fma_large/{filename[:3]}/{filename}.mp3"))
+                with worker.archive.open(f"fma_large/{filename[:3]}/{filename}.mp3") as excerpt:
+                    # The last inference window ends at 8 s. Retain at least
+                    # 13 s even at 320 kbps to keep partial downloads bounded.
+                    audio = excerpt.read(540_000)
+                target.write_bytes(audio)
                 return target, row
             except (OSError, KeyError, zipfile.BadZipFile) as error:
                 print(filename, str(error), flush=True)
                 return None
 
+        completed = []
         with ThreadPoolExecutor(max_workers=24) as executor:
-            completed = [item for item in executor.map(extract, cohorts) if item is not None]
+            for index, item in enumerate(executor.map(extract, cohorts), start=1):
+                if item is not None:
+                    completed.append(item)
+                if index % 100 == 0:
+                    print("Fetched", len(completed), "of", index, "requested excerpts", flush=True)
     (root / "paths.txt").write_text("".join(f"{path}\n" for path, _ in completed))
     (root / "fma-cohorts.json").write_text(json.dumps({path.name: row for path, row in completed}, indent=2))
     print("Fetched", len(completed), "FMA excerpts", flush=True)
