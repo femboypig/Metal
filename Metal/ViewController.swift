@@ -184,6 +184,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseContinuationRequest: UUID?
     var pulseActivationRequest: UUID?
     var playbackLoadRequest: UUID?
+    var pendingPlaybackLoad: DispatchWorkItem?
     let playbackLoadQueue = DispatchQueue(label: "metal.playback.load", qos: .userInitiated)
     var libraryMetadataTask: Task<Void, Never>?
     let libraryImportQueue = DispatchQueue(label: "metal.library.import", qos: .userInitiated)

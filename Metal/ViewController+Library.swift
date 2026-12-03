@@ -61,13 +61,9 @@ extension ViewController {
             if case .missing = savedSettings { writeSettingsDocument() }
         }
 
-        persistedSettings.aidjEnabled = true
-        persistedSettings.playerFontStyle = "wide"
-        UserDefaults.standard.set("wide", forKey: "Metal_PlayerFontStyle")
         favoriteTracks = Set(persistedSettings.favoriteTracks)
         libraryCollection = persistedSettings.libraryCollection.flatMap(LibraryCollection.init(rawValue:)) ?? .all
         trackImportedAt = persistedSettings.importedTrackDates ?? [:]
-        UserDefaults.standard.set(persistedSettings.aidjEnabled, forKey: "Metal_AIDJEnabled")
 
         let savedPlaylists = LocalStateFiles.read([String: [String]].self, at: playlistsFileURL)
         if case let .found(savedPlaylists) = savedPlaylists {
@@ -88,13 +84,10 @@ extension ViewController {
         guard !isRestoringPersistentState else { return }
 
         persistedSettings.favoriteTracks = favoriteTracks.sorted()
-        persistedSettings.aidjEnabled = true
         persistedSettings.shuffleEnabled = isShuffleEnabled
         persistedSettings.repeatEnabled = isRepeatEnabled
-        persistedSettings.playerFontStyle = "wide"
         persistedSettings.libraryCollection = libraryCollection.rawValue
         persistedSettings.importedTrackDates = trackImportedAt
-        UserDefaults.standard.set("wide", forKey: "Metal_PlayerFontStyle")
 
         let queue = currentQueue
         let selected = currentPlaybackTrack() ?? currentTrackIndex.flatMap { queue.indices.contains($0) ? queue[$0] : nil }

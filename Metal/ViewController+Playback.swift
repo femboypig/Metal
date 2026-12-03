@@ -152,7 +152,7 @@ extension ViewController {
 
     func playCurrentTrack(onStarted: (() -> Void)? = nil) {
         pulseActivationRequest = nil
-        playbackLoadRequest = nil
+        cancelPendingPlaybackLoad()
         cancelSleepFade()
         let queue = currentQueue
         guard let index = currentTrackIndex, queue.indices.contains(index) else { return }
@@ -173,7 +173,7 @@ extension ViewController {
         preparedPlayer = nil
         preparedPlayerURL = nil
         Track.prepareArtwork(for: track.url)
-        playbackLoadQueue.async { [weak self] in
+        let load = DispatchWorkItem { [weak self] in
             let prepared = Result {
                 let player = try AVAudioPlayer(contentsOf: track.url)
                 player.prepareToPlay()
@@ -181,7 +181,7 @@ extension ViewController {
             }
             DispatchQueue.main.async {
                 guard let self, self.playbackLoadRequest == request else { return }
-                self.playbackLoadRequest = nil
+                self.cancelPendingPlaybackLoad()
                 let queue = self.currentQueue
                 guard let index = self.currentTrackIndex, queue.indices.contains(index),
                       queue[index].url == track.url else { return }
@@ -198,6 +198,14 @@ extension ViewController {
                 }
             }
         }
+        pendingPlaybackLoad = load
+        playbackLoadQueue.async(execute: load)
+    }
+
+    func cancelPendingPlaybackLoad() {
+        playbackLoadRequest = nil
+        pendingPlaybackLoad?.cancel()
+        pendingPlaybackLoad = nil
     }
 
     private func startPreparedTrack(_ prepared: AVAudioPlayer, track: Track, savedPosition: TimeInterval,
@@ -277,8 +285,9 @@ extension ViewController {
     func playOrPause() {
         pulseActivationRequest = nil
         if playbackLoadRequest != nil {
-            playbackLoadRequest = nil
-            if audioPlayer == nil { return }
+            cancelPendingPlaybackLoad()
+            guard let playing = audioPlayer?.url else { return }
+            if let index = currentQueue.firstIndex(where: { $0.url == playing }) { currentTrackIndex = index }
         }
         guard let player = audioPlayer else {
             let queue = currentQueue

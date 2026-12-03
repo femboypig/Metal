@@ -777,6 +777,8 @@ extension ViewController {
     }
 
     func stopPlaybackDueToSleepTimer() {
+        pulseActivationRequest = nil
+        cancelPendingPlaybackLoad()
         guard sleepFadeTimer == nil else { return }
         sleepTimer?.invalidate()
         sleepTimer = nil
