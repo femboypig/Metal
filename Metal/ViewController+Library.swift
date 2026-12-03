@@ -623,7 +623,10 @@ extension ViewController {
         playbackQueue = playbackQueue.compactMap { byID[$0.url.lastPathComponent] }
         filterTracks()
 
-        if let currentFilename = playingFilename ?? selectedFilename,
+        let currentFilename = playbackLoadRequest == nil
+            ? playingFilename ?? selectedFilename
+            : selectedFilename ?? playingFilename
+        if let currentFilename,
            let newIndex = currentTrackIndex.flatMap({ currentQueue.indices.contains($0) && currentQueue[$0].url.lastPathComponent == currentFilename ? $0 : nil })
                 ?? currentQueue.lastIndex(where: { $0.url.lastPathComponent == currentFilename }) {
             currentTrackIndex = newIndex

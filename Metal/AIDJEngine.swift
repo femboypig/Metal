@@ -133,23 +133,19 @@ final class AIDJTransitionCoordinator {
     @discardableResult
     func startTransition(
         from playerA: AVAudioPlayer,
-        toTrack url: URL,
+        to playerB: AVAudioPlayer,
         onPlayStarted: @escaping (AVAudioPlayer) -> Void,
         completion: @escaping (AVAudioPlayer) -> Void
     ) -> Bool {
         guard !isTransitioning,
               playerA.isPlaying,
-              let sourceURL = playerA.url,
-              let playerB = try? AVAudioPlayer(contentsOf: url) else { return false }
+              let sourceURL = playerA.url else { return false }
 
         isTransitioning = true
         primaryPlayer = playerA
         secondaryPlayer = playerB
         transitionVolume = playerA.volume
-        playerA.delegate = nil
-
         playerB.volume = 0
-        playerB.prepareToPlay()
 
         let bpm = beatDetector.bpm(for: sourceURL)
         let beatDuration = 60 / max(70, min(180, bpm))
@@ -161,12 +157,12 @@ final class AIDJTransitionCoordinator {
 
         let workItem = DispatchWorkItem { [weak self, weak playerA, weak playerB] in
             guard let self, let playerA, let playerB, self.isTransitioning else { return }
-            guard playerA.isPlaying else {
+            guard playerA.isPlaying, playerB.play() else {
                 self.cancel(keeping: playerA)
                 return
             }
 
-            playerB.play()
+            playerA.delegate = nil
             onPlayStarted(playerB)
             self.beginCrossfade(
                 from: playerA,

@@ -464,9 +464,10 @@ extension ViewController {
         }
 
         let nextTrack = queue[nextIndex]
-        currentPlayer.delegate = nil
-
-        let didStart = aidj.startTransition(from: currentPlayer, toTrack: nextTrack.url, onPlayStarted: { [weak self] playerB in
+        guard let prepared = preparedPlayer, preparedPlayerURL == nextTrack.url else { return }
+        preparedPlayer = nil
+        preparedPlayerURL = nil
+        _ = aidj.startTransition(from: currentPlayer, to: prepared, onPlayStarted: { [weak self] playerB in
             guard let self else { return }
             self.animateNextCoverIfVisible()
             self.updateListeningTelemetry(with: currentPlayer)
@@ -524,11 +525,6 @@ extension ViewController {
             self.ensureMixContinuation()
         })
 
-        if !didStart {
-            currentPlayer.delegate = self
-            animateNextCoverIfVisible()
-            forcePlayNextTrack()
-        }
     }
 
     @objc func playPreviousTrack() {
@@ -819,8 +815,8 @@ extension ViewController {
                 return
             }
             nextIndex = next
-        } else if isShuffleEnabled, !shuffledIndices.isEmpty, shuffledPosition + 1 < shuffledIndices.count {
-            nextIndex = shuffledIndices[shuffledPosition + 1]
+        } else if isShuffleEnabled, !shuffledIndices.isEmpty {
+            nextIndex = shuffledIndices[(shuffledPosition + 1) % shuffledIndices.count]
         } else {
             nextIndex = (index + 1) % queue.count
         }
