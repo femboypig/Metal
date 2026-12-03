@@ -54,17 +54,24 @@ enum IntelligenceTasteLines {
         }
 
         var lines: [String] = []
-        if let mood = strongest(in: night.subtracting(day), comparedWith: day.subtracting(night)) {
-            lines.append("Your late-night listening leans \(mood.rawValue.lowercased()).")
-        } else if let mood = strongest(in: repeats, comparedWith: Set(attended.keys).subtracting(repeats)) {
+        let nightMood = strongest(in: night.subtracting(day), comparedWith: day.subtracting(night))
+        if let nightMood {
+            lines.append("Your late-night listening leans \(nightMood.rawValue.lowercased()).")
+        }
+        if let mood = strongest(in: repeats, comparedWith: Set(attended.keys).subtracting(repeats)), mood != nightMood {
             lines.append("You often come back to \(mood.rawValue.lowercased()) tracks.")
         }
         if repeats.count >= 2 {
-            lines.append("You came back to \(repeats.count) tracks in the past month.")
-        } else if attended.count >= 3 {
+            lines.append("You came back to \(repeats.count) tracks on different days.")
+        }
+        if attended.count >= 3 {
             lines.append("You listened to \(attended.count) different tracks in the past month.")
         }
-        return lines
+        let handpicked = Set(recent.filter { $0.manuallySelected == true }.map(\.filename))
+        if handpicked.count >= 3, handpicked.count < attended.count {
+            lines.append("You picked \(handpicked.count) of those tracks yourself.")
+        }
+        return Array(lines.prefix(4))
     }
 }
 

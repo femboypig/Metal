@@ -417,6 +417,8 @@ private struct MetalIntelligenceScreen: View {
     @ScaledMetric(relativeTo: .title) private var titleSize = 29.0
     @ScaledMetric(relativeTo: .title2) private var sectionSize = 22.5
     @ScaledMetric(relativeTo: .body) private var bodySize = 14.0
+    @ScaledMetric(relativeTo: .title2) private var tasteLeadSize = 24.0
+    @ScaledMetric(relativeTo: .body) private var tasteDetailSize = 17.0
     @ScaledMetric(relativeTo: .largeTitle) private var percentSize = 27.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -490,19 +492,7 @@ private struct MetalIntelligenceScreen: View {
 
     @ViewBuilder private func indexingSection(unit: CGFloat, width: CGFloat) -> some View {
         if state.status.showsTaste {
-            VStack(spacing: 9 * unit) {
-                heading("Your Taste", size: sectionSize * unit)
-                let lines = state.tasteLines.isEmpty
-                    ? ["Your listening patterns will appear as you play more music."]
-                    : state.tasteLines
-                ForEach(lines, id: \.self) { line in
-                    Text(line)
-                        .font(.system(size: bodySize * unit))
-                        .foregroundStyle(secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(.horizontal, 24 * unit)
+            tasteSection(unit: unit)
         } else {
             VStack(spacing: 0) {
                 heading("Indexing Library", size: sectionSize * unit)
@@ -512,6 +502,38 @@ private struct MetalIntelligenceScreen: View {
                 progressNote(unit: unit)
             }
         }
+    }
+
+    private func tasteSection(unit: CGFloat) -> some View {
+        let lead = state.tasteLines.first ?? "Your taste takes shape as you listen."
+        let details = state.tasteLines.dropFirst()
+        return VStack(alignment: .leading, spacing: 10 * unit) {
+            Text("Your Taste")
+                .font(.system(size: tasteDetailSize, weight: .semibold))
+                .foregroundStyle(secondary)
+                .accessibilityAddTraits(.isHeader)
+            Text(lead)
+                .font(editorialFont(size: tasteLeadSize))
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if !details.isEmpty {
+                Rectangle()
+                    .fill(paper.opacity(0.16))
+                    .frame(height: 1)
+                    .padding(.vertical, 3 * unit)
+                    .accessibilityHidden(true)
+                ForEach(details, id: \.self) { observation in
+                    Text(observation)
+                        .font(.system(size: tasteDetailSize, weight: .medium))
+                        .foregroundStyle(paper.opacity(0.82))
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: 350, alignment: .leading)
+        .padding(.horizontal, 32 * unit)
     }
 
     @ViewBuilder private var wave: some View {
@@ -532,11 +554,15 @@ private struct MetalIntelligenceScreen: View {
 
     private func heading(_ title: String, size: CGFloat) -> some View {
         Text(title)
-            .font(.custom(UIFont(name: "Fraunces72pt-Bold", size: size)?.fontName ?? "Georgia-Bold", fixedSize: size))
+            .font(editorialFont(size: size))
             .tracking(-0.65)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 20)
             .accessibilityAddTraits(.isHeader)
+    }
+
+    private func editorialFont(size: CGFloat) -> Font {
+        .custom(UIFont(name: "Fraunces72pt-Bold", size: size)?.fontName ?? "Georgia-Bold", fixedSize: size)
     }
 
     private var toolbar: some View {

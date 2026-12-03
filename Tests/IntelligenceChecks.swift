@@ -50,9 +50,15 @@ enum IntelligenceChecks {
              event("failure", days: 1, reason: .failure), event("old", days: 32)]
         expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: tasteCatalog,
             thresholds: [calmID: 0.5], now: now) ==
-            ["Your late-night listening leans calm.", "You came back to 2 tracks in the past month."])
+            ["Your late-night listening leans calm.", "You came back to 2 tracks on different days.",
+             "You listened to 12 different tracks in the past month."])
         expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: [:], thresholds: [:], now: now) ==
-            ["You came back to 2 tracks in the past month."])
+            ["You came back to 2 tracks on different days.", "You listened to 12 different tracks in the past month."])
+        var mixedTasteHistory = tasteHistory
+        mixedTasteHistory[0].manuallySelected = false
+        mixedTasteHistory[12].manuallySelected = false
+        expect(IntelligenceTasteLines.make(events: mixedTasteHistory, analyses: tasteCatalog,
+            thresholds: [calmID: 0.5], now: now).last == "You picked 11 of those tracks yourself.")
         expect(IntelligenceTasteLines.make(events: Array(tasteHistory.prefix(2)), analyses: tasteCatalog,
             thresholds: [calmID: 0.5], now: now).isEmpty)
         var coverage = ListeningCoverage()
