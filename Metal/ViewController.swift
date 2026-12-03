@@ -185,6 +185,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseActivationRequest: UUID?
     var playbackLoadRequest: UUID?
     let playbackLoadQueue = DispatchQueue(label: "metal.playback.load", qos: .userInitiated)
+    var libraryMetadataTask: Task<Void, Never>?
     var lastMixExtensionAttempt: String?
     weak var queueSheetTable: UITableView?
     weak var queueSheetCountLabel: UILabel?

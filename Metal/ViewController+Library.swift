@@ -542,6 +542,10 @@ extension ViewController {
         do {
             let audioFiles = try LocalAudioFiles.urls(in: songsDir)
             let signatures = LocalAudioFiles.signatures(audioFiles)
+            let invalidated = Set(audioFiles.compactMap { url -> String? in
+                let id = url.lastPathComponent
+                return observedAudioFiles[id] != signatures[id] ? id : nil
+            })
             for url in audioFiles where observedAudioFiles[url.lastPathComponent] != signatures[url.lastPathComponent] {
                 Track.invalidateArtwork(for: url)
             }
@@ -557,10 +561,12 @@ extension ViewController {
 
             libraryLoadGeneration += 1
             let generation = libraryLoadGeneration
+            libraryMetadataTask?.cancel()
             var uncachedURLs: [URL] = []
             tracks = audioFiles.map { url in
                 let filename = url.lastPathComponent
-                let signature = Track.fileSignature(for: url)
+                let signature = signatures[filename].map { ($0.size, $0.modified.timeIntervalSince1970) }
+                    ?? Track.fileSignature(for: url)
                 if let cached = trackMetadataCache[filename], cached.matches(signature),
                    cached.explicitMoodLabels != nil || url.pathExtension.lowercased() != "mp3" {
                     return Track(url: url, metadata: cached)
@@ -569,7 +575,7 @@ extension ViewController {
                 return Track(url: url)
             }
             tracks.sort { $0.title.localizedCompare($1.title) == .orderedAscending }
-            refreshIntelligenceIndex(files: audioFiles)
+            refreshIntelligenceIndex(files: audioFiles, invalidated: invalidated)
 
             filterTracks()
             if playbackQueue.isEmpty {
@@ -582,13 +588,15 @@ extension ViewController {
             saveSettings()
 
             if !uncachedURLs.isEmpty {
-                Task.detached(priority: .utility) { [weak self] in
+                libraryMetadataTask = Task.detached(priority: .utility) { [weak self] in
                     var loaded: [String: TrackMetadataSnapshot] = [:]
                     for url in uncachedURLs {
+                        guard !Task.isCancelled else { return }
                         loaded[url.lastPathComponent] = await Track.loadMetadata(for: url)
                     }
                     await MainActor.run {
                         guard let self, generation == self.libraryLoadGeneration else { return }
+                        self.libraryMetadataTask = nil
                         self.applyLoadedTrackMetadata(loaded)
                     }
                 }

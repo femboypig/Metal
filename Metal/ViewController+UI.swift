@@ -53,13 +53,6 @@ extension ViewController {
         }
     }
 
-    func progressTrackColor() -> UIColor {
-        UIColor { trait in
-            trait.userInterfaceStyle == .dark
-                ? UIColor.white.withAlphaComponent(0.12)
-                : UIColor.black.withAlphaComponent(0.12)
-        }
-    }
 
     func primaryButtonColor() -> UIColor {
         UIColor(red: 0.85, green: 0.36, blue: 0.22, alpha: 1.0)
@@ -69,9 +62,6 @@ extension ViewController {
         .white
     }
 
-    func activeRowColor() -> UIColor {
-        UIColor(red: 0.85, green: 0.36, blue: 0.22, alpha: 0.10)
-    }
 
     func miniPlayerBackgroundColor() -> UIColor {
         UIColor { trait in
@@ -1148,10 +1138,6 @@ class GradientOverlayView: UIView {
 }
 
 private extension UILabel {
-    func letterSpacing(_ value: CGFloat) {
-        guard let text else { return }
-        attributedText = NSAttributedString(string: text, attributes: [.kern: value])
-    }
 }
 
 // MARK: - Yandex Music "Моя волна" (My Wave) Metal Shader Visualizer
@@ -1734,7 +1720,8 @@ class YandexWaveView: UIView, MTKViewDelegate {
         }
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        let desiredFPS = reduceMotion || lowPower ? 30 : 60
+        let thermal = ProcessInfo.processInfo.thermalState
+        let desiredFPS = reduceMotion || lowPower || thermal == .serious || thermal == .critical ? 30 : 60
         if view.preferredFramesPerSecond != desiredFPS { view.preferredFramesPerSecond = desiredFPS }
         let response = 1 - exp(-dt * 9)
         let slowResponse = 1 - exp(-dt * 3.5)

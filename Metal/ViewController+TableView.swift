@@ -28,6 +28,14 @@ extension ViewController {
     }
     
     // MARK: - UITableViewDelegate
+
+    func refreshVisiblePlaybackRows() {
+        for path in tableView.indexPathsForVisibleRows ?? [] where filteredTracks.indices.contains(path.row) {
+            guard let cell = tableView.cellForRow(at: path) as? TrackCell else { continue }
+            let track = filteredTracks[path.row]
+            cell.configure(with: track, index: path.row, isPlaying: audioPlayer?.url == track.url, colors: self)
+        }
+    }
     
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         recordManualSelection(for: filteredTracks[indexPath.row])

@@ -687,44 +687,6 @@ extension ViewController {
         dismissActiveSheet()
     }
     
-    func showAddToPlaylistSelector(track: Track) {
-        if playlists.isEmpty {
-            presentCustomInputSheet(title: "New Playlist", placeholder: "Playlist Name", submitTitle: "Create") { [weak self] name in
-                self?.playlists[name] = [track.url.lastPathComponent]
-                self?.savePlaylists()
-                self?.rebuildFiltersRow()
-                self?.showToast(message: "Created and added to \(name)", success: true)
-            }
-            return
-        }
-        
-        var items = [BottomSheetItem]()
-        for name in playlists.keys.sorted() {
-            items.append(BottomSheetItem(title: name, iconName: "music.note.list", isDestructive: false, action: { [weak self] in
-                var list = self?.playlists[name] ?? []
-                let filename = track.url.lastPathComponent
-                if !list.contains(filename) {
-                    list.append(filename)
-                    self?.playlists[name] = list
-                    self?.savePlaylists()
-                    self?.showToast(message: "Added to \(name)", success: true)
-                } else {
-                    self?.showToast(message: "Already in \(name)", success: false)
-                }
-            }))
-        }
-        
-        items.append(BottomSheetItem(title: "New Playlist...", iconName: "plus", isDestructive: false, action: { [weak self] in
-            self?.presentCustomInputSheet(title: "New Playlist", placeholder: "Playlist Name", submitTitle: "Create") { [weak self] name in
-                self?.playlists[name] = [track.url.lastPathComponent]
-                self?.savePlaylists()
-                self?.rebuildFiltersRow()
-                self?.showToast(message: "Created and added to \(name)", success: true)
-            }
-        }))
-        
-        presentCustomBottomSheet(title: "Add to Playlist", subtitle: track.title, artwork: track.presentationArtwork, items: items)
-    }
     
     // MARK: - Circular Sleep Timer
     
@@ -732,9 +694,6 @@ extension ViewController {
         presentCircularSleepTimerSheet()
     }
     
-    func showCustomSleepTimerPrompt() {
-        presentCircularSleepTimerSheet()
-    }
     
     func presentCircularSleepTimerSheet() {
         dismissActiveSheet { [weak self] in

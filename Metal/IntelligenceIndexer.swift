@@ -132,7 +132,8 @@ final class IntelligenceIndexer {
         [String(describing: IntelligenceAnalysis.revision), String(describing: MusicDSP.rhythmRevision),
          String(describing: TranscribedMusic.revision), String(describing: VocalAnalysis.revision),
          String(describing: FragmentRetrieval.revision), MusicTagModel.manifest?.revision ?? "",
-         MusicSourceModel.manifest?.revision ?? "", "pcm-32ch-v1"].joined(separator: "|")
+         MusicTagModel.manifest?.supplementalRevision ?? "", MusicSourceModel.manifest?.revision ?? "",
+         "pcm-32ch-v1", "packed-checkpoint-v1"].joined(separator: "|")
     }
 
     private let queue = DispatchQueue(label: "metal.intelligence.index", qos: .utility)
@@ -548,18 +549,6 @@ final class IntelligenceIndexer {
         }
     }
 
-    func inspect(ids: [String], embedding: [Float], completion: @escaping ([IntelligenceFragmentMatch]) -> Void) {
-        queue.async {
-            // Read only a shortlist, one record at a time. Nothing is sent off-device.
-            let result = ids.prefix(16).flatMap { id -> [IntelligenceFragmentMatch] in
-                self.byID[id].flatMap { self.read($0) }?.segments.map { segment in
-                    IntelligenceFragmentMatch(trackID: id, start: segment.start, end: segment.end,
-                        similarity: MetalIntelligence.dot(embedding, segment.embedding))
-                } ?? []
-            }
-            DispatchQueue.main.async { completion(Array(result.sorted { $0.similarity > $1.similarity }.prefix(8))) }
-        }
-    }
 
     func snapshot() -> IntelligenceIndexStats {
         snapshotLock.lock()

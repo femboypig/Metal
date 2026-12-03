@@ -1192,6 +1192,8 @@ struct IntelligenceRankComparison: Codable {
     var featureAblationByVibe: [String: [String: IntelligenceHoldout]]?
     var featureCandidatesBySource: [String: Int]?
     var featureAblationScope: String?
+    var baselineDescription: String?
+    var customized: [IntelligenceRankItem]?
 }
 
 enum IntelligenceFeatureSource: String, CaseIterable {
@@ -1411,7 +1413,9 @@ struct IntelligenceRankingContext {
     }
 
     func comparison() -> IntelligenceRankComparison {
-        let outputs = rank(.expanded)
+        var comparisonContext = self
+        comparisonContext.mood = nil
+        let outputs = comparisonContext.rank(.expanded)
         let candidateAnalyses = candidates.compactMap { analyses[$0.id] }
         let sourceCounts = IntelligenceFeatureSource.allCases.map { source in
             (source, candidateAnalyses.filter {
@@ -1440,14 +1444,17 @@ struct IntelligenceRankingContext {
         }
         let counts = outputs.flatMap { $0.contributions.filter { abs($0.value) > 1e-8 }.map(\.key) }
         return IntelligenceRankComparison(seed: seed, candidates: candidates.count, vibe: vibe.title,
-            legacy: rank(.legacy), mert: rank(.mert), expanded: outputs, holdout: baseline[vibe.rawValue],
+            legacy: comparisonContext.rank(.legacy), mert: comparisonContext.rank(.mert),
+            expanded: outputs, holdout: baseline[vibe.rawValue],
             mertCandidates: candidateAnalyses.filter { !$0.embedding.isEmpty }.count,
             featureCandidates: candidateAnalyses.filter { $0.descriptorCount > 0 || $0.lyricEmbedding?.isEmpty == false }.count,
             contributionCounts: Dictionary(grouping: counts, by: { $0 }).mapValues(\.count),
             holdoutByVibe: baseline, diversityByVibe: diversity,
             featureAblationByVibe: ablations, featureCandidatesBySource: Dictionary(uniqueKeysWithValues:
                 sourceCounts.map { ($0.0.rawValue, $0.1) }),
-            featureAblationScope: "Retrospective replay with the current audio index and preferences learned only before each evaluation window.")
+            featureAblationScope: "Retrospective replay with the current audio index and preferences learned only before each evaluation window.",
+            baselineDescription: "Current Pulse queue rules without Intelligence features. Comparison queues share the mode and omit mood customization.",
+            customized: mood == nil ? nil : rank(.expanded))
     }
 }
 

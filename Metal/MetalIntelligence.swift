@@ -17,6 +17,56 @@ struct IntelligenceSegment: Codable {
     var fragmentSignature: Data?
 }
 
+extension IntelligenceSegment {
+    private enum CodingKeys: String, CodingKey {
+        case start, end, embedding, packedEmbedding, rmsDBFS, peakDBFS, zeroCrossingRate, crestFactorDB
+        case spectrum, stereoSideEnergy, tags, fragmentSignature
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        start = try fields.decode(Double.self, forKey: .start)
+        end = try fields.decode(Double.self, forKey: .end)
+        if let bytes = try fields.decodeIfPresent(Data.self, forKey: .packedEmbedding) {
+            let stride = MemoryLayout<Float>.stride
+            guard bytes.count.isMultiple(of: stride) else {
+                throw DecodingError.dataCorruptedError(forKey: .packedEmbedding, in: fields,
+                    debugDescription: "Invalid PCM-independent embedding length")
+            }
+            var vector = Array(repeating: Float(0), count: bytes.count / stride)
+            _ = vector.withUnsafeMutableBytes { bytes.copyBytes(to: $0) }
+            embedding = vector
+        } else {
+            embedding = try fields.decode([Float].self, forKey: .embedding)
+        }
+        rmsDBFS = try fields.decode(Float.self, forKey: .rmsDBFS)
+        peakDBFS = try fields.decode(Float.self, forKey: .peakDBFS)
+        zeroCrossingRate = try fields.decode(Float.self, forKey: .zeroCrossingRate)
+        crestFactorDB = try fields.decode(Float.self, forKey: .crestFactorDB)
+        spectrum = try fields.decodeIfPresent(IntelligenceSpectrum.self, forKey: .spectrum)
+        stereoSideEnergy = try fields.decodeIfPresent(Float.self, forKey: .stereoSideEnergy)
+        tags = try fields.decodeIfPresent([MusicDescriptor].self, forKey: .tags)
+        fragmentSignature = try fields.decodeIfPresent(Data.self, forKey: .fragmentSignature)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(start, forKey: .start)
+        try fields.encode(end, forKey: .end)
+        // Apple targets use little-endian IEEE 754 Float32. Keep exact values
+        // without encoding a plist object and offset table entry for every component.
+        try fields.encode(embedding.withUnsafeBytes { Data($0) }, forKey: .packedEmbedding)
+        try fields.encode(rmsDBFS, forKey: .rmsDBFS)
+        try fields.encode(peakDBFS, forKey: .peakDBFS)
+        try fields.encode(zeroCrossingRate, forKey: .zeroCrossingRate)
+        try fields.encode(crestFactorDB, forKey: .crestFactorDB)
+        try fields.encodeIfPresent(spectrum, forKey: .spectrum)
+        try fields.encodeIfPresent(stereoSideEnergy, forKey: .stereoSideEnergy)
+        try fields.encodeIfPresent(tags, forKey: .tags)
+        try fields.encodeIfPresent(fragmentSignature, forKey: .fragmentSignature)
+    }
+}
+
 struct IntelligenceAnalysis: Codable {
     static let revision = "mert-12af15fe-l6l12-int8-v1"
     let revision: String

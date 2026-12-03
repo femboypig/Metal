@@ -35,6 +35,7 @@ final class AudioVibeAnalyzer {
     func analyze(
         urls: [URL],
         cached: [String: CachedAudioVibe],
+        coveredBySurvey: Set<String>,
         completion: @escaping ([String: CachedAudioVibe]) -> Void
     ) {
         lock.lock()
@@ -43,6 +44,7 @@ final class AudioVibeAnalyzer {
         lock.unlock()
         queue.async {
             var result: [String: CachedAudioVibe] = [:]
+            var decodingBudget = 8
             for url in urls {
                 guard self.current(token) else { return }
                 let filename = url.lastPathComponent
@@ -55,8 +57,10 @@ final class AudioVibeAnalyzer {
                 }
 
                 let info = ProcessInfo.processInfo
-                guard !info.isLowPowerModeEnabled, info.thermalState == .nominal,
-                      let profile = autoreleasepool(invoking: { Self.profile(for: url) }) else { continue }
+                guard !coveredBySurvey.contains(filename), decodingBudget > 0,
+                      !info.isLowPowerModeEnabled, info.thermalState == .nominal else { continue }
+                decodingBudget -= 1
+                guard let profile = autoreleasepool(invoking: { Self.profile(for: url) }) else { continue }
                 result[filename] = CachedAudioVibe(
                     fileSize: signature.fileSize,
                     modificationDate: signature.modificationDate,

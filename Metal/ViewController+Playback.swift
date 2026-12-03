@@ -263,7 +263,7 @@ extension ViewController {
 
         startArtworkAnimation()
         updateNowPlayingInfo()
-        tableView.reloadData()
+        refreshVisiblePlaybackRows()
 
         updateMiniPlayerUI()
         updatePlayerFavoriteButton()
@@ -500,7 +500,7 @@ extension ViewController {
 
             self.startArtworkAnimation()
             self.updateNowPlayingInfo()
-            self.tableView.reloadData()
+            self.refreshVisiblePlaybackRows()
 
             self.updateMiniPlayerUI()
             self.updatePlayerFavoriteButton()
@@ -589,11 +589,14 @@ extension ViewController {
         updateListeningTelemetry(with: player)
 
         if UIApplication.shared.applicationState == .active {
+            let time = player.currentTime
             if !progressSlider.isTracking {
                 progressSlider.value = Float(player.currentTime)
             }
-            elapsedLabel.text = formatTime(player.currentTime)
-            remainingLabel.text = "-" + formatTime(player.duration - player.currentTime)
+            let elapsed = formatTime(time)
+            let remaining = "-" + formatTime(player.duration - time)
+            if elapsedLabel.text != elapsed { elapsedLabel.text = elapsed }
+            if remainingLabel.text != remaining { remainingLabel.text = remaining }
         }
 
         let playbackBucket = Int(player.currentTime) / 30
@@ -738,9 +741,6 @@ extension ViewController {
         return color
     }
 
-    func fallbackTrackColor(for trackTitle: String?) -> UIColor {
-        fallbackPalette(for: trackTitle, isDark: traitCollection.userInterfaceStyle == .dark).waveColor
-    }
 
     func updatePlayerTheme(with artwork: UIImage?) {
         let isDark = traitCollection.userInterfaceStyle == .dark
@@ -1258,9 +1258,6 @@ extension ViewController {
 }
 
 fileprivate extension UIImage {
-    func extractVibrantColor() -> UIColor? {
-        extractPlayerPalette(isDark: true).waveColor
-    }
 
     func extractPlayerPalette(isDark: Bool) -> ViewController.PlayerArtworkPalette {
         let width = 36

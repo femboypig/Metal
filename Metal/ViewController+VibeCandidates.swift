@@ -20,8 +20,12 @@ extension ViewController {
     }
 
     func prepareAudioVibes() {
-        let urls = tracks.map(\.url)
-        audioVibeAnalyzer.analyze(urls: urls, cached: audioVibeCache) { [weak self] result in
+        let current = currentPlaybackTrack()?.url
+        let urls = (current.map { [$0] } ?? []) + tracks.map(\.url).filter { $0 != current }
+        let covered = Set(intelligenceAnalyses.compactMap { id, analysis in
+            analysis.survey?.dspComplete == true ? id : nil
+        })
+        audioVibeAnalyzer.analyze(urls: urls, cached: audioVibeCache, coveredBySurvey: covered) { [weak self] result in
             guard let self else { return }
             let changed = result != self.audioVibeCache
             guard changed else { return }
@@ -45,6 +49,9 @@ extension ViewController {
         let recentSession = (listeningTelemetry.sessions ?? []).suffix(24).filter {
             timestamp - $0.timestamp < 30 * 60 && $0.reward != 0
         }
+        let recentProfiles = Dictionary(recentSession.compactMap { event in
+            vibeProfile(for: event.filename).map { (event.filename, $0) }
+        }, uniquingKeysWith: { first, _ in first })
         return tracks.map { track -> DailyMixCandidate in
             let filename = track.url.lastPathComponent
             let telemetry = listeningTelemetry.tracks[filename] ?? TrackListeningTelemetry()
@@ -77,16 +84,15 @@ extension ViewController {
                         * baseTaste * 0.4
                 }
             }
-            let vibe = audioVibeCache[filename]?.profile
-                ?? VibeAudioSimilarity.fallback
+            let profile = vibeProfile(for: filename)
+            let vibe = profile ?? VibeAudioSimilarity.fallback
             var sessionEvidence = 0.0
             var sessionWeight = 1.5
             for event in recentSession {
                 let similarity: Double
                 if event.filename == filename {
                     similarity = 1
-                } else if let other = audioVibeCache[event.filename]?.profile,
-                          audioVibeCache[filename] != nil {
+                } else if let other = recentProfiles[event.filename], profile != nil {
                     similarity = max(0, 1 - VibeAudioSimilarity.vibeDistance(vibe, other, duration: track.duration) / 0.3) * 0.65
                 } else { continue }
                 let recency = exp(-max(0, timestamp - event.timestamp) / 600)
@@ -104,7 +110,7 @@ extension ViewController {
                 lastPlayedAt: telemetry.lastPlayedAt,
                 vibe: vibe,
                 contextAffinity: 1 - exp(-affinity / 2),
-                hasAnalyzedVibe: audioVibeCache[filename] != nil,
+                hasAnalyzedVibe: profile != nil,
                 recentRejection: min(1, rejection),
                 fatiguePenalty: fatigue,
                 sessionAffinity: sessionEvidence / sessionWeight,
@@ -116,6 +122,22 @@ extension ViewController {
             )
         }
 
+    }
+
+    private func vibeProfile(for id: String) -> AudioVibeProfile? {
+        if let quick = audioVibeCache[id]?.profile { return quick }
+        guard let survey = intelligenceAnalyses[id]?.survey, survey.dspComplete == true,
+              let rms = survey.descriptors.first(where: { $0.id == "rms_dbfs" })?.value,
+              let crossings = survey.descriptors.first(where: { $0.id == "zero_crossing_fraction" })?.value,
+              let range = survey.descriptors.first(where: { $0.id == "rms_range_p90_p10_db" })?.value,
+              rms.isFinite, crossings.isFinite, range.isFinite else { return nil }
+        let tempo = survey.descriptors.first { $0.id == "tempo_bpm" && $0.value.isFinite && ($0.confidence ?? 0) >= 0.2 }
+        let spread = min(3, Double(range) * log(10) / (20 * 2.56))
+        func unit(_ value: Double) -> Double { max(0, min(1, value)) }
+        return AudioVibeProfile(bpm: tempo.map { Double($0.value) } ?? VibeAudioSimilarity.fallback.bpm,
+            energy: unit((Double(rms) + 45) / 40),
+            brightness: unit(Double(crossings) * 24_000 / (44_100 * 0.18)),
+            dynamics: unit(sqrt(expm1(spread * spread)) / 0.8))
     }
 
     private func fallbackTaste(

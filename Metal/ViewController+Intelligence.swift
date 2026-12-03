@@ -8,15 +8,16 @@ extension ViewController {
         refreshIntelligenceIndex()
     }
 
-    func refreshIntelligenceIndex(files: [URL]? = nil) {
+    func refreshIntelligenceIndex(files: [URL]? = nil, invalidated: Set<String> = []) {
         intelligenceLibraryError = nil
         intelligenceIndexGeneration += 1
         let generation = intelligenceIndexGeneration
-        intelligenceAnalyses.removeAll()
-        intelligenceDetails.removeAll()
-        intelligenceDetailOrder.removeAll()
         let library = files ?? tracks.map(\.url)
         let byID = Dictionary(library.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+        let retained = Set(byID.keys).subtracting(invalidated)
+        intelligenceAnalyses = intelligenceAnalyses.filter { retained.contains($0.key) }
+        intelligenceDetails = intelligenceDetails.filter { retained.contains($0.key) }
+        intelligenceDetailOrder.removeAll { !retained.contains($0) }
         var seen = Set<String>()
         let engaged = (listeningTelemetry.sessions ?? []).reversed().lazy
             .filter { MetalIntelligence.reward($0) != 0 }.map(\.filename).prefix(120)
@@ -39,7 +40,7 @@ extension ViewController {
             }
         }
         intelligenceLyricRestore?.cancel()
-        intelligenceLyricProfiles.removeAll()
+        intelligenceLyricProfiles = intelligenceLyricProfiles.filter { retained.contains($0.key) }
         intelligenceLyricRestore = Task { [weak self] in
             let restored = await LyricSemanticsIndex.shared.cached(urls)
             guard !Task.isCancelled, let self, self.intelligenceIndexGeneration == generation else { return }
@@ -126,22 +127,6 @@ extension ViewController {
         IntelligenceBackgroundAnalysis.shared.setForeground(active)
     }
 
-    func loadCurrentIntelligenceProfile(_ completion: @escaping (MetalIntelligence.Profile) -> Void) {
-        let date = Date()
-        let calendar = Calendar.current
-        let events = listeningTelemetry.sessions ?? []
-        let analyses = intelligenceLearningCatalog()
-        let favorites = favoriteTracks
-        let previous = currentPlaybackTrack()?.url.lastPathComponent
-        let changes = listeningTelemetry.favoriteChanges ?? []
-        DispatchQueue.global(qos: .utility).async {
-            let profile = MetalIntelligence.fit(events: events, analyses: analyses,
-                favorites: favorites, previous: previous, now: date.timeIntervalSince1970,
-                hour: calendar.component(.hour, from: date), weekday: calendar.component(.weekday, from: date),
-                favoriteChanges: changes)
-            DispatchQueue.main.async { completion(profile) }
-        }
-    }
 
     var intelligenceReplayIDs: Set<String> {
         Set((listeningTelemetry.sessions ?? []).reversed()
@@ -242,15 +227,6 @@ extension ViewController {
         }
     }
 
-    func intelligentPulseTracks(from candidates: [DailyMixCandidate], previousTrackID: String?,
-        recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
-        seed: UInt64) -> [String] {
-        let (context, selected) = pulseRankingWork(from: candidates, previousTrackID: previousTrackID,
-            recentTrackIDs: recentTrackIDs, reservedTrackIDs: reservedTrackIDs,
-            previousUpcoming: previousUpcoming, seed: seed)()
-        publishPulseRanking(context, selected: selected)
-        return selected
-    }
 
     func confirmIntelligenceReset() {
         let alert = UIAlertController(title: "Reset Music Personalization?",
