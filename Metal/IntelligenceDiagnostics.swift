@@ -186,7 +186,7 @@ private final class MetalIntelligenceController: UIViewController {
         let now = Date()
         if status.showsTaste && (!screen.status.showsTaste || now >= nextTasteRefresh) {
             let lines = IntelligenceTasteLines.make(events: owner.listeningTelemetry.sessions ?? [],
-                analyses: owner.intelligenceAnalyses, thresholds: MusicTagModel.manifest?.customizationThresholds ?? [:],
+                analyses: owner.intelligenceAnalyses, thresholds: MusicTagModel.manifest?.classificationThresholds ?? [:],
                 now: now.timeIntervalSince1970)
             if screen.tasteLines != lines { screen.tasteLines = lines }
             nextTasteRefresh = now.addingTimeInterval(15)

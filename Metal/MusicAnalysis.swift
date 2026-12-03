@@ -11,6 +11,51 @@ struct MusicDescriptor: Codable {
 }
 
 enum IntelligenceTasteLines {
+    private struct Tag {
+        let id: String
+        let name: String
+    }
+
+    private static let moods = [
+        Tag(id: PulseMood.calm.descriptorID, name: "calm"),
+        Tag(id: PulseMood.energetic.descriptorID, name: "energetic"),
+        Tag(id: PulseMood.cheerful.descriptorID, name: "cheerful"),
+        Tag(id: PulseMood.sad.descriptorID, name: "sad"),
+        Tag(id: "mood/theme---dark", name: "dark"),
+        Tag(id: "mood/theme---melancholic", name: "melancholic"),
+        Tag(id: "mood/theme---nostalgic", name: "nostalgic"),
+        Tag(id: "mood/theme---tense", name: "tense"),
+        Tag(id: "mood/theme---romantic", name: "romantic")
+    ]
+    private static let genres = [
+        Tag(id: "genre---indie", name: "indie"),
+        Tag(id: "genre---atmospheric", name: "atmospheric"),
+        Tag(id: "genre---electronic", name: "electronic"),
+        Tag(id: "genre---ambient", name: "ambient"),
+        Tag(id: "genre---hiphop", name: "hip-hop"),
+        Tag(id: "genre---house", name: "house"),
+        Tag(id: "genre---techno", name: "techno"),
+        Tag(id: "genre---metal", name: "metal"),
+        Tag(id: "genre---punk", name: "punk"),
+        Tag(id: "genre---experimental", name: "experimental"),
+        Tag(id: "genre---rock", name: "rock"),
+        Tag(id: "genre---pop", name: "pop"),
+        Tag(id: "genre---jazz", name: "jazz"),
+        Tag(id: "genre---soul", name: "soul"),
+        Tag(id: "genre---classical", name: "classical")
+    ]
+
+    private struct Evidence {
+        var known = Set<String>()
+        var matching = Set<String>()
+
+        func share(in tracks: Set<String>, minimum: Int = 6) -> Double? {
+            let count = known.intersection(tracks).count
+            guard count >= minimum, count * 3 >= tracks.count * 2 else { return nil }
+            return Double(matching.intersection(tracks).count) / Double(count)
+        }
+    }
+
     static func make(events: [ListeningSessionEvent], analyses: [String: IntelligenceAnalysis],
                      thresholds: [String: Double], now: TimeInterval) -> [String] {
         let recent = events.filter {
@@ -18,8 +63,8 @@ enum IntelligenceTasteLines {
                 && MetalIntelligence.reward($0) > 0
         }
         let attended = Dictionary(grouping: recent, by: \.filename)
-        // A resumed track or several plays in one sitting are weaker evidence
-        // than returning after at least a day.
+        let tracks = Set(attended.keys)
+        guard tracks.count >= 6 else { return [] }
         let repeats = Set(attended.compactMap { id, plays -> String? in
             guard let first = plays.map(\.timestamp).min(), let last = plays.map(\.timestamp).max(),
                   last - first >= 86_400 else { return nil }
@@ -27,51 +72,86 @@ enum IntelligenceTasteLines {
         })
         let night = Set(recent.filter { (0..<5).contains($0.hour) || (21..<24).contains($0.hour) }.map(\.filename))
         let day = Set(recent.filter { (5..<21).contains($0.hour) }.map(\.filename))
-
-        func strongest(in preferred: Set<String>, comparedWith comparison: Set<String>) -> PulseMood? {
-            var best: (mood: PulseMood, lift: Double)?
-            for mood in PulseMood.allCases {
-                guard let threshold = thresholds[mood.descriptorID], (0..<1).contains(threshold), threshold > 0 else { continue }
-                func measure(_ ids: Set<String>) -> (matches: Int, total: Int) {
-                    let scores = ids.compactMap { id in
-                        analyses[id]?.tags?.first {
-                            $0.id == mood.descriptorID && $0.value.isFinite && ($0.confidence ?? 0) > 0
-                        }?.value
-                    }
-                    return (scores.filter { Double($0) >= threshold }.count, scores.count)
+        let tags = moods + genres
+        let tagIDs = Set(tags.map(\.id))
+        var evidence: [String: Evidence] = [:]
+        for id in tracks {
+            for descriptor in analyses[id]?.tags ?? [] {
+                guard tagIDs.contains(descriptor.id), let threshold = thresholds[descriptor.id], threshold > 0, threshold < 1,
+                      descriptor.value.isFinite, (descriptor.confidence ?? 0) > 0 else { continue }
+                evidence[descriptor.id, default: Evidence()].known.insert(id)
+                if Double(descriptor.value) >= threshold {
+                    evidence[descriptor.id, default: Evidence()].matching.insert(id)
                 }
-                let focus = measure(preferred)
-                let other = measure(comparison)
-                guard focus.total >= 6, other.total >= 6, focus.matches >= 4,
-                      focus.total * 3 >= preferred.count * 2,
-                      other.total * 3 >= comparison.count * 2 else { continue }
-                let share = Double(focus.matches) / Double(focus.total)
-                let lift = share - Double(other.matches) / Double(other.total)
-                guard share >= 0.60, lift >= 0.25, lift > (best?.lift ?? 0) else { continue }
-                best = (mood, lift)
             }
-            return best?.mood
+        }
+
+        func strongest(_ tags: [Tag], in focus: Set<String>, comparedWith other: Set<String>) -> Tag? {
+            var best: (tag: Tag, lift: Double)?
+            for tag in tags {
+                guard let marks = evidence[tag.id], let focusShare = marks.share(in: focus),
+                      let otherShare = marks.share(in: other), focusShare >= 0.60 else { continue }
+                let lift = focusShare - otherShare
+                if lift >= 0.25, lift > (best?.lift ?? 0) { best = (tag, lift) }
+            }
+            return best?.tag
+        }
+
+        var signature: (mood: Tag, genre: Tag, share: Double)?
+        for mood in moods {
+            guard let feeling = evidence[mood.id] else { continue }
+            for genre in genres {
+                guard let sound = evidence[genre.id] else { continue }
+                let pair = Evidence(known: feeling.known.intersection(sound.known),
+                    matching: feeling.matching.intersection(sound.matching))
+                guard pair.matching.count >= 4, let share = pair.share(in: tracks, minimum: 8),
+                      share >= 0.35, share > (signature?.share ?? 0) else { continue }
+                signature = (mood, genre, share)
+            }
         }
 
         var lines: [String] = []
-        let nightMood = strongest(in: night.subtracting(day), comparedWith: day.subtracting(night))
-        if let nightMood {
-            lines.append("Your late-night listening leans \(nightMood.rawValue.lowercased()).")
+        var mentioned = Set<String>()
+        if let signature {
+            lines.append("Your sound has a \(signature.mood.name) \(signature.genre.name) streak.")
+            mentioned.formUnion([signature.mood.id, signature.genre.id])
         }
-        if let mood = strongest(in: repeats, comparedWith: Set(attended.keys).subtracting(repeats)), mood != nightMood {
-            lines.append("You often come back to \(mood.rawValue.lowercased()) tracks.")
+
+        let nightOnly = night.subtracting(day)
+        let dayOnly = day.subtracting(night)
+        if let nocturnal = strongest(moods, in: nightOnly, comparedWith: dayOnly) {
+            if let daytime = strongest(moods, in: dayOnly, comparedWith: nightOnly) {
+                lines.append("\(daytime.name.capitalized) by day, \(nocturnal.name) after dark.")
+                mentioned.insert(daytime.id)
+            } else {
+                lines.append("After dark, your listening leans \(nocturnal.name).")
+            }
+            mentioned.insert(nocturnal.id)
         }
-        if repeats.count >= 2 {
-            lines.append("You came back to \(repeats.count) tracks on different days.")
+        if let repeatSound = strongest(tags.filter { !mentioned.contains($0.id) }, in: repeats,
+                                       comparedWith: tracks.subtracting(repeats)) {
+            lines.append("The tracks you keep close lean \(repeatSound.name).")
+            mentioned.insert(repeatSound.id)
         }
-        if attended.count >= 3 {
-            lines.append("You listened to \(attended.count) different tracks in the past month.")
+
+        if lines.count < 3, let calm = evidence[PulseMood.calm.descriptorID],
+           let energy = evidence[PulseMood.energetic.descriptorID] {
+            let compared = calm.known.intersection(energy.known)
+            let calmOnly = calm.matching.subtracting(energy.matching).intersection(compared).count
+            let energyOnly = energy.matching.subtracting(calm.matching).intersection(compared).count
+            if compared.count >= 8, compared.count * 3 >= tracks.count * 2, calmOnly >= 4, energyOnly >= 4,
+               mentioned.isDisjoint(with: [PulseMood.calm.descriptorID, PulseMood.energetic.descriptorID]) {
+                lines.append("There’s room for both quiet and high energy in your rotation.")
+            }
         }
-        let handpicked = Set(recent.filter { $0.manuallySelected == true }.map(\.filename))
-        if handpicked.count >= 3, handpicked.count < attended.count {
-            lines.append("You picked \(handpicked.count) of those tracks yourself.")
+        if lines.isEmpty {
+            let recurring = tags.compactMap { tag -> (tag: Tag, share: Double)? in
+                guard let share = evidence[tag.id]?.share(in: tracks), share >= 0.60 else { return nil }
+                return (tag, share)
+            }.max { $0.share < $1.share }
+            if let recurring { lines.append("Your listening has a clear \(recurring.tag.name) thread.") }
         }
-        return Array(lines.prefix(4))
+        return lines
     }
 }
 
@@ -727,13 +807,16 @@ struct MusicTagManifest: Codable {
         labels + (supplementalProbes?.map(\.label) ?? []) + (emotion?.metrics.map(\.label) ?? [])
             + temporalEmotionLabels.map { $0 + MusicMoodDynamics.suffix }
     }
-    var customizationThresholds: [String: Double] {
-        let moodIDs = Set(PulseMood.allCases.map(\.descriptorID))
-        return Dictionary((metrics + (supplementalProbes ?? [])).compactMap { row -> (String, Double)? in
-            guard moodIDs.contains(row.label), let threshold = row.validationThreshold,
+    var classificationThresholds: [String: Double] {
+        Dictionary((metrics + (supplementalProbes ?? [])).compactMap { row -> (String, Double)? in
+            guard let threshold = row.validationThreshold,
                   threshold > 0, threshold < 1 else { return nil }
             return (row.label, threshold)
         }, uniquingKeysWith: { first, _ in first })
+    }
+    var customizationThresholds: [String: Double] {
+        let moodIDs = Set(PulseMood.allCases.map(\.descriptorID))
+        return classificationThresholds.filter { moodIDs.contains($0.key) }
     }
     var emotion: Emotion?
     let revision: String

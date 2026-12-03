@@ -38,10 +38,16 @@ enum IntelligenceChecks {
                 } ?? [])
         }
         let calmID = PulseMood.calm.descriptorID
+        let energeticID = PulseMood.energetic.descriptorID
+        let indieID = "genre---indie"
         let tasteTracks = (0..<12).map { "taste-\($0)" }
         let tasteCatalog = Dictionary(uniqueKeysWithValues: tasteTracks.enumerated().map { index, id in
             var item = analysis([1, 0, 0])
-            item.tags = [.init(id: calmID, value: index < 6 ? 0.8 : 0.2, source: "fixture", confidence: 0.7)]
+            item.tags = [
+                .init(id: calmID, value: index < 6 ? 0.8 : 0.2, source: "fixture", confidence: 0.7),
+                .init(id: energeticID, value: index < 6 ? 0.2 : 0.8, source: "fixture", confidence: 0.7),
+                .init(id: indieID, value: index < 6 ? 0.8 : 0.2, source: "fixture", confidence: 0.7)
+            ]
             return (id, item)
         })
         let tasteHistory = tasteTracks.enumerated().map { index, id in
@@ -50,17 +56,19 @@ enum IntelligenceChecks {
              event("failure", days: 1, reason: .failure), event("old", days: 32)]
         expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: tasteCatalog,
             thresholds: [calmID: 0.5], now: now) ==
-            ["Your late-night listening leans calm.", "You came back to 2 tracks on different days.",
-             "You listened to 12 different tracks in the past month."])
+            ["After dark, your listening leans calm."])
+        let tasteThresholds = [calmID: 0.5, energeticID: 0.5, indieID: 0.5]
+        expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: tasteCatalog,
+            thresholds: tasteThresholds, now: now) ==
+            ["Your sound has a calm indie streak.", "Energetic by day, calm after dark."])
         expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: [:], thresholds: [:], now: now) ==
-            ["You came back to 2 tracks on different days.", "You listened to 12 different tracks in the past month."])
-        var mixedTasteHistory = tasteHistory
-        mixedTasteHistory[0].manuallySelected = false
-        mixedTasteHistory[12].manuallySelected = false
-        expect(IntelligenceTasteLines.make(events: mixedTasteHistory, analyses: tasteCatalog,
-            thresholds: [calmID: 0.5], now: now).last == "You picked 11 of those tracks yourself.")
+            [])
+        let sameTimeHistory = tasteTracks.map { event($0, days: 2) }
+        expect(IntelligenceTasteLines.make(events: sameTimeHistory, analyses: tasteCatalog,
+            thresholds: [calmID: 0.5, energeticID: 0.5], now: now) ==
+            ["There’s room for both quiet and high energy in your rotation."])
         expect(IntelligenceTasteLines.make(events: Array(tasteHistory.prefix(2)), analyses: tasteCatalog,
-            thresholds: [calmID: 0.5], now: now).isEmpty)
+            thresholds: tasteThresholds, now: now).isEmpty)
         var coverage = ListeningCoverage()
         coverage.record(from: 0, to: 25)
         coverage.record(from: 65, to: 75)
