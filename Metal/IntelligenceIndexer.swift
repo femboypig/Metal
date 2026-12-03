@@ -1873,17 +1873,16 @@ final class MusicTagModel {
     }
 
     static func average(_ segments: [IntelligenceSegment]) -> [MusicDescriptor] {
-        var sums: [String: (sum: Float, count: Int)] = [:]
+        var sums: [String: (sum: Float, count: Int, descriptor: MusicDescriptor)] = [:]
         for segment in segments {
             for tag in segment.tags ?? [] {
-                let previous = sums[tag.id] ?? (0, 0)
-                sums[tag.id] = (previous.sum + tag.value, previous.count + 1)
+                let previous = sums[tag.id] ?? (0, 0, tag)
+                sums[tag.id] = (previous.sum + tag.value, previous.count + 1, tag)
             }
         }
         let means = sums.sorted { $0.key < $1.key }.map {
             MusicDescriptor(id: $0.key, value: $0.value.sum / Float($0.value.count),
-                source: Self.emotionReliability[$0.key] == nil ? "MTG-Jamendo / MERT" : Self.emotionSource,
-                confidence: Self.validationReliability[$0.key] ?? Self.emotionReliability[$0.key])
+                source: $0.value.descriptor.source, confidence: $0.value.descriptor.confidence)
         }
         return means + MusicMoodDynamics.summarize(segments, labels: manifest?.temporalEmotionLabels ?? [])
     }

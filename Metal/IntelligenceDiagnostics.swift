@@ -202,7 +202,10 @@ private final class MetalIntelligenceController: UIViewController {
             "instrument": ["acousticguitar", "electricguitar", "bass", "synthesizer", "piano", "keyboard", "strings", "brass", "drums", "drummachine", "percussion", "voice"]
         ]
         let missing = requested.sorted { $0.key < $1.key }.compactMap { group, labels -> String? in
-            let absent = labels.filter { !supported.contains(group + "---" + $0) }
+            let absent = labels.filter { label in
+                let id = (label == "atmospheric" ? "genre" : group) + "---" + label
+                return !supported.contains(id)
+            }
             return absent.isEmpty ? nil : group + ": " + absent.joined(separator: ", ")
         }
         return missing + [

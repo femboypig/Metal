@@ -10,5 +10,9 @@
     "mood/theme---dark": 0.15997618732423274,
     "mood/theme---melancholic": 0.06659404112452424,
     "mood/theme---romantic": 0.0070428268901377945,
-    "instrument---strings": 0.14644065584730964
+    "instrument---strings": 0.14644065584730964,
+    "genre---indie": 0.23632365108207126,
+    "genre---atmospheric": 0.14386196055583722,
+    "mood/theme---nostalgic": 0.16259476889586189,
+    "mood/theme---tense": 0.7588102657574501
 }}

@@ -687,6 +687,8 @@ struct MusicTagManifest: Codable {
         var trainingTracks: Int?
         var trainingAnnotations: String?
         var evaluationSplit: String?
+        var independentTest: [String: Double]?
+        var scoreSource: String?
     }
     struct Emotion: Codable {
         struct Metric: Codable {
@@ -754,7 +756,7 @@ struct SupplementalMusicWeights: Decodable {
             let logit = MetalIntelligence.dot(probe.weights, embedding) + probe.bias
             guard logit.isFinite else { return nil }
             let score: Float = 1 / (1 + exp(-max(-24, min(24, logit))))
-            return MusicDescriptor(id: row.label, value: score, source: "MTG-Jamendo / MERT",
+            return MusicDescriptor(id: row.label, value: score, source: row.scoreSource ?? "MTG-Jamendo / MERT",
                 confidence: row.validation["AUROC"].map {
                     Float(max(0, 2 * min($0, row.test?["AUROC"] ?? $0) - 1))
                 })
@@ -1110,7 +1112,8 @@ enum IntelligenceFeatureSource: String, CaseIterable {
         case .loudness: return descriptor.id == IntegratedLoudness.descriptorID
         case .truePeak: return descriptor.id == TruePeakMeter.descriptorID
         case .moodTags:
-            return descriptor.id.hasPrefix("mood/theme---") && descriptor.source == "MTG-Jamendo / MERT"
+            return descriptor.id.hasPrefix("mood/theme---")
+                && (descriptor.source == "MTG-Jamendo / MERT" || descriptor.source == "Emotify / MERT")
         case .mertInstrumentTags:
             return descriptor.id.hasPrefix("instrument---") && descriptor.source == "MTG-Jamendo / MERT"
         }
