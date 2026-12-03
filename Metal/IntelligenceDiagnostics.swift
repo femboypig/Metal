@@ -417,7 +417,7 @@ private struct MetalIntelligenceScreen: View {
     @ScaledMetric(relativeTo: .title) private var titleSize = 29.0
     @ScaledMetric(relativeTo: .title2) private var sectionSize = 22.5
     @ScaledMetric(relativeTo: .body) private var bodySize = 14.0
-    @ScaledMetric(relativeTo: .title2) private var tasteLeadSize = 24.0
+    @ScaledMetric(relativeTo: .title3) private var tasteLeadSize = 20.0
     @ScaledMetric(relativeTo: .body) private var tasteDetailSize = 17.0
     @ScaledMetric(relativeTo: .largeTitle) private var percentSize = 27.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -505,34 +505,24 @@ private struct MetalIntelligenceScreen: View {
     }
 
     private func tasteSection(unit: CGFloat) -> some View {
-        let lead = state.tasteLines.first ?? "Your taste takes shape as you listen."
+        let lead = state.tasteLines.first ?? "Metal is still learning which music you listen to most."
         let details = state.tasteLines.dropFirst()
-        return VStack(alignment: .leading, spacing: 10 * unit) {
-            Text("Your Taste")
-                .font(.system(size: tasteDetailSize, weight: .semibold))
-                .foregroundStyle(secondary)
-                .accessibilityAddTraits(.isHeader)
+        return VStack(spacing: 10 * unit) {
+            heading("Your Taste", size: sectionSize * unit)
             Text(lead)
-                .font(editorialFont(size: tasteLeadSize))
+                .font(.system(size: tasteLeadSize, weight: .medium))
                 .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-            if !details.isEmpty {
-                Rectangle()
-                    .fill(paper.opacity(0.16))
-                    .frame(height: 1)
-                    .padding(.vertical, 3 * unit)
-                    .accessibilityHidden(true)
-                ForEach(details, id: \.self) { observation in
-                    Text(observation)
-                        .font(.system(size: tasteDetailSize, weight: .medium))
-                        .foregroundStyle(paper.opacity(0.82))
-                        .lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            ForEach(details, id: \.self) { observation in
+                Text(observation)
+                    .font(.system(size: tasteDetailSize))
+                    .foregroundStyle(paper.opacity(0.82))
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: 350, alignment: .leading)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 350)
         .padding(.horizontal, 32 * unit)
     }
 

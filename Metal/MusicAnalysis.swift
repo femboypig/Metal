@@ -113,24 +113,34 @@ enum IntelligenceTasteLines {
         var lines: [String] = []
         var mentioned = Set<String>()
         if let signature {
-            lines.append("Your sound has a \(signature.mood.name) \(signature.genre.name) streak.")
+            let description = "\(signature.mood.name) \(signature.genre.name)"
+            lines.append("You often listen to \(description) music.")
             mentioned.formUnion([signature.mood.id, signature.genre.id])
+        } else {
+            let recurring = tags.compactMap { tag -> (tag: Tag, share: Double)? in
+                guard let share = evidence[tag.id]?.share(in: tracks), share >= 0.60 else { return nil }
+                return (tag, share)
+            }.max { $0.share < $1.share }
+            if let recurring {
+                lines.append("You often listen to \(recurring.tag.name) music.")
+                mentioned.insert(recurring.tag.id)
+            }
         }
 
         let nightOnly = night.subtracting(day)
         let dayOnly = day.subtracting(night)
         if let nocturnal = strongest(moods, in: nightOnly, comparedWith: dayOnly) {
             if let daytime = strongest(moods, in: dayOnly, comparedWith: nightOnly) {
-                lines.append("\(daytime.name.capitalized) by day, \(nocturnal.name) after dark.")
+                lines.append("You tend to play \(daytime.name) music during the day and \(nocturnal.name) music at night.")
                 mentioned.insert(daytime.id)
             } else {
-                lines.append("After dark, your listening leans \(nocturnal.name).")
+                lines.append("You listen to \(nocturnal.name) music more often at night.")
             }
             mentioned.insert(nocturnal.id)
         }
-        if let repeatSound = strongest(tags.filter { !mentioned.contains($0.id) }, in: repeats,
+        if lines.count < 3, let repeatSound = strongest(tags.filter { !mentioned.contains($0.id) }, in: repeats,
                                        comparedWith: tracks.subtracting(repeats)) {
-            lines.append("The tracks you keep close lean \(repeatSound.name).")
+            lines.append("You’re more likely to replay \(repeatSound.name) music.")
             mentioned.insert(repeatSound.id)
         }
 
@@ -141,15 +151,8 @@ enum IntelligenceTasteLines {
             let energyOnly = energy.matching.subtracting(calm.matching).intersection(compared).count
             if compared.count >= 8, compared.count * 3 >= tracks.count * 2, calmOnly >= 4, energyOnly >= 4,
                mentioned.isDisjoint(with: [PulseMood.calm.descriptorID, PulseMood.energetic.descriptorID]) {
-                lines.append("There’s room for both quiet and high energy in your rotation.")
+                lines.append("You regularly listen to both calm and energetic music.")
             }
-        }
-        if lines.isEmpty {
-            let recurring = tags.compactMap { tag -> (tag: Tag, share: Double)? in
-                guard let share = evidence[tag.id]?.share(in: tracks), share >= 0.60 else { return nil }
-                return (tag, share)
-            }.max { $0.share < $1.share }
-            if let recurring { lines.append("Your listening has a clear \(recurring.tag.name) thread.") }
         }
         return lines
     }

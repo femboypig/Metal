@@ -56,17 +56,18 @@ enum IntelligenceChecks {
              event("failure", days: 1, reason: .failure), event("old", days: 32)]
         expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: tasteCatalog,
             thresholds: [calmID: 0.5], now: now) ==
-            ["After dark, your listening leans calm."])
+            ["You listen to calm music more often at night."])
         let tasteThresholds = [calmID: 0.5, energeticID: 0.5, indieID: 0.5]
         expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: tasteCatalog,
             thresholds: tasteThresholds, now: now) ==
-            ["Your sound has a calm indie streak.", "Energetic by day, calm after dark."])
+            ["You often listen to calm indie music.",
+             "You tend to play energetic music during the day and calm music at night."])
         expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: [:], thresholds: [:], now: now) ==
             [])
         let sameTimeHistory = tasteTracks.map { event($0, days: 2) }
         expect(IntelligenceTasteLines.make(events: sameTimeHistory, analyses: tasteCatalog,
             thresholds: [calmID: 0.5, energeticID: 0.5], now: now) ==
-            ["There’s room for both quiet and high energy in your rotation."])
+            ["You regularly listen to both calm and energetic music."])
         expect(IntelligenceTasteLines.make(events: Array(tasteHistory.prefix(2)), analyses: tasteCatalog,
             thresholds: tasteThresholds, now: now).isEmpty)
         var coverage = ListeningCoverage()
