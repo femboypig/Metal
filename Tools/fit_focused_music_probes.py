@@ -122,6 +122,18 @@ def expert_samples(directory, metadata, vectors, family, name):
     return folds
 
 
+def recorded_samples(cohorts, vectors, name):
+    folds = {"training": [], "validation": [], "test": []}
+    artists = {}
+    for path, (_, artist, split, _, tags) in cohorts.items():
+        if artists.setdefault(artist, split) != split:
+            raise ValueError(f"Artist appears in more than one fold: {artist}")
+        identity = track_id(path)
+        if identity in vectors:
+            folds[split].append((artist, vectors[identity], int(name in tags)))
+    return list(folds.values())
+
+
 def fit(label, samples):
     truth = [np.asarray([label for _, _, label in fold], dtype=int) for fold in samples]
     support = [min(int(y.sum()), len(y) - int(y.sum())) for y in truth]
@@ -190,6 +202,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--metadata", type=Path)
     parser.add_argument("--cohorts", type=Path)
+    parser.add_argument("--fma-cohorts", type=Path)
+    parser.add_argument("--emotify-cohorts", type=Path)
     parser.add_argument("--listening-annotations", type=Path)
     parser.add_argument("--expert-benchmark", type=Path,
                         help="Directory with CLEAR *-clear-train.parquet and ExpertEval *-expert-test.parquet files")
@@ -201,9 +215,15 @@ def main():
         if rows.ndim == 2 and rows.shape[1] == 1536 and len(rows) and np.isfinite(rows).all():
             vectors[track_id(path)] = rows.astype(np.float64)
     results, weights = [], {}
+    fma = json.loads(args.fma_cohorts.read_text()) if args.fma_cohorts else None
+    emotify = json.loads(args.emotify_cohorts.read_text()) if args.emotify_cohorts else None
     for label in args.labels:
         family, name = label.split("---", 1)
-        if args.expert_benchmark and args.metadata:
+        if fma is not None and family == "genre":
+            samples = recorded_samples(fma, vectors, name)
+        elif emotify is not None and family == "mood/theme":
+            samples = recorded_samples(emotify, vectors, name)
+        elif args.expert_benchmark and args.metadata:
             samples = expert_samples(args.expert_benchmark, args.metadata, vectors, family, name)
         elif args.listening_annotations and label in ANNOTATED_LABELS:
             task, positive = ANNOTATED_LABELS[label]

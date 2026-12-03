@@ -21,6 +21,10 @@ on:
         description: Use official FMA genre labels in artist-disjoint folds
         type: boolean
         default: false
+      emotify_moods:
+        description: Use Emotify listener annotations for nostalgia and tension
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,10 +45,16 @@ jobs:
           FOCUS_LABELS: ${{ inputs.focus_labels }}
           EXPERT_GENRE: ${{ inputs.expert_genre }}
           FMA_GENRE: ${{ inputs.fma_genre }}
+          EMOTIFY_MOODS: ${{ inputs.emotify_moods }}
         shell: bash
         run: |
           set -eo pipefail
           python -m pip install 'numpy>=2,<3'
+          if [[ "$EMOTIFY_MOODS" == 'true' ]]; then
+            python -m pip install mutagen
+            python Tools/prepare_emotify_probes.py "$RUNNER_TEMP/music-probes"
+            exit 0
+          fi
           if [[ "$FMA_GENRE" == 'true' ]]; then
             python Tools/prepare_fma_probes.py "$RUNNER_TEMP/music-probes"
             exit 0
@@ -58,11 +68,18 @@ jobs:
           fi
           python Tools/prepare_music_probes.py "$RUNNER_TEMP/music-probes" "$TRAIN_PER_TASK" "$EVALUATION_PER_TASK" "${focus[@]}"
       - name: Extract shipped Core ML embeddings
+        env:
+          EMOTIFY_MOODS: ${{ inputs.emotify_moods }}
         run: |
           xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tools/ExtractMusicProbes.swift -o "$RUNNER_TEMP/extract"
-          "$RUNNER_TEMP/extract" Metal/MERT95M.mlpackage "$RUNNER_TEMP/music-probes"
+          if [[ "$EMOTIFY_MOODS" == 'true' ]]; then
+            "$RUNNER_TEMP/extract" Metal/MERT95M.mlpackage "$RUNNER_TEMP/music-probes" '4,16,28,44'
+          else
+            "$RUNNER_TEMP/extract" Metal/MERT95M.mlpackage "$RUNNER_TEMP/music-probes"
+          fi
           python - "$RUNNER_TEMP/music-probes" <<'PY'
           from pathlib import Path
+          import os
           import sys
           import numpy as np
           root = Path(sys.argv[1])
@@ -71,7 +88,8 @@ jobs:
           for item in (root / "vectors-raw").glob("*.f32"):
               np.save(vectors / (item.stem + ".npy"), np.fromfile(item, dtype="<f4").reshape(-1, 1536))
           print(f"Embedded {len(list(vectors.iterdir()))} excerpts")
-          assert len(list(vectors.iterdir())) >= 650
+          minimum = 350 if os.environ.get("EMOTIFY_MOODS") == "true" else 650
+          assert len(list(vectors.iterdir())) >= minimum
           PY
       - uses: actions/upload-artifact@v6
         with:
@@ -89,4 +107,10 @@ jobs:
         with:
           name: fma-cohorts
           path: ${{ runner.temp }}/music-probes/fma-cohorts.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: inputs.emotify_moods
+        with:
+          name: emotify-cohorts
+          path: ${{ runner.temp }}/music-probes/emotify-cohorts.json
           if-no-files-found: error

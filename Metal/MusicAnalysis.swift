@@ -42,7 +42,9 @@ enum IntelligenceTasteLines {
                 }
                 let focus = measure(preferred)
                 let other = measure(comparison)
-                guard focus.total >= 6, other.total >= 6, focus.matches >= 4 else { continue }
+                guard focus.total >= 6, other.total >= 6, focus.matches >= 4,
+                      focus.total * 3 >= preferred.count * 2,
+                      other.total * 3 >= comparison.count * 2 else { continue }
                 let share = Double(focus.matches) / Double(focus.total)
                 let lift = share - Double(other.matches) / Double(other.total)
                 guard share >= 0.60, lift >= 0.25, lift > (best?.lift ?? 0) else { continue }
