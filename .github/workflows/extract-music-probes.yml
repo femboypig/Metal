@@ -17,6 +17,10 @@ on:
         description: Add the ExpertEval genre recordings and a balanced CLEAR training sample
         type: boolean
         default: false
+      fma_genre:
+        description: Use official FMA genre labels in artist-disjoint folds
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,10 +40,15 @@ jobs:
           EVALUATION_PER_TASK: ${{ inputs.evaluation_per_task }}
           FOCUS_LABELS: ${{ inputs.focus_labels }}
           EXPERT_GENRE: ${{ inputs.expert_genre }}
+          FMA_GENRE: ${{ inputs.fma_genre }}
         shell: bash
         run: |
           set -eo pipefail
           python -m pip install 'numpy>=2,<3'
+          if [[ "$FMA_GENRE" == 'true' ]]; then
+            python Tools/prepare_fma_probes.py "$RUNNER_TEMP/music-probes"
+            exit 0
+          fi
           read -r -a labels <<< "$FOCUS_LABELS"
           focus=()
           for label in "${labels[@]}"; do focus+=(--focus-label "$label"); done
@@ -74,4 +83,10 @@ jobs:
         with:
           name: music-probe-cohorts
           path: ${{ runner.temp }}/music-probes/focused-cohorts.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: inputs.fma_genre
+        with:
+          name: fma-cohorts
+          path: ${{ runner.temp }}/music-probes/fma-cohorts.json
           if-no-files-found: error
