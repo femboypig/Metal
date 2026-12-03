@@ -27,6 +27,7 @@ final class GlassArtworkImageView: UIImageView {
     private let wash = CAGradientLayer()
     private let star = UIImageView(image: UIImage(named: "MetalStar")?.withRenderingMode(.alwaysTemplate))
     private var seed: String?
+    private var trackURL: URL?
     private var ready = false
     private var lastStyleKey: String?
     private var accessibilityObserver: NSObjectProtocol?
@@ -66,9 +67,14 @@ final class GlassArtworkImageView: UIImageView {
         updateMaterial()
     }
 
-    func setArtwork(_ artwork: UIImage?, seed: String?) {
+    func setArtwork(_ artwork: UIImage?, seed: String?, trackURL: URL? = nil) {
+        let sameTrack = trackURL != nil && self.trackURL == trackURL
+        self.trackURL = trackURL
+        if sameTrack && artwork == nil && image != nil { return }
+        guard image !== artwork || self.seed != seed else { return }
         self.seed = seed
-        image = artwork
+        if image !== artwork { image = artwork }
+        else { updateMaterial() }
     }
 
     private func updateMaterial() {

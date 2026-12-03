@@ -351,7 +351,10 @@ extension ViewController {
 
         // Playback indices belong to the queue, independently of this filtered view.
         let queue = currentQueue
-        let selectedFile = audioPlayer?.url?.lastPathComponent ?? persistedSettings.lastTrackFile
+        let pendingSelection = playbackLoadRequest == nil ? nil : currentTrackIndex.flatMap { index in
+            queue.indices.contains(index) ? queue[index].url.lastPathComponent : nil
+        }
+        let selectedFile = pendingSelection ?? audioPlayer?.url?.lastPathComponent ?? persistedSettings.lastTrackFile
         if let selectedFile {
             let existing = currentTrackIndex.flatMap { queue.indices.contains($0) && queue[$0].url.lastPathComponent == selectedFile ? $0 : nil }
             let index = existing ?? queue.lastIndex(where: { $0.url.lastPathComponent == selectedFile })
@@ -361,6 +364,7 @@ extension ViewController {
         }
 
         updateCollectionEmptyState()
+        for track in filteredTracks.prefix(20) { Track.prepareThumbnail(for: track.url) }
         tableView.reloadData()
         updateMiniPlayerUI()
 
@@ -576,7 +580,7 @@ extension ViewController {
                 playbackQueue = tracks
             }
             prepareAudioVibes()
-            Track.preheatArtwork(for: tracks.prefix(12).map(\.url))
+            for track in tracks { Track.prepareThumbnail(for: track.url, visible: false) }
             rebuildFiltersRow()
             saveSettings()
 
@@ -922,8 +926,8 @@ extension ViewController {
         miniPlayPauseButton?.setImage(playIcon.image(size: 22), for: .normal)
         miniPlayPauseButton?.accessibilityLabel = isPlaying ? "Pause" : "Play"
 
-        if let artwork = track.presentationArtwork {
-            miniCoverView?.image = artwork
+        miniCoverView?.setArtwork(track.presentationArtwork, seed: track.title, trackURL: track.url)
+        if let artwork = miniCoverView?.image {
             if #available(iOS 26.0, *) {
                 applyMiniPlayerColors(useArtworkBackground: false)
                 miniPlayerView?.backgroundColor = .clear
@@ -933,7 +937,6 @@ extension ViewController {
             }
         } else {
             applyMiniPlayerColors(useArtworkBackground: false)
-            miniCoverView?.setArtwork(nil, seed: track.title)
             if #available(iOS 26.0, *) {
                 miniPlayerView?.backgroundColor = .clear
             } else {

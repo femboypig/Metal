@@ -23,7 +23,7 @@ mkdir -p "$check_app/Fonts"
 xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library \
   -target "$check_arch-apple-ios18.0-simulator" -sdk "$check_sdk" \
   Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsService.swift \
-  Metal/LyricsAlignment.swift Metal/LyricsView.swift Tests/LyricsViewportChecks.swift \
+  Metal/LyricsAlignment.swift Metal/LyricsView.swift Metal/ArtworkPlaceholder.swift Tests/LyricsViewportChecks.swift \
   -o "$check_app/LyricsViewportChecks"
 cp Metal/Fonts/Fraunces72pt-Bold.ttf Metal/Fonts/Literata72pt-ExtraBold.ttf "$check_app/Fonts/"
 python3 - "$check_app/Info.plist" <<'PY'

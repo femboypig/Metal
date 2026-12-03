@@ -146,6 +146,7 @@ extension ViewController {
         tableView.keyboardDismissMode = .onDrag
         tableView.delegate = self
         tableView.dataSource = self
+        tableView.prefetchDataSource = self
         tableView.register(TrackCell.self, forCellReuseIdentifier: TrackCell.identifier)
         tableView.contentInset = UIEdgeInsets(top: 56, left: 0, bottom: 0, right: 0)
         tableView.scrollIndicatorInsets = UIEdgeInsets(top: 56, left: 0, bottom: 0, right: 0)

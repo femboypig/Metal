@@ -19,10 +19,14 @@ class TrackCell: UITableViewCell {
     
     let durationLabel = UILabel()
     let dividerLine = UIView()
+    private var artworkURL: URL?
+    private var artworkTitle: String?
     
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         setupViews()
+        NotificationCenter.default.addObserver(self, selector: #selector(artworkDidLoad(_:)),
+            name: .metalTrackArtworkDidLoad, object: nil)
     }
     
     required init?(coder: NSCoder) {
@@ -31,7 +35,6 @@ class TrackCell: UITableViewCell {
     
     override func prepareForReuse() {
         super.prepareForReuse()
-        playingThumbnail.image = nil
         titleLabel.text = nil
         artistLabel.text = nil
         durationLabel.text = nil
@@ -125,19 +128,25 @@ class TrackCell: UITableViewCell {
         
         durationLabel.text = colors.formatTime(track.duration)
         
-        playingThumbnail.setArtwork(track.presentationArtwork, seed: track.title)
-
-        if isPlaying {
-            titleLabel.textColor = UIColor(red: 0.93, green: 0.47, blue: 0.31, alpha: 1.0)
-            playingThumbnail.layer.borderWidth = 0.5
-            playingThumbnail.layer.borderColor = colors.cardBorderColor().cgColor
-            contentView.backgroundColor = .clear
-        } else {
-            titleLabel.textColor = colors.primaryTextColor()
-            indexLabel.textColor = colors.secondaryTextColor()
-            playingThumbnail.layer.borderWidth = 0.5
-            playingThumbnail.layer.borderColor = colors.cardBorderColor().cgColor
-            contentView.backgroundColor = .clear
+        let changedTrack = artworkURL != track.url
+        artworkURL = track.url
+        artworkTitle = track.title
+        let thumbnail = track.cachedThumbnail
+        if changedTrack || thumbnail != nil {
+            playingThumbnail.setArtwork(thumbnail, seed: track.title)
         }
+        Track.prepareThumbnail(for: track.url)
+        updatePlaybackStyle(for: track.url, playing: isPlaying, colors: colors)
+    }
+
+    func updatePlaybackStyle(for url: URL, playing: Bool, colors: ViewController) {
+        guard artworkURL == url else { return }
+        titleLabel.textColor = playing ? UIColor(red: 0.93, green: 0.47, blue: 0.31, alpha: 1.0) : colors.primaryTextColor()
+    }
+
+    @objc private func artworkDidLoad(_ notification: Notification) {
+        guard let artworkURL, notification.userInfo?["url"] as? URL == artworkURL,
+              let image = Track(url: artworkURL).cachedThumbnail else { return }
+        playingThumbnail.setArtwork(image, seed: artworkTitle)
     }
 }

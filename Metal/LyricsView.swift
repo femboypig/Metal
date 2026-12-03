@@ -4,6 +4,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
     let table = UITableView(frame: .zero, style: .plain)
     private let resume = LyricsFollowButton(type: .custom)
     private var resumeVisible = false
+    private var loadingMessage: DispatchWorkItem?
     let message = UILabel()
     let actions = UIStackView()
     var correctLine: ((Int) -> Void)?
@@ -102,12 +103,23 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         if changed && !manual && !table.isDragging && !table.isDecelerating { center(animated: false) }
     }
     func display(_ doc: LyricsDocument?, loading: Bool = false, state: LyricsLookupState = .missing) {
+        loadingMessage?.cancel()
+        loadingMessage = nil
         stopCentering()
         table.setContentOffset(table.contentOffset, animated: false)
         document = doc; syncEngine = doc.flatMap(LyricsSyncEngine.init); active = nil; followTarget = nil; manual = false; resumeVisible = false; resume.layer.removeAllAnimations(); resume.alpha = 1; resume.transform = .identity; resume.isHidden = true
         let empty = doc?.lines.isEmpty ?? true
         table.isHidden = empty; message.isHidden = !empty || loading; actions.isHidden = !empty || loading
-        if loading { message.text = nil }
+        if loading {
+            message.text = "Loading lyrics…"
+            let reveal = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.message.isHidden = false
+                self.setNeedsLayout()
+            }
+            loadingMessage = reveal
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: reveal)
+        }
         else if doc?.instrumental == true { message.text = "Instrumental" }
         else if state == .unavailable { message.text = "Lyrics unavailable.\nTry again shortly." }
         else if state == .unreadable { message.text = "Audio file unavailable." }

@@ -380,7 +380,7 @@ extension ViewController {
                     artistLabel.isHidden = true
                 }
                 
-                coverImageView.setArtwork(track.presentationArtwork, seed: track.title)
+                coverImageView.setArtwork(track.presentationArtwork, seed: track.title, trackURL: track.url)
 
                 let restoredPosition = min(max(0, persistedSettings.playbackPosition), track.duration)
                 progressSlider.maximumValue = Float(track.duration)

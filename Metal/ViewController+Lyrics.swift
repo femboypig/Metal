@@ -133,7 +133,7 @@ extension ViewController {
         lyricsVisible = visible
         if visible {
             loadLyrics()
-            showLyricsSurface(!lyricsLoading)
+            showLyricsSurface(true)
             beginAutomaticLyricsSync()
         } else {
             showLyricsSurface(false)
@@ -141,6 +141,8 @@ extension ViewController {
                 lyricsTask?.cancel()
                 lyricsTask = nil
                 lyricsGeneration += 1
+                lyricsTrackURL = nil
+                lyricsLoading = false
             }
             cancelOnDeviceLyricsSync()
             applyCarouselLayout(isPlaying: audioPlayer?.isPlaying == true, animated: false)
@@ -168,7 +170,7 @@ extension ViewController {
     }
     func loadLyrics(force: Bool = false, track requestedTrack: Track? = nil) {
         guard let track = requestedTrack ?? currentPlaybackTrack(), lyricsVisible else { return }
-        if !force && lyricsTrackURL == track.url && lyricsTask != nil { return }
+        if !force && lyricsTrackURL == track.url { return }
         lyricsTask?.cancel()
         cancelOnDeviceLyricsSync()
         lyricsGeneration += 1
@@ -177,16 +179,22 @@ extension ViewController {
         lyricsTrackURL = track.url; lyricsIdentity = ""
         lyricsLoading = true
         if !retainDisplayedLyrics { lyricsView.display(nil, loading: true) }
+        let query = lyricsQuery(for: track)
         lyricsTask = Task { [weak self] in
-            let query = self?.lyricsQuery(for: track) ?? LyricsQuery(title: track.title, artist: track.artist, album: "", duration: track.duration)
+            defer {
+                if let self, self.lyricsGeneration == generation {
+                    self.lyricsTask = nil
+                    self.lyricsLoading = false
+                }
+            }
             let result = await LyricsService.shared.load(url: track.url, query: query, force: force)
-            guard !Task.isCancelled, let self, self.lyricsGeneration == generation else { return }
+            guard !Task.isCancelled, let self, self.lyricsGeneration == generation, self.lyricsVisible,
+                  self.audioPlayer?.url == track.url else { return }
             self.lyricsLoading = false
             self.lyricsIdentity = result.0
             if let document = result.1 { self.indexIntelligenceLyrics(track: track, document: document) }
             self.lyricsView.display(result.1, state: result.2)
             self.lyricsView.update(time: self.audioPlayer?.currentTime ?? 0)
-            self.showLyricsSurface(self.lyricsVisible)
             if self.audioPlayer?.isPlaying == true && self.updateTimer?.isValid != true { self.startTimer() }
             self.updatePlayerOptionsMenu()
             self.beginAutomaticLyricsSync()

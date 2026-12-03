@@ -44,6 +44,15 @@ import UIKit
         try require(view.active == row, "Highlight did not follow playback to row \(row)")
     }
     private func checks(in host: UIView) async throws {
+        let cover = GlassArtworkImageView()
+        let firstCover = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
+        let firstTrack = URL(fileURLWithPath: "/track-a.mp3")
+        let otherTrack = URL(fileURLWithPath: "/track-b.mp3")
+        cover.setArtwork(firstCover, seed: "First", trackURL: firstTrack)
+        cover.setArtwork(nil, seed: "First", trackURL: firstTrack)
+        try require(cover.image === firstCover, "An absent cache entry must not remove the mounted track's artwork")
+        cover.setArtwork(nil, seed: "First", trackURL: otherTrack)
+        try require(cover.image == nil, "A reused cover must not show artwork for the previous track")
         let view = LyricsView(frame: CGRect(x: 16, y: 100, width: 330, height: 300))
         host.addSubview(view)
         playbackDriver = Timer(fire: Date().addingTimeInterval(0.05), interval: 0.05, repeats: true) { [weak self, weak view] _ in
@@ -65,8 +74,11 @@ import UIKit
         generated.onDeviceTiming = LyricsOnDeviceTiming(language: "ru", date: Date(), wordCoverage: 0.8,
             lineCoverage: 1, originalLines: plain.lines, originalOffset: 0)
         view.display(plain); view.setNeedsLayout(); view.layoutIfNeeded()
+        view.display(nil, loading: true)
+        try require(view.table.isHidden && view.document == nil, "Changing tracks must clear previous lyrics")
         view.display(generated); view.layoutIfNeeded(); playbackPosition = 0.1; view.update(time: playbackPosition)
         try await settle(); try centered(view, row: 0)
+        try require(view.message.isHidden, "A superseded loading message must not cover the loaded lyrics")
         try require(view.playbackUpdates >= 5, "The UI clock must advance without taps or gestures")
         for row in 1...4 {
             playbackPosition = Double(row) + 0.1; view.update(time: playbackPosition)

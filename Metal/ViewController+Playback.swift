@@ -193,6 +193,8 @@ extension ViewController {
                        let previous = queue.firstIndex(where: { $0.url == playing }) {
                         self.currentTrackIndex = previous
                     }
+                    self.updateCarouselArtworks()
+                    self.applyCarouselLayout(isPlaying: self.audioPlayer?.isPlaying == true, animated: false)
                     print("Audio Player playback error: \(error)")
                     self.showToast(message: "Playback failed", success: false)
                 }
@@ -237,7 +239,7 @@ extension ViewController {
             showToast(message: "Playback failed", success: false)
             return
         }
-        if lyricsVisible { lyricsTrackURL = nil; loadLyrics(track: track) }
+        if lyricsVisible { loadLyrics(track: track) }
         startListeningTelemetry(for: track, resumed: (audioPlayer?.currentTime ?? 0) > 1)
         aidj.prepare(track: track.url, knownBPM: audioVibeCache[track.url.lastPathComponent]?.profile.bpm)
         prepareUpcomingTrack()
@@ -476,7 +478,6 @@ extension ViewController {
                 : 1
             self.finishListeningTelemetry(completed: true, skipped: false, progress: completedProgress)
             self.audioPlayer = playerB
-            self.lyricsTrackURL = nil
             if self.lyricsVisible { self.loadLyrics(track: nextTrack) }
             self.audioPlayer?.delegate = self
             self.currentTrackIndex = nextIndex
@@ -843,15 +844,12 @@ extension ViewController {
     @objc func trackArtworkDidLoad(_ notification: Notification) {
         guard let url = notification.userInfo?["url"] as? URL else { return }
         pulseArtworkColors.removeValue(forKey: url)
-        for indexPath in tableView.indexPathsForVisibleRows ?? [] where filteredTracks.indices.contains(indexPath.row) {
-            let track = filteredTracks[indexPath.row]
-            if track.url == url, let cell = tableView.cellForRow(at: indexPath) as? TrackCell {
-                cell.playingThumbnail.setArtwork(track.cachedArtwork, seed: track.title)
-            }
-        }
         if miniPlayerTrack()?.url == url { updateMiniPlayerUI() }
+        let pendingArtworkURL = playbackLoadRequest == nil ? nil : currentTrackIndex.flatMap { index in
+            currentQueue.indices.contains(index) ? currentQueue[index].url : nil
+        }
         if !isCarouselAnimating && !isCoverDragging &&
-            (audioPlayer?.url == url || getPreviousTrack()?.url == url || getNextTrack()?.url == url) {
+            (audioPlayer?.url == url || pendingArtworkURL == url || getPreviousTrack()?.url == url || getNextTrack()?.url == url) {
             updateCarouselArtworks()
         }
         if let track = currentPlaybackTrack(), track.url == url, let artwork = track.cachedArtwork {
@@ -966,12 +964,14 @@ extension ViewController {
         }
     }
 
-    func updateCarouselArtworks(animated: Bool = false) {
+    func updateCarouselArtworks(animated: Bool = false, preview: (url: URL, image: UIImage)? = nil) {
         guard isViewLoaded, !isCarouselAnimating else { return }
 
         let queue = currentQueue
         let currentTrack: Track?
-        if let current = currentPlaybackTrack() {
+        if playbackLoadRequest != nil, let idx = currentTrackIndex, queue.indices.contains(idx) {
+            currentTrack = queue[idx]
+        } else if let current = currentPlaybackTrack() {
             currentTrack = current
         } else if let idx = currentTrackIndex, idx >= 0, idx < queue.count {
             currentTrack = queue[idx]
@@ -983,17 +983,20 @@ extension ViewController {
         let nextTrack = getNextTrack()
 
         let applyImages = {
-            self.coverImageView?.setArtwork(currentTrack?.presentationArtwork, seed: currentTrack?.title)
+            let loadedArtwork = currentTrack?.presentationArtwork
+            let previewArtwork = currentTrack?.url == preview?.url ? preview?.image : nil
+            self.coverImageView?.setArtwork(currentTrack?.cachedArtwork ?? previewArtwork ?? loadedArtwork,
+                seed: currentTrack?.title, trackURL: currentTrack?.url)
             if let prev = prevTrack {
                 self.leftCoverCard?.isHidden = false
-                self.leftCoverImageView?.setArtwork(prev.presentationArtwork, seed: prev.title)
+                self.leftCoverImageView?.setArtwork(prev.presentationArtwork, seed: prev.title, trackURL: prev.url)
             } else {
                 self.leftCoverCard?.isHidden = true
             }
 
             if let next = nextTrack {
                 self.rightCoverCard?.isHidden = false
-                self.rightCoverImageView?.setArtwork(next.presentationArtwork, seed: next.title)
+                self.rightCoverImageView?.setArtwork(next.presentationArtwork, seed: next.title, trackURL: next.url)
             } else {
                 self.rightCoverCard?.isHidden = true
             }
@@ -1124,8 +1127,8 @@ extension ViewController {
         incomingImageView.layer.cornerRadius = 18
         incomingImageView.layer.cornerCurve = .continuous
         incomingImageView.clipsToBounds = true
-        incomingImageView.setArtwork(incomingTrack?.cachedArtwork, seed: incomingTrack?.title)
-        if let incomingTrack { Track.prepareArtwork(for: incomingTrack.url) }
+        incomingImageView.setArtwork(incomingTrack?.presentationArtwork, seed: incomingTrack?.title)
+        let targetTrack = direction == .forward ? getNextTrack() : getPreviousTrack()
         incomingCard.addSubview(incomingImageView)
 
         let incomingDim = UIView(frame: CGRect(x: 0, y: 0, width: baseCardSize, height: baseCardSize))
@@ -1172,7 +1175,7 @@ extension ViewController {
                     rightCoverCard.layer.shadowOpacity = isPlaying ? 0.40 : 0.28
 
                     incomingCard.transform = CGAffineTransform(translationX: sideOffset, y: 0)
-                    incomingCard.alpha = incomingTrack == nil ? 0 : (incomingTrack?.cachedArtwork == nil ? 1 : 0.55)
+                    incomingCard.alpha = incomingTrack == nil ? 0 : (incomingImageView.image == nil ? 1 : 0.55)
                 },
                 completion: { [weak self] _ in
                     guard let self else { return }
@@ -1192,7 +1195,8 @@ extension ViewController {
                     self.leftCoverCard.layer.zPosition = 1
                     self.rightCoverCard.layer.zPosition = 1
                     self.isCarouselAnimating = false
-                    self.updateCarouselArtworks(animated: false)
+                    let preview = targetTrack.flatMap { track in self.rightCoverImageView.image.map { (track.url, $0) } }
+                    self.updateCarouselArtworks(preview: preview)
                     self.applyCarouselLayout(isPlaying: self.audioPlayer?.isPlaying == true, animated: false)
 
                     CATransaction.commit()
@@ -1231,7 +1235,7 @@ extension ViewController {
                     leftCoverCard.layer.shadowOpacity = isPlaying ? 0.40 : 0.28
 
                     incomingCard.transform = CGAffineTransform(translationX: -sideOffset, y: 0)
-                    incomingCard.alpha = incomingTrack == nil ? 0 : (incomingTrack?.cachedArtwork == nil ? 1 : 0.55)
+                    incomingCard.alpha = incomingTrack == nil ? 0 : (incomingImageView.image == nil ? 1 : 0.55)
                 },
                 completion: { [weak self] _ in
                     guard let self else { return }
@@ -1251,7 +1255,8 @@ extension ViewController {
                     self.leftCoverCard.layer.zPosition = 1
                     self.rightCoverCard.layer.zPosition = 1
                     self.isCarouselAnimating = false
-                    self.updateCarouselArtworks(animated: false)
+                    let preview = targetTrack.flatMap { track in self.leftCoverImageView.image.map { (track.url, $0) } }
+                    self.updateCarouselArtworks(preview: preview)
                     self.applyCarouselLayout(isPlaying: self.audioPlayer?.isPlaying == true, animated: false)
 
                     CATransaction.commit()

@@ -33,7 +33,7 @@ extension ViewController {
         for path in tableView.indexPathsForVisibleRows ?? [] where filteredTracks.indices.contains(path.row) {
             guard let cell = tableView.cellForRow(at: path) as? TrackCell else { continue }
             let track = filteredTracks[path.row]
-            cell.configure(with: track, index: path.row, isPlaying: audioPlayer?.url == track.url, colors: self)
+            cell.updatePlaybackStyle(for: track.url, playing: audioPlayer?.url == track.url, colors: self)
         }
     }
     
@@ -64,6 +64,14 @@ extension ViewController {
                   let self = self,
                   indexPath.row < self.filteredTracks.count else { return }
             self.tableView(self.tableView, didSelectRowAt: indexPath)
+        }
+    }
+}
+
+extension ViewController: UITableViewDataSourcePrefetching {
+    func tableView(_ tableView: UITableView, prefetchRowsAt indexPaths: [IndexPath]) {
+        for path in indexPaths where filteredTracks.indices.contains(path.row) {
+            Track.prepareThumbnail(for: filteredTracks[path.row].url, visible: false)
         }
     }
 }

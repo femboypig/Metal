@@ -87,6 +87,18 @@ import Foundation
   await offline.imported(nil, id: id)
   let cachedOnline = await offline.load(url: renamed, query: query)
   precondition(cachedOnline.1?.synchronized == true, "Removing an import must retain the offline provider cache")
+  let switchingProvider = TestLyricsProvider()
+  let switchingService = LyricsService(manager: LyricsProviderManager(providers: [("Fixture", switchingProvider)]),
+       directory: directory.appendingPathComponent("switching"))
+  let abandoned = Task { await switchingService.load(url: renamed, query: query) }
+  await switchingProvider.waitUntilStarted()
+  abandoned.cancel()
+  _ = await abandoned.value
+  let afterCancellation = await switchingService.store.read(id)
+  precondition(afterCancellation.checked == nil, "A canceled lookup must leave the track eligible for a fresh search")
+  let revisited = await switchingService.load(url: renamed, query: query)
+  precondition(revisited.2 == .ready && revisited.1?.synchronized == true,
+      "Returning to a track must show its lyrics after canceling the previous lookup")
   var sourceA = doc; sourceA.resultKey = "A:1:lrc"
   var sourceB = doc; sourceB.resultKey = "B:1:ttml"
   try await store.cache(sourceA, id: "sources")
