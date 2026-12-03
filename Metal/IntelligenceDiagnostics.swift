@@ -128,6 +128,7 @@ private final class MetalIntelligenceController: UIViewController {
     private weak var owner: ViewController?
     private let screen = MetalIntelligenceScreenState()
     private var timer: Timer?
+    private var nextTasteRefresh = Date.distantPast
     private var exporting = false {
         didSet { screen.exporting = exporting }
     }
@@ -163,6 +164,7 @@ private final class MetalIntelligenceController: UIViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        nextTasteRefresh = .distantPast
         updateSnapshot()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -181,6 +183,14 @@ private final class MetalIntelligenceController: UIViewController {
         let status = MetalIntelligenceScreenStatus(stats: owner.intelligenceIndexer.snapshot(),
             libraryCount: owner.tracks.count, scanError: owner.intelligenceLibraryError != nil,
             backgroundStatus: IntelligenceBackgroundAnalysis.shared.status)
+        let now = Date()
+        if status.showsTaste && (!screen.status.showsTaste || now >= nextTasteRefresh) {
+            let lines = IntelligenceTasteLines.make(events: owner.listeningTelemetry.sessions ?? [],
+                analyses: owner.intelligenceAnalyses, thresholds: MusicTagModel.manifest?.customizationThresholds ?? [:],
+                now: now.timeIntervalSince1970)
+            if screen.tasteLines != lines { screen.tasteLines = lines }
+            nextTasteRefresh = now.addingTimeInterval(15)
+        }
         if screen.status != status { screen.status = status }
     }
 
@@ -337,6 +347,7 @@ private struct MetalIntelligenceScreenStatus: Equatable {
     let fraction: Double?
     let subtitle: String
     let detail: String
+    var showsTaste = false
 
     init(stats: IntelligenceIndexStats, libraryCount: Int, scanError: Bool, backgroundStatus: String) {
         if scanError || stats.storageError != nil {
@@ -359,7 +370,10 @@ private struct MetalIntelligenceScreenStatus: Equatable {
             fraction = stage?.fraction
             if remaining == 0 {
                 if eligible == 0 { subtitle = "No tracks could be indexed." }
-                else { subtitle = stats.skipped.isEmpty ? "Your library is ready." : "Your available music is indexed." }
+                else {
+                    showsTaste = true
+                    subtitle = "Indexing complete."
+                }
                 detail = ""
             } else if stats.workerState == "Failed" {
                 subtitle = "Some tracks could not be indexed."
@@ -385,6 +399,7 @@ private final class MetalIntelligenceScreenState: ObservableObject {
     @Published var status = MetalIntelligenceScreenStatus(stats: IntelligenceIndexStats(), libraryCount: 0,
         scanError: false, backgroundStatus: "")
     @Published var exporting = false
+    @Published var tasteLines: [String] = []
 }
 
 private struct MetalIntelligenceScreen: View {
@@ -410,7 +425,7 @@ private struct MetalIntelligenceScreen: View {
     var body: some View {
         GeometryReader { geometry in
             let unit = min(1.14, max(0.82, geometry.size.width / 390))
-            let waveCenter = geometry.size.height / 2 - 24 * unit
+            let waveCenter = geometry.size.height / 2 - 36 * unit
             ZStack(alignment: .top) {
                 ScrollView {
                     Group {
@@ -470,13 +485,29 @@ private struct MetalIntelligenceScreen: View {
             .accessibilityHidden(true)
     }
 
-    private func indexingSection(unit: CGFloat, width: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            heading("Indexing Library", size: sectionSize * unit)
-            progress(unit: unit)
-                .padding(.top, 8 * unit)
-                .padding(.horizontal, max(26, width * 0.124))
-            progressNote(unit: unit)
+    @ViewBuilder private func indexingSection(unit: CGFloat, width: CGFloat) -> some View {
+        if state.status.showsTaste {
+            VStack(spacing: 9 * unit) {
+                heading("Your Taste", size: sectionSize * unit)
+                let lines = state.tasteLines.isEmpty
+                    ? ["Your listening patterns will appear as you play more music."]
+                    : state.tasteLines
+                ForEach(lines, id: \.self) { line in
+                    Text(line)
+                        .font(.system(size: bodySize * unit))
+                        .foregroundStyle(secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 24 * unit)
+        } else {
+            VStack(spacing: 0) {
+                heading("Indexing Library", size: sectionSize * unit)
+                progress(unit: unit)
+                    .padding(.top, 8 * unit)
+                    .padding(.horizontal, max(26, width * 0.124))
+                progressNote(unit: unit)
+            }
         }
     }
 

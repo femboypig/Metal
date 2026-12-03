@@ -10,6 +10,62 @@ struct MusicDescriptor: Codable {
     var confidence: Float?
 }
 
+enum IntelligenceTasteLines {
+    static func make(events: [ListeningSessionEvent], analyses: [String: IntelligenceAnalysis],
+                     thresholds: [String: Double], now: TimeInterval) -> [String] {
+        let recent = events.filter {
+            $0.timestamp <= now && $0.timestamp >= now - 30 * 86_400 && $0.engagement >= 0.65
+                && MetalIntelligence.reward($0) > 0
+        }
+        let attended = Dictionary(grouping: recent, by: \.filename)
+        // A resumed track or several plays in one sitting are weaker evidence
+        // than returning after at least a day.
+        let repeats = Set(attended.compactMap { id, plays -> String? in
+            guard let first = plays.map(\.timestamp).min(), let last = plays.map(\.timestamp).max(),
+                  last - first >= 86_400 else { return nil }
+            return id
+        })
+        let night = Set(recent.filter { (0..<5).contains($0.hour) || (21..<24).contains($0.hour) }.map(\.filename))
+        let day = Set(recent.filter { (5..<21).contains($0.hour) }.map(\.filename))
+
+        func strongest(in preferred: Set<String>, comparedWith comparison: Set<String>) -> PulseMood? {
+            var best: (mood: PulseMood, lift: Double)?
+            for mood in PulseMood.allCases {
+                guard let threshold = thresholds[mood.descriptorID], (0..<1).contains(threshold), threshold > 0 else { continue }
+                func measure(_ ids: Set<String>) -> (matches: Int, total: Int) {
+                    let scores = ids.compactMap { id in
+                        analyses[id]?.tags?.first {
+                            $0.id == mood.descriptorID && $0.value.isFinite && ($0.confidence ?? 0) > 0
+                        }?.value
+                    }
+                    return (scores.filter { Double($0) >= threshold }.count, scores.count)
+                }
+                let focus = measure(preferred)
+                let other = measure(comparison)
+                guard focus.total >= 6, other.total >= 6, focus.matches >= 4 else { continue }
+                let share = Double(focus.matches) / Double(focus.total)
+                let lift = share - Double(other.matches) / Double(other.total)
+                guard share >= 0.60, lift >= 0.25, lift > (best?.lift ?? 0) else { continue }
+                best = (mood, lift)
+            }
+            return best?.mood
+        }
+
+        var lines: [String] = []
+        if let mood = strongest(in: night.subtracting(day), comparedWith: day.subtracting(night)) {
+            lines.append("Your late-night listening leans \(mood.rawValue.lowercased()).")
+        } else if let mood = strongest(in: repeats, comparedWith: Set(attended.keys).subtracting(repeats)) {
+            lines.append("You often come back to \(mood.rawValue.lowercased()) tracks.")
+        }
+        if repeats.count >= 2 {
+            lines.append("You came back to \(repeats.count) tracks in the past month.")
+        } else if attended.count >= 3 {
+            lines.append("You listened to \(attended.count) different tracks in the past month.")
+        }
+        return lines
+    }
+}
+
 struct MusicSection: Codable {
     let start: Double
     let end: Double

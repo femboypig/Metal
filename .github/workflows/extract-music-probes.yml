@@ -13,6 +13,10 @@ on:
         description: Space-separated MTG-Jamendo labels for additional artist-disjoint samples
         type: string
         default: ''
+      expert_genre:
+        description: Add the ExpertEval genre recordings and a balanced CLEAR training sample
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +35,7 @@ jobs:
           TRAIN_PER_TASK: ${{ inputs.train_per_task }}
           EVALUATION_PER_TASK: ${{ inputs.evaluation_per_task }}
           FOCUS_LABELS: ${{ inputs.focus_labels }}
+          EXPERT_GENRE: ${{ inputs.expert_genre }}
         shell: bash
         run: |
           set -eo pipefail
@@ -38,6 +43,10 @@ jobs:
           read -r -a labels <<< "$FOCUS_LABELS"
           focus=()
           for label in "${labels[@]}"; do focus+=(--focus-label "$label"); done
+          if [[ "$EXPERT_GENRE" == 'true' ]]; then
+            python -m pip install pyarrow
+            focus+=(--expert-genre)
+          fi
           python Tools/prepare_music_probes.py "$RUNNER_TEMP/music-probes" "$TRAIN_PER_TASK" "$EVALUATION_PER_TASK" "${focus[@]}"
       - name: Extract shipped Core ML embeddings
         run: |
