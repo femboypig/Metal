@@ -124,7 +124,7 @@ extension ViewController {
     /// Called before preloading, advancing and crossfading. Append only: current
     /// playback and already scheduled songs stay intact.
     func ensureMixContinuation(minimumUpcoming: Int = 5) {
-        guard isContinuousMix, !playback.items.isEmpty, !playback.repeats, playback.sleepFadeTimer == nil,
+        guard isContinuousMix, !playback.items.isEmpty, !playback.repeats, !playback.sleep.isFading,
               !playback.transition.isTransitioning, !isUpdatingMixQueue else { return }
         let order = mixPlaybackOrder
         guard let position = mixPosition(in: order), let current = currentPlaybackTrack() else { return }
@@ -185,7 +185,7 @@ extension ViewController {
                       self.currentPlaybackTrack()?.url == current.url,
                       self.playback.items.map(\.url) == queue, self.mixPlaybackOrder == order,
                       self.playback.shuffle == shuffle, self.mixPosition(in: order) == position,
-                      self.library.tracks.count == libraryCount, self.playback.sleepFadeTimer == nil,
+                      self.library.tracks.count == libraryCount, !self.playback.sleep.isFading,
                       !self.playback.repeats, !self.isUpdatingMixQueue, !self.playback.transition.isTransitioning,
                       !self.isCarouselAnimating, !self.isCoverDragging,
                       self.listeningTelemetry.sessions?.last?.timestamp == historyEnd,

@@ -23,11 +23,7 @@ package final class Engine<Item>: NSObject, AVAudioPlayerDelegate {
     package var didFinish: ((AVAudioPlayer, Bool) -> Void)?
 
     package var progressTimer: Timer?
-    package var sleepTimer: Timer?
-    package var sleepFadeTimer: Timer?
-    package weak var sleepFadePlayer: AVAudioPlayer?
-    package var sleepFadeVolume: Float = 1
-    package var sleepTimerEndDate: Date?
+    package let sleep = Sleep()
     package var savedBucket = -1
 
     private var sessionActive = false

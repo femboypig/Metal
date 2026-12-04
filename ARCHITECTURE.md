@@ -30,7 +30,7 @@ Metal.xcodeproj/         Native target wiring
 | Bridge | — | App Group snapshot and playback request format |
 | Audio | Core | PCM preparation, Core ML adapters, audio features and similarity |
 | Library | Core, Design | Library files and in-memory inventory, metadata, playlists and favorites |
-| Player | Core | Active audio player, preparation, session, queue and DJ transition |
+| Player | Core | Active audio player, preparation, session, queue, sleep timer and DJ transition |
 | Match | Core, Audio | Settings, listening history, recommendation session, ranking, taste and invitations |
 | Index | Core, Audio | Single analysis worker, cached analyses, stages, checkpoints and background grants |
 | Lyrics | Audio, Core | Lookup, parsing, cache, on-device alignment and lookup session |
@@ -54,6 +54,6 @@ Bundle resource names and their lookup locations are preserved. Existing file na
 
 ## Remaining seams
 
-App.Container creates the feature owners. The storyboard root connects them to UIKit. Player owns audio and queue storage. UIKit still sequences some player actions, including next-track policy and sleep fade presentation. Match owns ranking inputs and session state. The app still decides when to request a continuation and how to apply the returned track IDs. Library owns playlists and inventory. App-wide settings still use their shared document, including the favorites and queue snapshot entries.
+App.Container creates the feature owners. The storyboard root connects them to UIKit. Player owns audio and queue storage. UIKit still sequences some player actions, including next-track orchestration and playback presentation. Match owns ranking inputs and session state. The app still decides when to request a continuation and how to apply the returned track IDs. Library owns playlists and inventory. App-wide settings still use their shared document, including the favorites and queue snapshot entries.
 
 Index has a single serial worker and a separate background lifecycle. Queue selects the next job. Worker still owns scheduling mechanics and several analysis operations. Library filters, most player presentation, and Lyrics options remain in UIKit adapters. Those areas still have further source separation work.

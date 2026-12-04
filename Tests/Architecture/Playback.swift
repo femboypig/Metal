@@ -58,6 +58,10 @@ func checkPlayback() async throws {
         throw Failure(description: "Repeat queue lost the wrapped track")
     }
     player.repeats = false
+    guard player.sleep.schedule(minutes: 5, expiring: { preconditionFailure("Unexpected timer expiry") }),
+          player.sleep.endDate != nil else { throw Failure(description: "Sleep timer did not set a deadline") }
+    player.sleep.cancel()
+    guard player.sleep.endDate == nil else { throw Failure(description: "Canceled timer retained a deadline") }
     try player.configure()
     guard player.activate() else { throw Failure(description: "Could not activate audio session") }
     defer {

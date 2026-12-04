@@ -329,7 +329,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     @objc func appWillEnterForeground() {
         discoverExternalAudioChanges()
-        if let deadline = playback.sleepTimerEndDate, deadline <= Date() { stopPlaybackDueToSleepTimer() }
+        if let deadline = playback.sleep.endDate, deadline <= Date() { stopPlaybackDueToSleepTimer() }
         updateMiniPlayerUI()
         scheduleWidgetRecommendationsPublish()
         updatePulseVisibility()

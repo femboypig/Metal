@@ -509,7 +509,7 @@ extension ViewController {
 
     func updatePlaybackProgress() {
         updateLyrics()
-        if let deadline = playback.sleepTimerEndDate, deadline <= Date() {
+        if let deadline = playback.sleep.endDate, deadline <= Date() {
             stopPlaybackDueToSleepTimer()
         }
         guard let player = playback.audio, player.duration > 0 else { return }
@@ -537,7 +537,7 @@ extension ViewController {
             savePlaybackState()
         }
 
-        if !playback.isLoading && !isCoverDragging && !isCarouselAnimating && playback.sleepFadeTimer == nil && !playback.repeats && player.duration - player.currentTime <= 7.0 && player.duration > 14.0 && !playback.transition.isTransitioning {
+        if !playback.isLoading && !isCoverDragging && !isCarouselAnimating && !playback.sleep.isFading && !playback.repeats && player.duration - player.currentTime <= 7.0 && player.duration > 14.0 && !playback.transition.isTransitioning {
             transitionToNextTrack()
         }
     }
@@ -687,7 +687,7 @@ extension ViewController {
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         guard playback.audio === player else { return }
-        if playback.sleepFadeTimer != nil {
+        if playback.sleep.isFading {
             finishSleepTimerStop(for: player)
             return
         }

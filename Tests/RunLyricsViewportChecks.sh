@@ -29,7 +29,7 @@ xcrun --sdk iphonesimulator swiftc -package-name modules -swift-version 5 -parse
   Metal/Modules/Core/TrackLanguage.swift Metal/Modules/Match/Settings.swift Metal/Modules/Lyrics/Language.swift \
   Metal/Modules/Core/Files.swift Metal/Modules/Core/AudioFiles.swift Metal/Modules/Core/ListeningEvent.swift \
   Metal/Modules/Library/Track.swift Metal/Modules/Library/Metadata.swift "$check_root/LibraryArtworkSource.swift" Metal/Modules/Library/Collections.swift "$check_root/LibraryStoreSource.swift" \
-  Metal/Modules/Player/Engine.swift Metal/Modules/Player/Queue.swift Metal/Modules/Player/Transition.swift \
+  Metal/Modules/Player/Engine.swift Metal/Modules/Player/Queue.swift Metal/Modules/Player/Sleep.swift Metal/Modules/Player/Transition.swift \
   Tests/Architecture/Playback.swift Tests/LyricsViewportChecks.swift \
   -o "$check_app/LyricsViewportChecks"
 cp Metal/Resources/Fonts/Fraunces72pt-Bold.ttf Metal/Resources/Fonts/Literata72pt-ExtraBold.ttf "$check_app/Fonts/"
