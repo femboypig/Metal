@@ -109,7 +109,7 @@ extension ViewController {
         }
         let ids = MixSessionEngine.nextTracks(from: candidates, seedTrackID: seedID,
             previousTrackID: previousID, recentTrackIDs: mixSessionRecentIDs,
-            reservedTrackIDs: reserved, randomSeed: UInt64.random(in: .min ... .max))
+            reservedTrackIDs: reserved.union(seedID.map { [$0] } ?? []), randomSeed: UInt64.random(in: .min ... .max))
         let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byID[$0] }
     }

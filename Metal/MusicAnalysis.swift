@@ -1099,7 +1099,7 @@ struct IntelligenceRankingContext {
     var referenceTrackID: String?
 
     func admits(_ candidate: DailyMixCandidate) -> Bool {
-        Self.belongsToMode(candidate, vibe: vibe) &&
+        candidate.id != referenceTrackID && Self.belongsToMode(candidate, vibe: vibe) &&
             (customization.language.map { languages[candidate.id] == $0 } ?? true)
     }
 

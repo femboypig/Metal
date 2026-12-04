@@ -132,9 +132,11 @@ enum IntelligenceChecks {
         expect(customized.rank(.expanded).isEmpty)
         expect(PulseActivity.night.adjustment(bpm: 75, energy: 0.26, brightness: 0.34, dynamics: 0.2) >
             PulseActivity.night.adjustment(bpm: 145, energy: 0.95, brightness: 0.9, dynamics: 0.8))
-        var anchored = context
-        anchored.referenceTrackID = "a"
+        let anchored = IntelligenceRankingContext(candidates: candidates, profile: .init(), analyses: heldOutCatalog,
+            vibe: .forYou, now: now, previous: "a", recent: [], reserved: [], upcoming: [], seed: 17,
+            referenceTrackID: "a")
         let matches = anchored.rank(.expanded)
+        expect(!matches.map(\.trackID).contains("a"))
         expect(matches.first?.trackID == "neighbor")
         expect((matches.first?.contributions["Reference MERT"] ?? 0) > 0.75)
         let audit = context.comparison()
