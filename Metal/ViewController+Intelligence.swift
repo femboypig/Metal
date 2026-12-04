@@ -32,6 +32,7 @@ extension ViewController {
             self.scheduleWidgetRecommendationsPublish(delay: 3)
             if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
+        refreshVibeLanguages(urls, retaining: retained)
         updateIntelligenceDetailTargets(library: Set(byID.keys))
         let replayIDs = intelligenceReplayIDs
         for event in (listeningTelemetry.sessions ?? []).suffix(150) where replayIDs.contains(event.filename) {
@@ -64,6 +65,18 @@ extension ViewController {
 
     func indexIntelligenceLyrics(track: Track, document: LyricsDocument? = nil) {
         let id = track.url.lastPathComponent
+        if let document {
+            Task(priority: .utility) { [weak self] in
+                let evidence = await VibeLanguageIndex.shared.record(document, at: track.url)
+                guard let self, self.tracks.contains(where: { $0.url == track.url }) else { return }
+                self.pulseLyricEvidence[id] = evidence
+                if self.pulseCustomization.language != nil {
+                    self.lastMixExtensionAttempt = nil
+                    self.lastWidgetSelection = nil
+                    self.scheduleWidgetRecommendationsPublish()
+                }
+            }
+        }
         if document == nil && intelligenceLyricProfiles[id] != nil { return }
         let active = viewIfLoaded?.window?.windowScene.map { $0.activationState == .foregroundActive }
             ?? (UIApplication.shared.applicationState == .active)
@@ -90,10 +103,9 @@ extension ViewController {
                 guard !Task.isCancelled, let self, let result,
                       self.tracks.contains(where: { $0.url == track.url }) else { return }
                 self.intelligenceLyricProfiles[id] = result.compact
-                self.intelligenceLyricError = nil
                 self.lastMixExtensionAttempt = nil
             } catch {
-                self?.intelligenceLyricError = error.localizedDescription
+                print("Lyric analysis failed: \(error.localizedDescription)")
             }
         }
     }
@@ -148,32 +160,6 @@ extension ViewController {
         }
     }
 
-    var intelligenceMood: PulseMood? {
-        UserDefaults.standard.string(forKey: PulseMood.preferenceKey).flatMap(PulseMood.init(rawValue:))
-    }
-
-    private var moodThresholds: [String: Double] {
-        MusicTagModel.manifest?.customizationThresholds ?? [:]
-    }
-
-    @discardableResult
-    func setIntelligenceMood(_ mood: PulseMood?) -> Bool {
-        if let mood, moodThresholds[mood.descriptorID] == nil,
-           !tracks.contains(where: { $0.explicitMoodLabels.contains(mood.descriptorID) }) { return false }
-        guard intelligenceMood != mood else { return true }
-        UserDefaults.standard.set(mood?.rawValue, forKey: PulseMood.preferenceKey)
-        pulseContinuationRequest = nil
-        lastMixExtensionAttempt = nil
-        if playbackSource == .pulseVibe {
-            currentPlaybackContext = pulsePlaybackContext
-            playerHeaderLabel?.text = currentPlaybackContext
-            replaceMixUpcoming(keepQueueIfEmpty: true)
-        }
-        lastWidgetSelection = nil
-        scheduleWidgetRecommendationsPublish()
-        return true
-    }
-
     var pulsePlaybackContext: String {
         "YOUR VIBE · " + pulseVibe.title.uppercased()
     }
@@ -189,25 +175,18 @@ extension ViewController {
         }
     }
 
-    func intelligenceComparisonWork() -> () -> IntelligenceRankingContext {
-        let previous = intelligenceRanking
-        let current = currentPlaybackTrack()?.url.lastPathComponent
-        return intelligenceRankingWork(from: vibeCandidates(), previousTrackID: previous?.previous ?? current,
-            recentTrackIDs: previous?.recent ?? [], reservedTrackIDs: previous?.reserved ?? Set(current.map { [$0] } ?? []),
-            previousUpcoming: previous?.upcoming ?? [], seed: previous?.seed ?? 1)
-    }
-
     func intelligenceRankingWork(from candidates: [DailyMixCandidate], previousTrackID: String?,
         recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
-        seed: UInt64, mode: PulseVibe? = nil, date: Date = Date()) -> () -> IntelligenceRankingContext {
+        seed: UInt64, mode: PulseVibe? = nil, referenceTrackID: String? = nil, date: Date = Date()) -> () -> IntelligenceRankingContext {
         let calendar = Calendar.current
         let history = listeningTelemetry.sessions ?? []
         let analyses = intelligenceLearningCatalog()
         let favorites = favoriteTracks
         let changes = listeningTelemetry.favoriteChanges ?? []
         let vibe = mode ?? pulseVibe
-        let mood = intelligenceMood
-        let thresholds = moodThresholds
+        let options = referenceTrackID == nil ? pulseCustomization : PulseCustomization()
+        let languages = options.language == nil ? [:] : Dictionary(uniqueKeysWithValues:
+            candidates.compactMap { candidate in vibeLanguage(for: candidate.id).map { (candidate.id, $0) } })
         return {
             let profile = MetalIntelligence.fit(events: history, analyses: analyses,
                 favorites: favorites, previous: previousTrackID, now: date.timeIntervalSince1970,
@@ -216,57 +195,14 @@ extension ViewController {
             return IntelligenceRankingContext(candidates: candidates, profile: profile,
                 analyses: analyses, vibe: vibe, now: date.timeIntervalSince1970, previous: previousTrackID,
                 recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history,
-                favoriteChanges: changes, mood: mood, moodThresholds: thresholds)
+                favoriteChanges: changes, customization: options, languages: languages, referenceTrackID: referenceTrackID)
         }
     }
 
     func publishPulseRanking(_ context: IntelligenceRankingContext, selected: [String]) {
-        intelligenceRanking = context
         if !context.profile.fragments.isEmpty {
             for id in selected.prefix(6) where intelligenceDetails[id] == nil { loadIntelligenceDetails(id) }
         }
-    }
-
-
-    func confirmIntelligenceReset() {
-        let alert = UIAlertController(title: "Reset Music Personalization?",
-            message: "This clears your listening history and saved music and lyric analysis. Your music, lyrics, and Favorites stay on this device.",
-            preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Reset", style: .destructive) { [weak self] _ in
-            guard let self else { return }
-            self.intelligenceIndexGeneration += 1
-            self.intelligenceAnalyses.removeAll()
-            self.intelligenceLyricRestore?.cancel()
-            self.intelligenceLyricTask?.cancel()
-            self.intelligenceLyricProfiles.removeAll()
-            IntelligenceBackgroundAnalysis.shared.cancel()
-            self.intelligenceIndexer.reset()
-            self.listeningTelemetry = ListeningTelemetryDocument()
-            self.telemetrySessionFilename = nil
-            self.intelligenceReplayTarget = nil
-            self.intelligenceSeeks.removeAll()
-            self.intelligenceReplayedRanges.removeAll()
-            self.pendingManualSelection = nil
-            self.mixSessionRecentIDs.removeAll()
-            self.lastMixExtensionAttempt = nil
-            self.intelligenceRanking = nil
-            self.pulseContinuationRequest = nil
-            self.pulseActivationRequest = nil
-            self.intelligenceDetails.removeAll()
-            self.intelligenceDetailOrder.removeAll()
-            self.saveListeningTelemetry()
-            if let track = self.currentPlaybackTrack(), self.audioPlayer?.isPlaying == true {
-                self.startListeningTelemetry(for: track, resumed: true)
-            }
-            self.intelligenceLyricTask?.cancel()
-            Task { [weak self] in
-                do { try await LyricSemanticsIndex.shared.reset() }
-                catch { self?.intelligenceLyricError = error.localizedDescription }
-                self?.refreshIntelligenceIndex()
-            }
-        })
-        present(alert, animated: true)
     }
 }
 

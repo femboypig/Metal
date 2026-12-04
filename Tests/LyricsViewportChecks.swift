@@ -44,6 +44,15 @@ import UIKit
         try require(view.active == row, "Highlight did not follow playback to row \(row)")
     }
     private func checks(in host: UIView) async throws {
+        let russian = LyricsParser.parse("В тишине просыпается старый город. Я смотрю в окно и вижу первые лучи солнца. Сегодня мы снова встретимся у реки.", source: "Fixture")
+        let english = LyricsParser.parse("When the city wakes up, I walk along the river and wait until the sun comes through the clouds.", source: "Fixture")
+        let short = LyricsParser.parse("No", source: "Fixture")
+        try require(VibeLanguageEvidence.classify(russian).language == .russian, "Russian lyric evidence must match the Russian filter")
+        try require(VibeLanguageEvidence.classify(english).language == .foreign, "English lyrics must match the Foreign filter")
+        try require(VibeLanguageEvidence.classify(short).language == nil, "Short ambiguous text must remain unclassified")
+        try require(VibeLanguageEvidence.classify(nil).language == nil, "Missing lyrics are not evidence of instrumental audio")
+        let instrumental = LyricsDocument(lines: [], instrumental: true, source: "Fixture")
+        try require(VibeLanguageEvidence.classify(instrumental).language == .wordless, "Instrumental lyrics metadata must match Wordless")
         let cover = GlassArtworkImageView()
         let firstCover = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
         let firstTrack = URL(fileURLWithPath: "/track-a.mp3")

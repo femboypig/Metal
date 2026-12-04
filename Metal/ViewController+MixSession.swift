@@ -33,7 +33,7 @@ extension ViewController {
         updateMiniPlayerUI()
         savePlaybackState()
         UISelectionFeedbackGenerator().selectionChanged()
-        UIAccessibility.post(notification: .announcement, argument: "Continuing the vibe of \(track.title). Current song keeps playing.")
+        UIAccessibility.post(notification: .announcement, argument: "Playing more like \(track.title).")
     }
 
     func shakeTrackVibeIfVisible() {
@@ -86,10 +86,24 @@ extension ViewController {
         if playbackSource == .pulseVibe {
             // A rapid series of skips can consume the pre-ranked queue before
             // its refill completes. Use the existing taste scores for a short bridge.
-            let eligible = candidates.filter { IntelligenceRankingContext.belongsToMode($0, vibe: pulseVibe) }
+            let options = pulseCustomization
+            let eligible = candidates.filter { candidate in
+                IntelligenceRankingContext.belongsToMode(candidate, vibe: pulseVibe)
+                    && (options.language.map { vibeLanguage(for: candidate.id) == $0 } ?? true)
+            }
+            var adjustments: [String: Double] = [:]
+            if let activity = options.activity {
+                for candidate in eligible where candidate.hasAnalyzedVibe {
+                    let sound = candidate.vibe
+                    adjustments[candidate.id] = activity.adjustment(bpm: sound.bpm, energy: sound.energy,
+                        brightness: sound.brightness, dynamics: sound.dynamics)
+                }
+            }
             let ids = PulseFlowEngine.nextTracks(from: eligible, vibe: pulseVibe, previousTrackID: previousID,
                 recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
-                previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max), limit: 3)
+                previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max), limit: 3,
+                personalization: adjustments, useModeAudioTarget: options.activity == nil,
+                allowUnfamiliarCandidates: pulseVibe == .discover || options.language != nil)
             let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
             return ids.compactMap { byID[$0] }
         }
@@ -111,9 +125,9 @@ extension ViewController {
         guard remaining.count <= minimumUpcoming else { return }
         let reserved = Set(remaining.map { playbackQueue[$0].url.lastPathComponent } + [current.url.lastPathComponent])
         let lastEvent = listeningTelemetry.sessions?.last?.timestamp ?? 0
-        let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(tracks.count)|\(audioVibeCache.count)|\(lastEvent)|\(playbackSource == .pulseVibe ? intelligenceAnalyses.count : 0)|\(pulseVibe.rawValue)"
+        let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(tracks.count)|\(audioVibeCache.count)|\(lastEvent)|\(intelligenceAnalyses.count)|\(pulseVibe.rawValue)"
         guard lastMixExtensionAttempt != attempt else { return }
-        if playbackSource == .pulseVibe, !remaining.isEmpty {
+        if !remaining.isEmpty {
             guard pulseContinuationRequest == nil else { return }
             lastMixExtensionAttempt = attempt
             enqueuePulseContinuation(current: current, reserved: reserved, order: order, position: position)
@@ -126,6 +140,24 @@ extension ViewController {
         appendMixTracks(nextMixTracks(reserving: reserved), order: order, position: position)
     }
 
+    private func continuousRankingWork(current: String, reserved: Set<String>) -> () -> (IntelligenceRankingContext, [String]) {
+        let anchored = playbackSource == .trackVibe
+        let build = intelligenceRankingWork(from: vibeCandidates(), previousTrackID: current,
+            recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
+            previousUpcoming: anchored ? [] : pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max),
+            mode: anchored ? .forYou : pulseVibe, referenceTrackID: anchored ? vibeSeedFilename ?? current : nil)
+        return {
+            let context = build()
+            return (context, context.rank(.expanded).map(\.trackID))
+        }
+    }
+
+    private func stillMatchesMix(_ source: ListeningSource, context: IntelligenceRankingContext) -> Bool {
+        guard playbackSource == source else { return false }
+        if source == .trackVibe { return vibeSeedFilename == context.referenceTrackID }
+        return pulseVibe == context.vibe && pulseCustomization == context.customization
+    }
+
     private func enqueuePulseContinuation(current: Track, reserved: Set<String>, order: [Int], position: Int) {
         let request = UUID()
         pulseContinuationRequest = request
@@ -135,16 +167,14 @@ extension ViewController {
         let favoriteVersion = listeningTelemetry.favoriteChanges?.last?.timestamp
         let libraryCount = tracks.count
         let shuffle = isShuffleEnabled
-        let work = pulseRankingWork(from: vibeCandidates(), previousTrackID: source,
-            recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
-            previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max))
+        let playbackSource = self.playbackSource
+        let work = continuousRankingWork(current: source, reserved: reserved)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let (context, ids) = work()
             DispatchQueue.main.async {
                 guard let self, self.pulseContinuationRequest == request else { return }
                 self.pulseContinuationRequest = nil
-                guard self.playbackSource == .pulseVibe, self.pulseVibe == context.vibe,
-                      self.intelligenceMood == context.mood,
+                guard self.stillMatchesMix(playbackSource, context: context),
                       self.currentPlaybackTrack()?.url == current.url,
                       self.playbackQueue.map(\.url) == queue, self.mixPlaybackOrder == order,
                       self.isShuffleEnabled == shuffle, self.mixPosition(in: order) == position,
@@ -181,36 +211,30 @@ extension ViewController {
 
     /// Used after explicit negative feedback or a shake in a track-vibe session.
     /// Preserve a useful Previous history while regenerating only upcoming songs.
-    func replaceMixUpcoming(keepQueueIfEmpty: Bool = false) {
+    func replaceMixUpcoming() {
         guard isContinuousMix, let current = currentPlaybackTrack(), !isUpdatingMixQueue else { return }
         let id = current.url.lastPathComponent
-        if playbackSource == .pulseVibe {
-            let request = UUID()
-            pulseContinuationRequest = request
-            let work = pulseRankingWork(from: vibeCandidates(), previousTrackID: id,
-                recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: [id],
-                previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max))
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let (context, ids) = work()
-                DispatchQueue.main.async {
-                    guard let self, self.pulseContinuationRequest == request else { return }
-                    self.pulseContinuationRequest = nil
-                    guard self.playbackSource == .pulseVibe, self.pulseVibe == context.vibe,
-                          self.intelligenceMood == context.mood,
-                          let liveTrack = self.currentPlaybackTrack() else { return }
-                    let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
-                    let additions = ids.compactMap { byID[$0] }.filter { $0.url != liveTrack.url }
-                    self.publishPulseRanking(context, selected: additions.map { $0.url.lastPathComponent })
-                    self.installMixUpcoming(additions, current: liveTrack, keepQueueIfEmpty: keepQueueIfEmpty)
-                }
+        let source = playbackSource
+        let request = UUID()
+        pulseContinuationRequest = request
+        let work = continuousRankingWork(current: id, reserved: [id])
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let (context, ids) = work()
+            DispatchQueue.main.async {
+                guard let self, self.pulseContinuationRequest == request else { return }
+                self.pulseContinuationRequest = nil
+                guard self.stillMatchesMix(source, context: context),
+                      self.currentPlaybackTrack()?.url == current.url else { return }
+                let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+                let additions = ids.compactMap { byID[$0] }.filter { $0.url != current.url }
+                self.publishPulseRanking(context, selected: additions.map { $0.url.lastPathComponent })
+                self.installMixUpcoming(additions, current: current)
             }
-            return
         }
-        installMixUpcoming(nextMixTracks(reserving: [id]), current: current, keepQueueIfEmpty: keepQueueIfEmpty)
     }
 
-    private func installMixUpcoming(_ added: [Track], current: Track, keepQueueIfEmpty: Bool) {
-        if keepQueueIfEmpty && added.isEmpty { return }
+    private func installMixUpcoming(_ added: [Track], current: Track) {
+        guard !added.isEmpty else { return }
         pulseContinuationRequest = nil
         isUpdatingMixQueue = true
         defer { isUpdatingMixQueue = false }

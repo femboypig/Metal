@@ -1,5 +1,6 @@
 import UIKit
 import AVFoundation
+import SwiftUI
 
 extension ViewController {
     func setupPulseExperience(header: UIView) {
@@ -48,7 +49,7 @@ extension ViewController {
             return result
         }
         pulseCustomizeButton.configuration = config
-        pulseCustomizeButton.showsMenuAsPrimaryAction = true
+        pulseCustomizeButton.addTarget(self, action: #selector(showVibeCustomization), for: .touchUpInside)
         pulseCustomizeButton.accessibilityLabel = "Customize your vibe"
         pulseHero.addArrangedSubview(pulseCustomizeButton)
         pulseHero.setCustomSpacing(8, after: pulseTitleLabel)
@@ -76,34 +77,81 @@ extension ViewController {
             name: "Expand or hide library", target: self, selector: #selector(toggleLibraryAccessibility))]
         myWaveView.onAudioFrame = { [weak self] in self?.samplePulseAudio() }
         myWaveView.setVibe(pulseVibe)
-        updatePulseCustomizeMenu()
+        updatePulseCustomizeAccessibility()
         updatePulsePlayButton()
         libraryCollapse = UserDefaults.standard.bool(forKey: "Metal_LibraryCollapsed") ? 1 : 0
     }
 
-    func updatePulseCustomizeMenu() {
-        let choices = PulseVibe.allCases.map { vibe -> UIAction in
-            let action = UIAction(title: vibe.title, state: vibe == pulseVibe ? .on : .off) { [weak self] _ in
-                guard let self else { return }
-                self.selectPulseVibe(vibe)
-                self.activatePulseVibe()
-                self.becomeFirstResponder()
-                UISelectionFeedbackGenerator().selectionChanged()
+    @objc private func showVibeCustomization() {
+        let options = pulseCustomization
+        let screen = VibeCustomizationScreen(activity: options.activity, character: pulseVibe, language: options.language,
+            close: { [weak self] in self?.dismiss(animated: true) },
+            apply: { [weak self] vibe, draft in await self?.applyVibeCustomization(vibe, draft: draft) })
+        let controller = UIHostingController(rootView: screen)
+        controller.overrideUserInterfaceStyle = .dark
+        controller.view.backgroundColor = .clear
+        controller.modalPresentationStyle = .pageSheet
+        controller.sheetPresentationController?.detents = [.large()]
+        controller.sheetPresentationController?.prefersGrabberVisible = true
+        controller.sheetPresentationController?.preferredCornerRadius = 28
+        present(controller, animated: true)
+    }
+
+    private func applyVibeCustomization(_ vibe: PulseVibe, draft: PulseCustomization) async {
+        if draft.language != nil {
+            do {
+                let evidence = try await VibeLanguageIndex.shared.catalog(tracks.map(\.url))
+                try Task.checkCancellation()
+                pulseLyricEvidence.merge(evidence) { current, scanned in
+                    current.containsLyrics || current.language != nil ? current : scanned
+                }
+            } catch { return }
+        }
+        guard !Task.isCancelled else { return }
+        pulseCustomization = draft
+        if let data = try? JSONEncoder().encode(draft) {
+            UserDefaults.standard.set(data, forKey: PulseCustomization.storageKey)
+        }
+        selectPulseVibe(vibe)
+        pulseContinuationRequest = nil
+        lastMixExtensionAttempt = nil
+        lastWidgetSelection = nil
+        widgetPublicationGeneration += 1
+        scheduleWidgetRecommendationsPublish()
+        dismiss(animated: true) { [weak self] in
+            self?.activatePulseVibe()
+            self?.becomeFirstResponder()
+        }
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    func refreshVibeLanguages(_ urls: [URL], retaining ids: Set<String>) {
+        pulseLanguageTask?.cancel()
+        pulseLyricEvidence = pulseLyricEvidence.filter { ids.contains($0.key) }
+        guard pulseCustomization.language != nil else { return }
+        pulseLanguageTask = Task(priority: .utility) { [weak self] in
+            guard let evidence = try? await VibeLanguageIndex.shared.catalog(urls),
+                  !Task.isCancelled, let self else { return }
+            self.pulseLyricEvidence.merge(evidence) { current, scanned in
+                current.containsLyrics || current.language != nil ? current : scanned
             }
-            if #available(iOS 16.0, *) { action.subtitle = vibe.subtitle }
-            else { action.title = "\(vibe.title) · \(vibe.subtitle)" }
-            return action
+            self.lastMixExtensionAttempt = nil
+            self.ensureMixContinuation()
+            self.lastWidgetSelection = nil
+            self.scheduleWidgetRecommendationsPublish()
         }
-        let reset = UIAction(title: "Reset Music Personalization", attributes: .destructive) { [weak self] _ in
-            self?.confirmIntelligenceReset()
-        }
-        let intelligence = UIAction(title: "Metal Intelligence") { [weak self] _ in
-            self?.showMetalIntelligence()
-        }
-        let management = UIMenu(title: "", options: .displayInline, children: [intelligence, reset])
-        let choiceItems: [UIMenuElement] = choices
-        pulseCustomizeButton.menu = UIMenu(title: "Your vibe", children: choiceItems + [management])
-        pulseCustomizeButton.accessibilityValue = "\(pulseVibe.title), \(pulseVibe.subtitle)"
+    }
+
+    func vibeLanguage(for id: String) -> PulseLyricsLanguage? {
+        let evidence = pulseLyricEvidence[id]
+        if let identified = evidence?.language { return identified }
+        guard evidence?.containsLyrics != true else { return nil }
+        return intelligenceAnalyses[id]?.suggestsWordlessAudio == true ? .wordless : nil
+    }
+
+    func updatePulseCustomizeAccessibility() {
+        pulseCustomizeButton.accessibilityValue = [pulseVibe.title, pulseCustomization.activity?.rawValue,
+            pulseCustomization.language?.rawValue].compactMap { $0 }.joined(separator: ", ")
     }
 
     @objc func pulsePlayTapped() {
@@ -389,7 +437,7 @@ extension ViewController {
         pulseVibe = vibe
         UserDefaults.standard.set(vibe.rawValue, forKey: "Metal_PulseVibe")
         myWaveView.setVibe(vibe)
-        updatePulseCustomizeMenu()
+        updatePulseCustomizeAccessibility()
     }
 
     func openYourVibe(_ vibe: PulseVibe, autoplay: Bool) {
@@ -427,9 +475,14 @@ extension ViewController {
             DispatchQueue.main.async {
                 guard let self, self.pulseActivationRequest == request else { return }
                 self.pulseActivationRequest = nil
-                guard self.pulseVibe == context.vibe, self.intelligenceMood == context.mood else { return }
+                guard self.pulseVibe == context.vibe, self.pulseCustomization == context.customization else { return }
                 let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
-                let first = preferredTrack.flatMap { byID[$0.url.lastPathComponent] }.map { [$0] } ?? []
+                let first = preferredTrack.flatMap { track -> [Track]? in
+                    let id = track.url.lastPathComponent
+                    guard let playable = byID[id],
+                          context.customization.language.map({ context.languages[id] == $0 }) ?? true else { return nil }
+                    return [playable]
+                } ?? []
                 let selection = first + ids.compactMap { byID[$0] }
                 guard !selection.isEmpty else {
                     if !self.tracks.isEmpty { self.showToast(message: "No matching tracks for this vibe yet", success: false) }

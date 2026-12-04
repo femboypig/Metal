@@ -85,6 +85,23 @@ struct IntelligenceAnalysis: Codable {
     var fragmentAnchors: [FragmentAnchor]?
     var quickScanAttempts: Int?
     var checkpointStage: String?
+    var lowVoiceCoverage: Bool?
+
+    var suggestsWordlessAudio: Bool {
+        if let lowVoiceCoverage { return lowVoiceCoverage }
+        guard let duration, duration > 0, let timeline = survey?.soundSources,
+              let manifest = MusicSourceModel.manifest, timeline.revision == manifest.revision,
+              timeline.cursor >= duration - 0.01,
+              let index = manifest.labels.firstIndex(where: { $0.name == "voice" }) else { return false }
+        let label = manifest.labels[index]
+        guard label.reliability >= 0.8 else { return false }
+        var covered = 0.0
+        for frame in timeline.frames where frame.activations.indices.contains(index) {
+            if frame.activations[index] >= label.threshold { return false }
+            covered += max(0, frame.end - frame.start)
+        }
+        return covered >= duration * 0.95
+    }
 
     var acousticDescriptors: [MusicDescriptor] { survey?.descriptors ?? [] }
     var descriptorCount: Int { acousticDescriptors.count + (tags?.count ?? 0) }
@@ -125,7 +142,7 @@ struct IntelligenceAnalysis: Codable {
             segments: [], survey: compactSurvey, detailCursor: detailCursor, duration: duration, probeRevision: probeRevision,
             supplementalProbeRevision: supplementalProbeRevision, lyricEmbedding: lyricEmbedding, tags: tags,
             fragmentRevision: fragmentRevision, fragmentAnchors: fragmentAnchors, quickScanAttempts: quickScanAttempts,
-            checkpointStage: checkpointStage)
+            checkpointStage: checkpointStage, lowVoiceCoverage: suggestsWordlessAudio)
     }
 }
 

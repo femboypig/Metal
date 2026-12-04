@@ -258,7 +258,7 @@ extension ViewController {
         var actions: [UIMenuElement] = []
         
         if isPlayer {
-            let vibe = UIAction(title: "Continue this vibe", image: UIImage(systemName: "dot.radiowaves.left.and.right")) { [weak self] _ in
+            let vibe = UIAction(title: "Play more like that", image: UIImage(systemName: "dot.radiowaves.left.and.right")) { [weak self] _ in
                 self?.continueTrackVibe(from: track)
             }
             actions.append(UIMenu(options: .displayInline, children: [vibe]))

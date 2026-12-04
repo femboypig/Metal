@@ -49,6 +49,10 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseReadabilityView: UIView!
     var pulsePreviousUpcoming: [String] = []
     var pulseVibe: PulseVibe = PulseVibe(rawValue: UserDefaults.standard.string(forKey: "Metal_PulseVibe") ?? "") ?? .forYou
+    var pulseCustomization = UserDefaults.standard.data(forKey: PulseCustomization.storageKey)
+        .flatMap { try? JSONDecoder().decode(PulseCustomization.self, from: $0) } ?? PulseCustomization()
+    var pulseLyricEvidence: [String: VibeLanguageEvidence] = [:]
+    var pulseLanguageTask: Task<Void, Never>?
     let pulseAudioSampler = PulseAudioSampler()
     var pulseSamplePending = false
     var pulseArtworkColors: [URL: UIColor] = [:]
@@ -197,11 +201,9 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pendingManualSelection: String?
     var telemetrySessionSource: ListeningSource = .library
     let intelligenceIndexer = IntelligenceIndexer.shared
-    var intelligenceRanking: IntelligenceRankingContext?
     var intelligenceLyricProfiles: [String: LyricSemanticProfile] = [:]
     var intelligenceLyricTask: Task<Void, Never>?
     var intelligenceLyricRestore: Task<Void, Never>?
-    var intelligenceLyricError: String?
     var intelligenceDetails: [String: IntelligenceAnalysis] = [:]
     var intelligenceDetailOrder: [String] = []
     var intelligenceAnalyses: [String: IntelligenceAnalysis] = [:]
@@ -279,6 +281,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     deinit {
         lyricsSyncTask?.cancel()
+        pulseLanguageTask?.cancel()
         intelligenceLyricTask?.cancel()
         intelligenceLyricRestore?.cancel()
         playerPresentationAnimator?.stopAnimation(true)
@@ -294,7 +297,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         // Drop the largest transient buffers. Global vectors still rank tracks.
         intelligenceDetails.removeAll()
         intelligenceDetailOrder.removeAll()
-        intelligenceRanking = nil
     }
 
     override func viewDidAppear(_ animated: Bool) {

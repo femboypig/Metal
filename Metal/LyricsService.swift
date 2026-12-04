@@ -142,18 +142,10 @@ actor LyricsService {
         do {
             let result = try await requests.run(id) {
                 try Task.checkCancellation()
-                let asset = AVURLAsset(url: url)
-                let metadata = asset.metadata + asset.availableMetadataFormats.flatMap { asset.metadata(forFormat: $0) }
-                for item in metadata {
-                    let identifier = item.identifier?.rawValue.lowercased() ?? ""
-                    if ["lyrics", "uslt", "©lyr"].contains(where: { identifier.contains($0) }),
-                       let value = item.stringValue, !value.isEmpty {
-                        let doc = LyricsParser.parse(value, source: "Embedded")
-                        guard !doc.lines.isEmpty else { continue }
-                        try await self.store.commitLookup(doc, alternatives: [], id: id,
-                                                          searchOverride: entry.searchOverride, signature: signature)
-                        return (await self.store.resolved(id), .ready)
-                    }
+                if let doc = Self.embeddedDocument(url) {
+                    try await self.store.commitLookup(doc, alternatives: [], id: id,
+                                                      searchOverride: entry.searchOverride, signature: signature)
+                    return (await self.store.resolved(id), .ready)
                 }
                 let results = try await self.search(q)
                 let selected = LyricsCandidateMatcher.best(results, query: q)
@@ -168,6 +160,20 @@ actor LyricsService {
             return (id, resolved, resolved == nil ? .unavailable : .ready)
         }
     }
+    static func embeddedDocument(_ url: URL) -> LyricsDocument? {
+        let asset = AVURLAsset(url: url)
+        let metadata = asset.metadata + asset.availableMetadataFormats.flatMap { asset.metadata(forFormat: $0) }
+        for item in metadata {
+            let identifier = item.identifier?.rawValue.lowercased() ?? ""
+            if ["lyrics", "uslt", "©lyr"].contains(where: { identifier.contains($0) }),
+               let value = item.stringValue, !value.isEmpty {
+                let doc = LyricsParser.parse(value, source: "Embedded")
+                if !doc.lines.isEmpty { return doc }
+            }
+        }
+        return nil
+    }
+
     func automatic(id: String) async { try? await store.select(nil, id: id) }
     func imported(_ doc: LyricsDocument?, id: String) async { try? await store.install(doc, id: id) }
     func adjustment(id: String, key: String) async -> Double { let entry = await store.read(id); return entry.offsets?[key] ?? entry.adjustment }

@@ -37,39 +37,6 @@ enum IntelligenceChecks {
                         peakDBFS: -3, zeroCrossingRate: 0.03, crestFactorDB: 12)]
                 } ?? [])
         }
-        let calmID = PulseMood.calm.descriptorID
-        let energeticID = PulseMood.energetic.descriptorID
-        let indieID = "genre---indie"
-        let tasteTracks = (0..<12).map { "taste-\($0)" }
-        let tasteCatalog = Dictionary(uniqueKeysWithValues: tasteTracks.enumerated().map { index, id in
-            var item = analysis([1, 0, 0])
-            item.tags = [
-                .init(id: calmID, value: index < 6 ? 0.8 : 0.2, source: "fixture", confidence: 0.7),
-                .init(id: energeticID, value: index < 6 ? 0.2 : 0.8, source: "fixture", confidence: 0.7),
-                .init(id: indieID, value: index < 6 ? 0.8 : 0.2, source: "fixture", confidence: 0.7)
-            ]
-            return (id, item)
-        })
-        let tasteHistory = tasteTracks.enumerated().map { index, id in
-            event(id, days: 2, hour: index < 6 ? 23 : 12)
-        } + [event(tasteTracks[0], days: 6, hour: 23), event(tasteTracks[1], days: 8, hour: 23),
-             event("failure", days: 1, reason: .failure), event("old", days: 32)]
-        expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: tasteCatalog,
-            thresholds: [calmID: 0.5], now: now) ==
-            ["You listen to calm music more often at night."])
-        let tasteThresholds = [calmID: 0.5, energeticID: 0.5, indieID: 0.5]
-        expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: tasteCatalog,
-            thresholds: tasteThresholds, now: now) ==
-            ["You often listen to calm indie music.",
-             "You tend to play energetic music during the day and calm music at night."])
-        expect(IntelligenceTasteLines.make(events: tasteHistory, analyses: [:], thresholds: [:], now: now) ==
-            [])
-        let sameTimeHistory = tasteTracks.map { event($0, days: 2) }
-        expect(IntelligenceTasteLines.make(events: sameTimeHistory, analyses: tasteCatalog,
-            thresholds: [calmID: 0.5, energeticID: 0.5], now: now) ==
-            ["You regularly listen to both calm and energetic music."])
-        expect(IntelligenceTasteLines.make(events: Array(tasteHistory.prefix(2)), analyses: tasteCatalog,
-            thresholds: tasteThresholds, now: now).isEmpty)
         var coverage = ListeningCoverage()
         coverage.record(from: 0, to: 25)
         coverage.record(from: 65, to: 75)
@@ -155,6 +122,21 @@ enum IntelligenceChecks {
         }
         let context = IntelligenceRankingContext(candidates: candidates, profile: profile, analyses: heldOutCatalog,
             vibe: .discover, now: now, previous: "a", recent: [], reserved: [], upcoming: [], seed: 17, events: replayEvents)
+        var customized = context
+        customized.customization = PulseCustomization(activity: .walk, language: .russian)
+        customized.languages = ["neighbor": .russian, "unrelated": .foreign]
+        let selected = customized.rank(.expanded)
+        expect(selected.map(\.trackID) == ["neighbor"])
+        expect(selected.first?.contributions["Activity · Walk"] != nil)
+        customized.customization.language = .wordless
+        expect(customized.rank(.expanded).isEmpty)
+        expect(PulseActivity.night.adjustment(bpm: 75, energy: 0.26, brightness: 0.34, dynamics: 0.2) >
+            PulseActivity.night.adjustment(bpm: 145, energy: 0.95, brightness: 0.9, dynamics: 0.8))
+        var anchored = context
+        anchored.referenceTrackID = "a"
+        let matches = anchored.rank(.expanded)
+        expect(matches.first?.trackID == "neighbor")
+        expect((matches.first?.contributions["Reference MERT"] ?? 0) > 0.75)
         let audit = context.comparison()
         let rolling = audit.holdout
         expect(rolling?.count == 3 && (rolling?["expanded"]?.windows ?? 0) > 1)

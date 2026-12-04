@@ -10,154 +10,6 @@ struct MusicDescriptor: Codable {
     var confidence: Float?
 }
 
-enum IntelligenceTasteLines {
-    private struct Tag {
-        let id: String
-        let name: String
-    }
-
-    private static let moods = [
-        Tag(id: PulseMood.calm.descriptorID, name: "calm"),
-        Tag(id: PulseMood.energetic.descriptorID, name: "energetic"),
-        Tag(id: PulseMood.cheerful.descriptorID, name: "cheerful"),
-        Tag(id: PulseMood.sad.descriptorID, name: "sad"),
-        Tag(id: "mood/theme---dark", name: "dark"),
-        Tag(id: "mood/theme---melancholic", name: "melancholic"),
-        Tag(id: "mood/theme---nostalgic", name: "nostalgic"),
-        Tag(id: "mood/theme---tense", name: "tense"),
-        Tag(id: "mood/theme---romantic", name: "romantic")
-    ]
-    private static let genres = [
-        Tag(id: "genre---indie", name: "indie"),
-        Tag(id: "genre---atmospheric", name: "atmospheric"),
-        Tag(id: "genre---electronic", name: "electronic"),
-        Tag(id: "genre---ambient", name: "ambient"),
-        Tag(id: "genre---hiphop", name: "hip-hop"),
-        Tag(id: "genre---house", name: "house"),
-        Tag(id: "genre---techno", name: "techno"),
-        Tag(id: "genre---metal", name: "metal"),
-        Tag(id: "genre---punk", name: "punk"),
-        Tag(id: "genre---experimental", name: "experimental"),
-        Tag(id: "genre---rock", name: "rock"),
-        Tag(id: "genre---pop", name: "pop"),
-        Tag(id: "genre---jazz", name: "jazz"),
-        Tag(id: "genre---soul", name: "soul"),
-        Tag(id: "genre---classical", name: "classical")
-    ]
-
-    private struct Evidence {
-        var known = Set<String>()
-        var matching = Set<String>()
-
-        func share(in tracks: Set<String>, minimum: Int = 6) -> Double? {
-            let count = known.intersection(tracks).count
-            guard count >= minimum, count * 3 >= tracks.count * 2 else { return nil }
-            return Double(matching.intersection(tracks).count) / Double(count)
-        }
-    }
-
-    static func make(events: [ListeningSessionEvent], analyses: [String: IntelligenceAnalysis],
-                     thresholds: [String: Double], now: TimeInterval) -> [String] {
-        let recent = events.filter {
-            $0.timestamp <= now && $0.timestamp >= now - 30 * 86_400 && $0.engagement >= 0.65
-                && MetalIntelligence.reward($0) > 0
-        }
-        let attended = Dictionary(grouping: recent, by: \.filename)
-        let tracks = Set(attended.keys)
-        guard tracks.count >= 6 else { return [] }
-        let repeats = Set(attended.compactMap { id, plays -> String? in
-            guard let first = plays.map(\.timestamp).min(), let last = plays.map(\.timestamp).max(),
-                  last - first >= 86_400 else { return nil }
-            return id
-        })
-        let night = Set(recent.filter { (0..<5).contains($0.hour) || (21..<24).contains($0.hour) }.map(\.filename))
-        let day = Set(recent.filter { (5..<21).contains($0.hour) }.map(\.filename))
-        let tags = moods + genres
-        let tagIDs = Set(tags.map(\.id))
-        var evidence: [String: Evidence] = [:]
-        for id in tracks {
-            for descriptor in analyses[id]?.tags ?? [] {
-                guard tagIDs.contains(descriptor.id), let threshold = thresholds[descriptor.id], threshold > 0, threshold < 1,
-                      descriptor.value.isFinite, (descriptor.confidence ?? 0) > 0 else { continue }
-                evidence[descriptor.id, default: Evidence()].known.insert(id)
-                if Double(descriptor.value) >= threshold {
-                    evidence[descriptor.id, default: Evidence()].matching.insert(id)
-                }
-            }
-        }
-
-        func strongest(_ tags: [Tag], in focus: Set<String>, comparedWith other: Set<String>) -> Tag? {
-            var best: (tag: Tag, lift: Double)?
-            for tag in tags {
-                guard let marks = evidence[tag.id], let focusShare = marks.share(in: focus),
-                      let otherShare = marks.share(in: other), focusShare >= 0.60 else { continue }
-                let lift = focusShare - otherShare
-                if lift >= 0.25, lift > (best?.lift ?? 0) { best = (tag, lift) }
-            }
-            return best?.tag
-        }
-
-        var signature: (mood: Tag, genre: Tag, share: Double)?
-        for mood in moods {
-            guard let feeling = evidence[mood.id] else { continue }
-            for genre in genres {
-                guard let sound = evidence[genre.id] else { continue }
-                let pair = Evidence(known: feeling.known.intersection(sound.known),
-                    matching: feeling.matching.intersection(sound.matching))
-                guard pair.matching.count >= 4, let share = pair.share(in: tracks, minimum: 8),
-                      share >= 0.35, share > (signature?.share ?? 0) else { continue }
-                signature = (mood, genre, share)
-            }
-        }
-
-        var lines: [String] = []
-        var mentioned = Set<String>()
-        if let signature {
-            let description = "\(signature.mood.name) \(signature.genre.name)"
-            lines.append("You often listen to \(description) music.")
-            mentioned.formUnion([signature.mood.id, signature.genre.id])
-        } else {
-            let recurring = tags.compactMap { tag -> (tag: Tag, share: Double)? in
-                guard let share = evidence[tag.id]?.share(in: tracks), share >= 0.60 else { return nil }
-                return (tag, share)
-            }.max { $0.share < $1.share }
-            if let recurring {
-                lines.append("You often listen to \(recurring.tag.name) music.")
-                mentioned.insert(recurring.tag.id)
-            }
-        }
-
-        let nightOnly = night.subtracting(day)
-        let dayOnly = day.subtracting(night)
-        if let nocturnal = strongest(moods, in: nightOnly, comparedWith: dayOnly) {
-            if let daytime = strongest(moods, in: dayOnly, comparedWith: nightOnly) {
-                lines.append("You tend to play \(daytime.name) music during the day and \(nocturnal.name) music at night.")
-                mentioned.insert(daytime.id)
-            } else {
-                lines.append("You listen to \(nocturnal.name) music more often at night.")
-            }
-            mentioned.insert(nocturnal.id)
-        }
-        if lines.count < 3, let repeatSound = strongest(tags.filter { !mentioned.contains($0.id) }, in: repeats,
-                                       comparedWith: tracks.subtracting(repeats)) {
-            lines.append("You’re more likely to replay \(repeatSound.name) music.")
-            mentioned.insert(repeatSound.id)
-        }
-
-        if lines.count < 3, let calm = evidence[PulseMood.calm.descriptorID],
-           let energy = evidence[PulseMood.energetic.descriptorID] {
-            let compared = calm.known.intersection(energy.known)
-            let calmOnly = calm.matching.subtracting(energy.matching).intersection(compared).count
-            let energyOnly = energy.matching.subtracting(calm.matching).intersection(compared).count
-            if compared.count >= 8, compared.count * 3 >= tracks.count * 2, calmOnly >= 4, energyOnly >= 4,
-               mentioned.isDisjoint(with: [PulseMood.calm.descriptorID, PulseMood.energetic.descriptorID]) {
-                lines.append("You regularly listen to both calm and energetic music.")
-            }
-        }
-        return lines
-    }
-}
-
 struct MusicSection: Codable {
     let start: Double
     let end: Double
@@ -1242,6 +1094,21 @@ struct IntelligenceRankingContext {
     var mood: PulseMood?
 
     var moodThresholds: [String: Double] = [:]
+    var customization = PulseCustomization()
+    var languages: [String: PulseLyricsLanguage] = [:]
+    var referenceTrackID: String?
+
+    func admits(_ candidate: DailyMixCandidate) -> Bool {
+        Self.belongsToMode(candidate, vibe: vibe) &&
+            (customization.language.map { languages[candidate.id] == $0 } ?? true)
+    }
+
+    func activityAdjustment(for candidate: DailyMixCandidate) -> Double {
+        guard let activity = customization.activity, candidate.hasAnalyzedVibe else { return 0 }
+        let sound = candidate.vibe
+        return activity.adjustment(bpm: sound.bpm, energy: sound.energy,
+            brightness: sound.brightness, dynamics: sound.dynamics)
+    }
 
     static func belongsToMode(_ candidate: DailyMixCandidate, vibe: PulseVibe) -> Bool {
         switch vibe {
@@ -1271,22 +1138,47 @@ struct IntelligenceRankingContext {
         var adjustment: [String: Double] = [:]
         var eligible: [DailyMixCandidate] = []
         let selectedMood = variant == .expanded ? mood : nil
+        let reference = referenceTrackID.flatMap { analyses[$0] }
+        let referenceCandidate = referenceTrackID.flatMap { id in candidates.first { $0.id == id } }
+        var referenceTaste = MusicTaste()
+        if variant == .expanded, let reference {
+            referenceTaste.observe(reference.acousticDescriptors + (reference.tags ?? []), reward: 4, currentSession: false)
+        }
         var moodMatches: [String: Double] = [:]
         if let selectedMood {
-            for candidate in candidates where Self.belongsToMode(candidate, vibe: vibe) && !reserved.contains(candidate.id) {
+            for candidate in candidates where admits(candidate) && !reserved.contains(candidate.id) {
                 if let score = moodScore(selectedMood, candidate: candidate) {
                     moodMatches[candidate.id] = score
                 }
             }
         }
         for candidate in candidates {
-            guard Self.belongsToMode(candidate, vibe: vibe) else { continue }
+            guard admits(candidate) else { continue }
             var parts: [String: Double] = [:]
+            if let activity = customization.activity, candidate.hasAnalyzedVibe {
+                parts["Activity · " + activity.rawValue] = activityAdjustment(for: candidate)
+            }
+            if let referenceCandidate, referenceCandidate.hasAnalyzedVibe, candidate.hasAnalyzedVibe {
+                parts["Reference audio"] = 0.26 * (1 - VibeAudioSimilarity.vibeDistance(
+                    referenceCandidate.vibe, candidate.vibe, duration: candidate.duration))
+            }
             if let mood = selectedMood, !moodMatches.isEmpty {
                 parts["Mood · " + mood.rawValue] = moodMatches[candidate.id]
             }
             eligible.append(candidate)
             if variant != .legacy, let analysis = analyses[candidate.id] {
+                if let reference, !analysis.embedding.isEmpty, reference.embedding.count == analysis.embedding.count {
+                    parts["Reference MERT"] = Double(MetalIntelligence.dot(reference.embedding, analysis.embedding)) * 0.8
+                }
+                if variant == .expanded, reference != nil {
+                    let features = referenceTaste.contributions(analysis.acousticDescriptors + (analysis.tags ?? []))
+                    if !features.isEmpty {
+                        parts["Reference music features"] = features.values.reduce(0, +) / Double(features.count) * 0.35
+                    }
+                    if let left = reference?.lyricEmbedding, let right = analysis.lyricEmbedding {
+                        parts["Reference lyrics"] = Double(MetalIntelligence.dot(left, right)) * 0.18
+                    }
+                }
                 let filtered = source.map { omitted in
                     (analysis.acousticDescriptors + (analysis.tags ?? [])).filter { !omitted.contains($0) }
                 }
@@ -1312,7 +1204,8 @@ struct IntelligenceRankingContext {
         _ = PulseFlowEngine.nextTracks(from: eligible, vibe: vibe, previousTrackID: previous,
             recentTrackIDs: recent, reservedTrackIDs: reserved, previousUpcoming: upcoming, seed: seed,
             personalization: adjustment, embeddings: variant == .legacy ? [:] : analyses.mapValues(\.embedding),
-            useModeAudioTarget: moodMatches.isEmpty) {
+            useModeAudioTarget: moodMatches.isEmpty && customization.activity == nil,
+            allowUnfamiliarCandidates: vibe == .discover || referenceTrackID != nil || customization.language != nil) {
                 id, score, base in
                 let parts = (components[id] ?? [:]).merging(base) { first, second in first + second }
                 selected.append(IntelligenceRankItem(trackID: id, score: score, contributions: parts,

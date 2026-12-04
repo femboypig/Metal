@@ -7,11 +7,12 @@ enum PulseFlowEngine {
         previousUpcoming: [String] = [], seed: UInt64, limit: Int = 10,
         personalization: [String: Double] = [:], embeddings: [String: [Float]] = [:],
         useModeAudioTarget: Bool = true,
+        allowUnfamiliarCandidates: Bool = false,
         onSelection: ((String, Double, [String: Double]) -> Void)? = nil) -> [String] {
         guard limit > 0 else { return [] }
         let safe = candidates.filter { $0.recentRejection < 0.7 && $0.fatiguePenalty < 0.6 }
         let trusted = safe.filter { $0.taste >= 0.45 }
-        let eligible = trusted.isEmpty ? safe : safe.filter { $0.taste >= 0.25 }
+        let eligible = trusted.isEmpty || allowUnfamiliarCandidates ? safe : safe.filter { $0.taste >= 0.25 }
         var pool = eligible.filter { !reservedTrackIDs.contains($0.id) }
         guard !pool.isEmpty else { return [] }
         let learned = eligible.filter(\.hasAnalyzedVibe)

@@ -13,15 +13,6 @@ enum PulseVibe: String, CaseIterable {
         }
     }
 
-    var subtitle: String {
-        switch self {
-        case .forYou: return "Живой, сбалансированный"
-        case .favorites: return "Тёплый, плавный"
-        case .discover: return "Динамичный, непредсказуемый"
-        case .rediscover: return "Спокойный, атмосферный"
-        }
-    }
-
     // speed, deformation, fine detail, glow
     var dynamics: SIMD4<Float> {
         switch self {
@@ -40,6 +31,35 @@ enum PulseVibe: String, CaseIterable {
         case .rediscover: return SIMD3(0.18, 0.62, 0.66)
         }
     }
+}
+
+enum PulseActivity: String, CaseIterable, Codable {
+    case night = "Night", focus = "Focus", walk = "Walk"
+
+    func adjustment(bpm: Double, energy: Double, brightness: Double, dynamics: Double) -> Double {
+        let tempo = bpm > 0 ? bpm : 110
+        let distance: Double
+        switch self {
+        case .night:
+            distance = abs(energy - 0.26) * 0.65 + abs(brightness - 0.34) * 0.35
+        case .focus:
+            distance = abs(energy - 0.38) * 0.45 + abs(dynamics - 0.30) * 0.55
+        case .walk:
+            let walkingTempo = [tempo, tempo * 2, tempo * 0.5].map { abs($0 - 116) }.min() ?? 0
+            distance = min(1, walkingTempo / 55) * 0.55 + abs(energy - 0.62) * 0.45
+        }
+        return (0.50 - distance) * 0.6
+    }
+}
+
+enum PulseLyricsLanguage: String, CaseIterable, Codable {
+    case russian = "Russian", foreign = "Foreign", wordless = "Wordless"
+}
+
+struct PulseCustomization: Codable, Equatable {
+    var activity: PulseActivity?
+    var language: PulseLyricsLanguage?
+    static let storageKey = "Metal_VibeCustomization"
 }
 
 /// Presentation only: playback and queue ownership stay in the existing player.
@@ -210,17 +230,6 @@ enum PulseMood: String, CaseIterable {
     case cheerful = "Cheerful"
     case calm = "Calm"
     case sad = "Sad"
-
-    static let preferenceKey = "Metal_IntelligenceMoodPreview"
-
-    var symbol: String {
-        switch self {
-        case .energetic: return "bolt"
-        case .cheerful: return "sun.max"
-        case .calm: return "moon"
-        case .sad: return "cloud.rain"
-        }
-    }
 
     var descriptorID: String {
         switch self {
