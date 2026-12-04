@@ -58,7 +58,7 @@ struct MetalSquareWidgetView: View {
                         .clipped()
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     Spacer(minLength: 0)
-                    Image("MetalStar")
+                    Image("AppIcon")
                         .renderingMode(.template)
                         .resizable()
                         .scaledToFit()
@@ -97,7 +97,7 @@ struct MetalSquareWidgetView: View {
         } else {
             ZStack {
                 Color(white: 0.13)
-                Image("MetalStar").renderingMode(.template).resizable().scaledToFit()
+                Image("AppIcon").renderingMode(.template).resizable().scaledToFit()
                     .foregroundStyle(.white.opacity(0.35)).padding(17)
             }
         }

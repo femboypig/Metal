@@ -185,7 +185,7 @@ jobs:
           "$RUNNER_TEMP/metal-shader-checks"
 
       - name: Render app icon appearances
-        run: bash Tests/ExportIconPreviews.sh Metal/Resources/MetalStarAppIcon.icon "$RUNNER_TEMP/MetalIconPreviews"
+        run: bash Tests/ExportIconPreviews.sh Metal/Resources/AppIcon.icon "$RUNNER_TEMP/MetalIconPreviews"
 
       - name: Upload app icon previews
         uses: actions/upload-artifact@v6
@@ -226,6 +226,8 @@ jobs:
           assert (app / "FragmentProjection.json").is_file(), "missing fragment projection evaluation"
           assert (app / "YAMNet-LICENSE.txt").is_file(), "missing YAMNet license"
           assert (app / "YAMNet-NOTICE.txt").is_file(), "missing YAMNet attribution"
+          assert (app / "Fonts/DrukWideBold.ttf").is_file(), "missing player font"
+          assert "Fonts/DrukWideBold.ttf" in info.get("UIAppFonts", []), "Druk is not registered"
           assert (app / "Fonts/Fraunces72pt-Bold.ttf").is_file(), "missing Fraunces font"
           assert "Fonts/Fraunces72pt-Bold.ttf" in info.get("UIAppFonts", []), "Fraunces is not registered"
           assert (app / "Fonts/Literata72pt-ExtraBold.ttf").is_file(), "missing Cyrillic lyrics font"
@@ -233,11 +235,11 @@ jobs:
           assert info.get("NSSpeechRecognitionUsageDescription"), "missing native Speech permission description"
           for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
               primary = info[key]["CFBundlePrimaryIcon"]
-              assert primary["CFBundleIconName"] == "MetalStarAppIcon", primary
-              assert all(name.startswith("MetalStarAppIcon") for name in primary["CFBundleIconFiles"]), primary
-          icons = list(app.glob("MetalStarAppIcon*.png"))
+              assert primary["CFBundleIconName"] == "AppIcon", primary
+              assert all(name.startswith("AppIcon") for name in primary["CFBundleIconFiles"]), primary
+          icons = list(app.glob("AppIcon*.png"))
           assert icons, "missing compatibility icons for system surfaces"
-          assert not list(app.glob("AppIcon*.png")), "stale icon family in app bundle"
+          assert not list(app.glob("MetalStarAppIcon*.png")), "stale icon family in app bundle"
           with (app / "PlugIns/MetalWidgetsExtension.appex/Info.plist").open("rb") as stream:
               assert plistlib.load(stream)["CFBundleVersion"] == info["CFBundleVersion"]
           assert "metal" in [scheme for item in info.get("CFBundleURLTypes", []) for scheme in item.get("CFBundleURLSchemes", [])], "widget deep-link scheme missing"
@@ -246,7 +248,7 @@ jobs:
           main_groups = plistlib.load(open("Metal/Metal.entitlements", "rb"))["com.apple.security.application-groups"]
           widget_groups = plistlib.load(open("MetalWidgets/MetalWidgets.entitlements", "rb"))["com.apple.security.application-groups"]
           assert main_groups == widget_groups == ["group.ru.femboypig.Metal"], "main app and widget groups diverged"
-          print("Verified icon family: MetalStarAppIcon; build:", info["CFBundleVersion"])
+          print("Verified icon family: AppIcon; build:", info["CFBundleVersion"])
           print("Compatibility icons:", ", ".join(icon.name for icon in icons))
           PY
 

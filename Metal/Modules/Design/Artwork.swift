@@ -26,7 +26,7 @@ package struct ArtworkPlaceholderPalette {
 package final class GlassArtworkImageView: UIImageView {
     private let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
     private let wash = CAGradientLayer()
-    private let star = UIImageView(image: UIImage(named: "MetalStar")?.withRenderingMode(.alwaysTemplate))
+    private let star = UIImageView(image: UIImage(named: "Artwork/AppIcon")?.withRenderingMode(.alwaysTemplate))
     private var seed: String?
     private var trackURL: URL?
     private var ready = false
@@ -138,7 +138,7 @@ package enum ArtworkPlaceholderRenderer {
                     endCenter: CGPoint(x: size * 0.25, y: size * 0.2), endRadius: size * 0.85, options: [])
             }
             let tint = isDark ? UIColor.white.withAlphaComponent(0.64) : UIColor.black.withAlphaComponent(0.48)
-            UIImage(named: "MetalStar")?.withTintColor(tint, renderingMode: .alwaysOriginal)
+            UIImage(named: "Artwork/AppIcon")?.withTintColor(tint, renderingMode: .alwaysOriginal)
                 .draw(in: CGRect(x: size * 0.17, y: size * 0.17, width: size * 0.66, height: size * 0.66))
         }
         cache.countLimit = 24

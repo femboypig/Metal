@@ -52,7 +52,7 @@
 	</array>
 	<key>UIAppFonts</key>
 	<array>
-		<string>DrukWideBold.ttf</string>
+		<string>Fonts/DrukWideBold.ttf</string>
 		<string>Fonts/Fraunces72pt-Bold.ttf</string>
 		<string>Fonts/Literata72pt-ExtraBold.ttf</string>
 	</array>

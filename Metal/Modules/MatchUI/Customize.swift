@@ -97,10 +97,9 @@ package struct Customize: View {
                 .font(.system(size: 13, weight: .semibold))
                 .frame(width: 23, height: 23)
         }
-        .buttonBorderShape(.circle)
         .accessibilityLabel("Close")
         return Group {
-            if #available(iOS 26, *) { button.buttonStyle(.glass) }
+            if #available(iOS 26, *) { button.buttonBorderShape(.circle).buttonStyle(.glass) }
             else { button.buttonStyle(.bordered) }
         }
     }

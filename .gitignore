@@ -3,3 +3,6 @@ DerivedDataSim/
 Payload/
 *.xcresult
 *.ipa
+
+.DS_Store
+.ds_store
