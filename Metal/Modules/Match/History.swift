@@ -187,6 +187,10 @@ package final class History {
                 ? ListeningRange(start: position, end: previous) : nil
             continuousStart = position
         }
+        anchor(at: position)
+    }
+
+    package func anchor(at position: TimeInterval) {
         lastTime = position
         lastUptime = ProcessInfo.processInfo.systemUptime
     }

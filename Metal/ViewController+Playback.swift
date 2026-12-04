@@ -270,8 +270,7 @@ extension ViewController {
             if history.currentID == nil, let track = currentPlaybackTrack() {
                 startListeningTelemetry(for: track, resumed: true)
             }
-            telemetryLastPlaybackTime = player.currentTime
-            telemetryLastUptime = ProcessInfo.processInfo.systemUptime
+            history.anchor(at: player.currentTime)
             player.play()
             indexCatalog.worker.setPlaybackTrack(player.url?.lastPathComponent)
             startTimer()
