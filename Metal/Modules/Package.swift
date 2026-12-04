@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "Match", targets: ["Match"]),
         .library(name: "Audio", targets: ["Audio"]),
         .library(name: "Player", targets: ["Player"]),
+        .library(name: "PlayerUI", targets: ["PlayerUI"]),
         .library(name: "Library", targets: ["Library"]),
         .library(name: "Bridge", targets: ["Bridge"])
     ],
@@ -25,6 +26,7 @@ let package = Package(
         .target(name: "Match", dependencies: ["Core", "Audio"], path: "Match"),
         .target(name: "Audio", dependencies: ["Core"], path: "Audio"),
         .target(name: "Player", dependencies: ["Core"], path: "Player"),
+        .target(name: "PlayerUI", dependencies: ["Design"], path: "PlayerUI"),
         .target(name: "Library", dependencies: ["Core", "Design"], path: "Library"),
         .target(name: "Bridge", path: "Bridge")
     ]

@@ -1,3 +1,4 @@
+import Design
 import UIKit
 
 // MARK: - Sleep timer

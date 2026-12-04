@@ -61,6 +61,7 @@
 		9FC2618C1C71FBB4E2AD770B /* Bridge in Frameworks */ = {isa = PBXBuildFile; productRef = 66783B919A328408F32CAD0E /* Bridge */; };
 		502CCB659AB2C097C2B55AB9 /* Library in Frameworks */ = {isa = PBXBuildFile; productRef = FBBD7C350BC65D2672DFAF5B /* Library */; };
 		E16F9895681B40C8C63334D3 /* Player in Frameworks */ = {isa = PBXBuildFile; productRef = 60149DA051270386C7C4245B /* Player */; };
+		1237B230C1E5BA1BAC837456 /* PlayerUI in Frameworks */ = {isa = PBXBuildFile; productRef = AB9A58400AA997A6E179F62D /* PlayerUI */; };
 		0F51688B66512EABFA92649C /* Audio in Frameworks */ = {isa = PBXBuildFile; productRef = D9DAC3A89CEBFCDDF882009B /* Audio */; };
 		81BD961D4A01DF8CA4C11ABF /* Match in Frameworks */ = {isa = PBXBuildFile; productRef = 5A6EB751D2B20952F3D2128C /* Match */; };
 		1DDF7D393601496FCAD4941D /* Index in Frameworks */ = {isa = PBXBuildFile; productRef = 8F6DDF0EAB03940548732DFE /* Index */; };
@@ -174,6 +175,7 @@
 				81BD961D4A01DF8CA4C11ABF /* Match in Frameworks */,
 				0F51688B66512EABFA92649C /* Audio in Frameworks */,
 				E16F9895681B40C8C63334D3 /* Player in Frameworks */,
+				1237B230C1E5BA1BAC837456 /* PlayerUI in Frameworks */,
 				502CCB659AB2C097C2B55AB9 /* Library in Frameworks */,
 				948001E78E287826FF8DE02B /* Bridge in Frameworks */,
 				7FEE9CE53B587945299CC149 /* Core in Frameworks */,
@@ -294,6 +296,7 @@
 				5A6EB751D2B20952F3D2128C /* Match */,
 				D9DAC3A89CEBFCDDF882009B /* Audio */,
 				60149DA051270386C7C4245B /* Player */,
+				AB9A58400AA997A6E179F62D /* PlayerUI */,
 				FBBD7C350BC65D2672DFAF5B /* Library */,
 				1B6CEE81145B09AA2658DFCA /* Bridge */,
 				63FD5CE8FA7D8F1400B4F321 /* Core */,
@@ -370,6 +373,7 @@
 		66783B919A328408F32CAD0E /* Bridge */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Bridge; };
 		FBBD7C350BC65D2672DFAF5B /* Library */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Library; };
 		60149DA051270386C7C4245B /* Player */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Player; };
+		AB9A58400AA997A6E179F62D /* PlayerUI */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = PlayerUI; };
 		D9DAC3A89CEBFCDDF882009B /* Audio */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Audio; };
 		5A6EB751D2B20952F3D2128C /* Match */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Match; };
 		8F6DDF0EAB03940548732DFE /* Index */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Index; };
