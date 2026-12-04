@@ -41,7 +41,7 @@ Metal.xcodeproj/         Native target wiring
 | From | To |
 | --- | --- |
 | Local file routines in the library controller | `Library/Store.swift`, `Core/AudioFiles.swift`, `Core/Files.swift` |
-| Audio player, queue and preparation properties on the controller | `Player/Engine.swift` |
+| Audio player, queue and preparation properties on the controller | `Player/Engine.swift`, `Player/Queue.swift` |
 | DJ transition engine | `Player/Transition.swift` |
 | Daily Mix candidate and audio profile types | `Match/Candidate.swift`, `Audio/Features.swift` |
 | Main Metal Intelligence ranking and preference types | `Match/Engine.swift`, `Match/Ranking.swift`, `Match/Taste.swift` |

@@ -286,25 +286,7 @@ extension ViewController {
     // MARK: - Playback Queue Navigation
 
     func rebuildShuffleQueue() {
-        let count = currentQueue.count
-        guard count > 0 else { return }
-        if isContinuousMix, let index = playback.index, index >= 0, index < count {
-            playback.shuffleOrder = Array(0...index) + Array((index + 1)..<count).shuffled()
-            playback.shufflePosition = index
-            return
-        }
-
-        var indices = Array(0..<count)
-        if let currentIdx = playback.index, currentIdx < count {
-            indices.remove(at: currentIdx)
-            indices.shuffle()
-            playback.shuffleOrder = [currentIdx] + indices
-            playback.shufflePosition = 0
-        } else {
-            indices.shuffle()
-            playback.shuffleOrder = indices
-            playback.shufflePosition = 0
-        }
+        playback.rebuildShuffleOrder(count: currentQueue.count, preservePlayed: isContinuousMix)
     }
 
     @objc func playNextTrack() {
@@ -765,109 +747,19 @@ extension ViewController {
 
     // MARK: - Cover Art Carousel
 
-    func getPreviousTrack() -> Track? {
-        let queue = currentQueue
-        guard !queue.isEmpty else { return nil }
-        if playback.shuffle {
-            guard !playback.shuffleOrder.isEmpty else { return nil }
-            if playback.shufflePosition > 0 {
-                let idx = playback.shuffleOrder[playback.shufflePosition - 1]
-                if idx < queue.count { return queue[idx] }
-            } else if playback.repeats && playback.shuffleOrder.count > 1 {
-                let idx = playback.shuffleOrder[playback.shuffleOrder.count - 1]
-                if idx < queue.count { return queue[idx] }
-            }
-            return nil
-        } else {
-            guard let idx = playback.index else { return nil }
-            if idx > 0 && idx - 1 < queue.count {
-                return queue[idx - 1]
-            } else if playback.repeats && queue.count > 1 {
-                return queue[queue.count - 1]
-            }
-            return nil
-        }
-    }
+    func getPreviousTrack() -> Track? { playback.previous(in: currentQueue) }
 
     func getNextTrack() -> Track? {
         let queue = currentQueue
-        guard !queue.isEmpty else { return nil }
-        if isContinuousMix { return continuousNextIndex().map { queue[$0] } }
-        if playback.shuffle {
-            guard !playback.shuffleOrder.isEmpty else { return nil }
-            if playback.shufflePosition < playback.shuffleOrder.count - 1 {
-                let idx = playback.shuffleOrder[playback.shufflePosition + 1]
-                if idx < queue.count { return queue[idx] }
-            } else if playback.repeats && playback.shuffleOrder.count > 1 {
-                let idx = playback.shuffleOrder[0]
-                if idx < queue.count { return queue[idx] }
-            }
-            return nil
-        } else {
-            guard let idx = playback.index else {
-                return queue.first
-            }
-            if idx < queue.count - 1 {
-                return queue[idx + 1]
-            } else if playback.repeats && queue.count > 1 {
-                return queue[0]
-            }
-            return nil
-        }
+        return isContinuousMix ? continuousNextIndex().map { queue[$0] } : playback.next(in: queue)
     }
 
     func getTrackAfterNext() -> Track? {
         let queue = currentQueue
-        guard !queue.isEmpty else { return nil }
-        if isContinuousMix { return continuousNextIndex(offset: 2).map { queue[$0] } }
-        if playback.shuffle {
-            guard !playback.shuffleOrder.isEmpty else { return nil }
-            if playback.shufflePosition < playback.shuffleOrder.count - 2 {
-                let idx = playback.shuffleOrder[playback.shufflePosition + 2]
-                if idx < queue.count { return queue[idx] }
-            } else if playback.repeats && queue.count >= 2 {
-                let wrappedPos = (playback.shufflePosition + 2) % playback.shuffleOrder.count
-                let idx = playback.shuffleOrder[wrappedPos]
-                if idx < queue.count { return queue[idx] }
-            }
-            return nil
-        } else {
-            guard let idx = playback.index else { return nil }
-            if idx < queue.count - 2 {
-                return queue[idx + 2]
-            } else if playback.repeats && queue.count >= 2 {
-                let wrappedIdx = (idx + 2) % queue.count
-                return queue[wrappedIdx]
-            }
-            return nil
-        }
+        return isContinuousMix ? continuousNextIndex(offset: 2).map { queue[$0] } : playback.afterNext(in: queue)
     }
 
-    func getTrackBeforePrevious() -> Track? {
-        let queue = currentQueue
-        guard !queue.isEmpty else { return nil }
-        if playback.shuffle {
-            guard !playback.shuffleOrder.isEmpty else { return nil }
-            if playback.shufflePosition >= 2 {
-                let idx = playback.shuffleOrder[playback.shufflePosition - 2]
-                if idx < queue.count { return queue[idx] }
-            } else if playback.repeats && queue.count >= 2 {
-                let wrappedPos = (playback.shufflePosition - 2 + playback.shuffleOrder.count) % playback.shuffleOrder.count
-                let idx = playback.shuffleOrder[wrappedPos]
-                if idx < queue.count { return queue[idx] }
-            }
-            return nil
-        } else {
-            guard let idx = playback.index else { return nil }
-            if idx >= 2 && idx - 2 < queue.count {
-                return queue[idx - 2]
-            } else if playback.repeats && queue.count >= 2 {
-                let wrappedIdx = (idx - 2 + queue.count) % queue.count
-                return queue[wrappedIdx]
-            }
-            return nil
-        }
-    }
+    func getTrackBeforePrevious() -> Track? { playback.beforePrevious(in: currentQueue) }
 
     func updateCarouselArtworks(animated: Bool = false, preview: (url: URL, image: UIImage)? = nil) {
         guard isViewLoaded, !isCarouselAnimating else { return }

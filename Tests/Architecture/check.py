@@ -41,4 +41,9 @@ assert all(p.is_file() for p in (modules / "Player/Engine.swift", modules / "Ind
 project = (root / "Metal.xcodeproj/project.pbxproj").read_text()
 assert project.count("relativePath = Metal/Modules") == 1
 assert all(f"productName = {target};" in project for target in graph)
+fixture_scripts = list((root / ".github/workflows").glob("*.yml"))
+fixture_scripts.append(root / "Tests/RunLyricsViewportChecks.sh")
+for script in fixture_scripts:
+    for source in re.findall(r"\bMetal/Modules/[\w/.-]+\.swift\b", script.read_text()):
+        assert (root / source).is_file(), f"Missing source {source} in {script.relative_to(root)}"
 print(f"Verified {len(graph)} Swift targets and native linkage")

@@ -48,6 +48,16 @@ func checkPlayback() async throws {
 
     let player = Engine<Track>()
     player.items = reopened.tracks
+    player.index = 0
+    guard player.next(in: player.items)?.url == player.items[1].url,
+          player.previous(in: player.items) == nil else {
+        throw Failure(description: "Queue neighbors changed after moving queue policy")
+    }
+    player.repeats = true
+    guard player.previous(in: player.items)?.url == player.items[1].url else {
+        throw Failure(description: "Repeat queue lost the wrapped track")
+    }
+    player.repeats = false
     try player.configure()
     guard player.activate() else { throw Failure(description: "Could not activate audio session") }
     defer {
