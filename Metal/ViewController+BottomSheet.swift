@@ -836,7 +836,7 @@ private class QueueSheetDataSource: NSObject, UITableViewDataSource, UITableView
         guard queue.indices.contains(indexPath.row) else { return cell }
         let track = queue[indexPath.row]
         let isPlaying = (parent.playback.audio != nil && parent.playback.audio?.url == track.url)
-        cell.configure(with: track, index: indexPath.row, isPlaying: isPlaying, colors: parent)
+        cell.configure(with: track, index: indexPath.row, isPlaying: isPlaying, colors: parent.trackCellStyle, duration: parent.formatTime(track.duration))
         return cell
     }
     

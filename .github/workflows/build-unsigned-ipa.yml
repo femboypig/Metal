@@ -42,12 +42,15 @@ jobs:
           elif [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]] &&
                { git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"; } &&
                git diff --quiet "$BASE_SHA" HEAD -- Metal/Modules/Lyrics Metal/VibeLanguageEvidence.swift Metal/Modules/Match/Settings.swift \
-                 'Metal/ViewController+Lyrics*.swift' Metal/Fonts Metal/Info.plist Metal.xcodeproj \
+                 'Metal/ViewController+Lyrics*.swift' Metal/Resources/Fonts Metal/Info.plist Metal.xcodeproj \
                  Tests/LyricsViewportChecks.swift Tests/RunLyricsViewportChecks.sh; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Verify module boundaries
+        run: python3 Tests/Architecture/check.py
 
       - name: Verify Xcode and SDK
         run: |
@@ -108,7 +111,7 @@ jobs:
           xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Tests/MusicAnalysisChecks.swift -o "$RUNNER_TEMP/music-analysis-checks"
           "$RUNNER_TEMP/music-analysis-checks"
           xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Metal/Modules/Core/AudioFiles.swift Metal/Modules/Audio/Models/Runtime.swift Metal/Modules/Audio/Models/Tags.swift Metal/Modules/Index/Worker.swift Metal/Modules/Index/Checkpoint.swift Metal/Modules/Index/Decode.swift Metal/Modules/Index/MERT.swift Metal/Modules/Index/Stages.swift Tests/MERTCoreMLChecks.swift -o "$RUNNER_TEMP/mert-checks"
-          /usr/bin/time -l "$RUNNER_TEMP/mert-checks" Metal/MERT95M.mlpackage Tests/MERTReference.json Metal/MusicTags.mlpackage Tests/MusicTagsReference.json Metal/MusicTags.json
+          /usr/bin/time -l "$RUNNER_TEMP/mert-checks" Metal/Resources/Models/MERT95M.mlpackage Tests/MERTReference.json Metal/Resources/Models/MusicTags.mlpackage Tests/MusicTagsReference.json Metal/Resources/Data/MusicTags.json
 
       - name: Verify intelligence indexing and history integration
         run: |
@@ -121,12 +124,12 @@ jobs:
               plistlib.dump({"CFBundleExecutable": "IntelligenceChecks", "CFBundlePackageType": "APPL",
                   "CFBundleIdentifier": "org.metal.intelligence-checks"}, stream)
           PYCODE
-          xcrun coremlcompiler compile Metal/MERT95M.mlpackage "$app/Resources"
-          xcrun coremlcompiler compile Metal/MusicTags.mlpackage "$app/Resources"
-          xcrun coremlcompiler compile Metal/BasicPitch.mlpackage "$app/Resources"
-          xcrun coremlcompiler compile Metal/YAMNet.mlpackage "$app/Resources"
-          xcrun coremlcompiler compile Metal/OpenUnmixVocals.mlpackage "$app/Resources"
-          cp Metal/MusicTags.json Metal/MusicSources.json Metal/FragmentProjection.bin Metal/FragmentProjection.json "$app/Resources/"
+          xcrun coremlcompiler compile Metal/Resources/Models/MERT95M.mlpackage "$app/Resources"
+          xcrun coremlcompiler compile Metal/Resources/Models/MusicTags.mlpackage "$app/Resources"
+          xcrun coremlcompiler compile Metal/Resources/Models/BasicPitch.mlpackage "$app/Resources"
+          xcrun coremlcompiler compile Metal/Resources/Models/YAMNet.mlpackage "$app/Resources"
+          xcrun coremlcompiler compile Metal/Resources/Models/OpenUnmixVocals.mlpackage "$app/Resources"
+          cp Metal/Resources/Data/MusicTags.json Metal/Resources/Data/MusicSources.json Metal/Resources/Data/FragmentProjection.bin Metal/Resources/Data/FragmentProjection.json "$app/Resources/"
           xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Metal/Modules/Core/AudioFiles.swift Metal/Modules/Audio/Models/Runtime.swift Metal/Modules/Audio/Models/Tags.swift Metal/Modules/Index/Worker.swift Metal/Modules/Index/Checkpoint.swift Metal/Modules/Index/Decode.swift Metal/Modules/Index/MERT.swift Metal/Modules/Index/Stages.swift Tests/IntelligencePipelineChecks.swift -o "$app/MacOS/IntelligenceChecks"
           "$app/MacOS/IntelligenceChecks"
 
@@ -134,25 +137,25 @@ jobs:
         run: |
           set -euo pipefail
           xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Metal/Modules/Lyrics/Semantics.swift Tests/LyricEncoderChecks.swift -o "$RUNNER_TEMP/lyric-encoder-checks"
-          "$RUNNER_TEMP/lyric-encoder-checks" Metal/LyricEncoder.mlpackage Metal/LyricVocabulary.txt Tests/LyricEncoderReference.json
+          "$RUNNER_TEMP/lyric-encoder-checks" Metal/Resources/Models/LyricEncoder.mlpackage Metal/Resources/Data/LyricVocabulary.txt Tests/LyricEncoderReference.json
 
       - name: Verify Basic Pitch on human vocal recordings
         run: |
           set -euo pipefail
           xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Metal/Modules/Core/AudioFiles.swift Metal/Modules/Audio/Models/Runtime.swift Metal/Modules/Audio/Models/Tags.swift Metal/Modules/Index/Worker.swift Metal/Modules/Index/Checkpoint.swift Metal/Modules/Index/Decode.swift Metal/Modules/Index/MERT.swift Metal/Modules/Index/Stages.swift Tests/BasicPitchChecks.swift -o "$RUNNER_TEMP/basic-pitch-checks"
-          "$RUNNER_TEMP/basic-pitch-checks" Metal/BasicPitch.mlpackage Tests/BasicPitchFixtures
+          "$RUNNER_TEMP/basic-pitch-checks" Metal/Resources/Models/BasicPitch.mlpackage Tests/BasicPitchFixtures
 
       - name: Verify on-device instrument and voice classifier
         run: |
           set -euo pipefail
           xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Metal/Modules/Core/AudioFiles.swift Metal/Modules/Audio/Models/Runtime.swift Metal/Modules/Audio/Models/Tags.swift Metal/Modules/Index/Worker.swift Metal/Modules/Index/Checkpoint.swift Metal/Modules/Index/Decode.swift Metal/Modules/Index/MERT.swift Metal/Modules/Index/Stages.swift Tests/YAMNetChecks.swift -o "$RUNNER_TEMP/source-model-checks"
-          "$RUNNER_TEMP/source-model-checks" Metal/YAMNet.mlpackage Tests/YAMNetFixtures
+          "$RUNNER_TEMP/source-model-checks" Metal/Resources/Models/YAMNet.mlpackage Tests/YAMNetFixtures
 
       - name: Verify Open-Unmix vocals and native short-time Fourier transforms
         run: |
           set -euo pipefail
           xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Tests/VocalAnalysisChecks.swift -o "$RUNNER_TEMP/vocal-analysis-checks"
-          /usr/bin/time -l "$RUNNER_TEMP/vocal-analysis-checks" Metal/OpenUnmixVocals.mlpackage Tests/VocalFixtures
+          /usr/bin/time -l "$RUNNER_TEMP/vocal-analysis-checks" Metal/Resources/Models/OpenUnmixVocals.mlpackage Tests/VocalFixtures
 
       - name: Verify player motion and gestures
         run: |
@@ -182,7 +185,7 @@ jobs:
           "$RUNNER_TEMP/metal-shader-checks"
 
       - name: Render app icon appearances
-        run: bash Tests/ExportIconPreviews.sh Metal/MetalStarAppIcon.icon "$RUNNER_TEMP/MetalIconPreviews"
+        run: bash Tests/ExportIconPreviews.sh Metal/Resources/MetalStarAppIcon.icon "$RUNNER_TEMP/MetalIconPreviews"
 
       - name: Upload app icon previews
         uses: actions/upload-artifact@v6

@@ -25,7 +25,7 @@ let package = Package(
         .target(name: "Match", dependencies: ["Core", "Audio"], path: "Match"),
         .target(name: "Audio", dependencies: ["Core"], path: "Audio"),
         .target(name: "Player", dependencies: ["Core"], path: "Player"),
-        .target(name: "Library", dependencies: ["Core"], path: "Library"),
+        .target(name: "Library", dependencies: ["Core", "Design"], path: "Library"),
         .target(name: "Bridge", path: "Bridge")
     ]
 )

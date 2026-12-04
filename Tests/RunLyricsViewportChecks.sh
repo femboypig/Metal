@@ -26,7 +26,7 @@ xcrun --sdk iphonesimulator swiftc -package-name modules -swift-version 5 -parse
   Metal/Modules/Lyrics/Align.swift Metal/Modules/Lyrics/UI/View.swift Metal/Modules/Design/Artwork.swift \
   Metal/Modules/Match/Settings.swift Metal/VibeLanguageEvidence.swift Tests/LyricsViewportChecks.swift \
   -o "$check_app/LyricsViewportChecks"
-cp Metal/Fonts/Fraunces72pt-Bold.ttf Metal/Fonts/Literata72pt-ExtraBold.ttf "$check_app/Fonts/"
+cp Metal/Resources/Fonts/Fraunces72pt-Bold.ttf Metal/Resources/Fonts/Literata72pt-ExtraBold.ttf "$check_app/Fonts/"
 python3 - "$check_app/Info.plist" <<'PY'
 import plistlib, sys
 with open(sys.argv[1], 'wb') as f:

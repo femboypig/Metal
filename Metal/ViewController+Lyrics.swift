@@ -24,7 +24,7 @@ extension ViewController {
     }
 
     func beginAutomaticLyricsSync(force: Bool = false) {
-        guard lyricsVisible, isPlayerPageVisible, lyricsSyncTask == nil, !lyricsIdentity.isEmpty,
+        guard lyricsVisible, isPlayerPageVisible, lyricsSyncTask == nil, !lyricSession.identity.isEmpty,
               let track = currentPlaybackTrack(), let document = lyricsView.document,
               (!document.synchronized || (force && document.onDeviceTiming != nil)), !document.instrumental, !document.lines.isEmpty else { return }
         var reference = document
@@ -32,7 +32,7 @@ extension ViewController {
             reference.lines = generated.originalLines; reference.timingTrusted = generated.originalTimingTrusted
             reference.onDeviceTiming = nil
         }
-        let id = lyricsIdentity
+        let id = lyricSession.identity
         let sourceKey = document.source == "Imported" ? "imported" : document.resultKey ?? "legacy"
         let fingerprint = LyricsAlignment.fingerprint(document)
         lyricsSyncGeneration += 1
@@ -63,7 +63,7 @@ extension ViewController {
                 try Task.checkCancellation()
                 let saved = try await LyricsService.shared.store.saveOnDeviceTiming(aligned, id: id, sourceKey: sourceKey, fingerprint: fingerprint, replacingGenerated: force)
                 let result = await LyricsService.shared.store.resolved(id)
-                guard let self, self.lyricsSyncGeneration == generation, self.lyricsIdentity == id,
+                guard let self, self.lyricsSyncGeneration == generation, self.lyricSession.identity == id,
                       self.currentPlaybackTrack()?.url == track.url else { return }
                 self.lyricsSyncTask = nil
                 if saved {
@@ -140,13 +140,7 @@ extension ViewController {
             beginAutomaticLyricsSync()
         } else {
             showLyricsSurface(false)
-            if lyricsLoading {
-                lyricsTask?.cancel()
-                lyricsTask = nil
-                lyricsGeneration += 1
-                lyricsTrackURL = nil
-                lyricsLoading = false
-            }
+            lyricSession.cancelPending()
             cancelOnDeviceLyricsSync()
             applyCarouselLayout(isPlaying: playback.audio?.isPlaying == true, animated: false)
         }
@@ -168,40 +162,26 @@ extension ViewController {
     }
     func updateLyrics() {
         guard lyricsVisible else { return }
-        if lyricsTrackURL != playback.audio?.url { loadLyrics() }
+        if lyricSession.track != playback.audio?.url { loadLyrics() }
         lyricsView.update(time: playback.audio?.currentTime ?? 0)
     }
     func loadLyrics(force: Bool = false, track requestedTrack: Track? = nil) {
         guard let track = requestedTrack ?? currentPlaybackTrack(), lyricsVisible else { return }
-        if !force && lyricsTrackURL == track.url { return }
-        lyricsTask?.cancel()
+        guard lyricSession.needsLoad(track.url, force: force) else { return }
         cancelOnDeviceLyricsSync()
-        lyricsGeneration += 1
-        let generation = lyricsGeneration
-        let retainDisplayedLyrics = force && lyricsTrackURL == track.url && lyricsView.document != nil
-        lyricsTrackURL = track.url; lyricsIdentity = ""
-        lyricsLoading = true
+        let retainDisplayedLyrics = force && lyricSession.track == track.url && lyricsView.document != nil
         if !retainDisplayedLyrics { lyricsView.display(nil, loading: true) }
-        let query = lyricsQuery(for: track)
-        lyricsTask = Task { [weak self] in
-            defer {
-                if let self, self.lyricsGeneration == generation {
-                    self.lyricsTask = nil
-                    self.lyricsLoading = false
-                }
-            }
-            let result = await LyricsService.shared.load(url: track.url, query: query, force: force)
-            guard !Task.isCancelled, let self, self.lyricsGeneration == generation, self.lyricsVisible,
-                  self.playback.audio?.url == track.url else { return }
-            self.lyricsLoading = false
-            self.lyricsIdentity = result.0
-            if let document = result.1 { self.indexIntelligenceLyrics(track: track, document: document) }
-            self.lyricsView.display(result.1, state: result.2)
+        lyricSession.load(track.url, query: lyricsQuery(for: track), force: force, isCurrent: { [weak self] in
+            self?.lyricsVisible == true && self?.playback.audio?.url == track.url
+        }, receive: { [weak self] document, state in
+            guard let self else { return }
+            if let document { self.indexIntelligenceLyrics(track: track, document: document) }
+            self.lyricsView.display(document, state: state)
             self.lyricsView.update(time: self.playback.audio?.currentTime ?? 0)
             if self.playback.audio?.isPlaying == true && self.playback.progressTimer?.isValid != true { self.startTimer() }
             self.updatePlayerOptionsMenu()
             self.beginAutomaticLyricsSync()
-        }
+        })
     }
     func lyricsMenu() -> UIMenu {
         let toggle = UIAction(title: lyricsVisible ? "View Artwork" : "Lyrics", image: UIImage(systemName: "text.alignleft")) { [weak self] _ in
@@ -222,21 +202,21 @@ extension ViewController {
         if lyricsView?.document?.onDeviceTiming != nil {
             actions.append(UIAction(title: "Refine Timing", image: UIImage(systemName: "waveform")) { [weak self] _ in
                 guard let self else { return }
-                let id = self.lyricsIdentity
+                let id = self.lyricSession.identity
                 let alert = UIAlertController(title: "Rebuild Timing?", message: "Analyze the existing text again. Manual line timing edits will be replaced; your text and sync offset stay saved.", preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "Rebuild", style: .default) { [weak self] _ in
-                    guard let self, self.lyricsIdentity == id else { return }
+                    guard let self, self.lyricSession.identity == id else { return }
                     self.cancelOnDeviceLyricsSync(); self.beginAutomaticLyricsSync(force: true)
                 })
                 alert.addAction(UIAlertAction(title: "Cancel", style: .cancel)); self.present(alert, animated: true)
             })
 
             actions.append(UIAction(title: "Remove On-device Sync", attributes: .destructive) { [weak self] _ in
-                guard let self, !self.lyricsIdentity.isEmpty else { return }
+                guard let self, !self.lyricSession.identity.isEmpty else { return }
                 self.cancelOnDeviceLyricsSync()
-                let id = self.lyricsIdentity
+                let id = self.lyricSession.identity
                 Task { try? await LyricsService.shared.store.removeOnDeviceTiming(id: id)
-                    if self.lyricsIdentity == id { self.lyricsTrackURL = nil; self.loadLyrics() }
+                    if self.lyricSession.identity == id { self.lyricSession.invalidate(); self.loadLyrics() }
                 }
             })
         }
@@ -256,9 +236,9 @@ extension ViewController {
             UIAction(title: "Paste Lyrics", image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in self?.pasteLyrics() },
             UIAction(title: "Adjust Sync", image: UIImage(systemName: "clock")) { [weak self] _ in self?.adjustLyrics() },
             UIAction(title: "Remove Imported Lyrics", attributes: .destructive) { [weak self] _ in
-                guard let self, !self.lyricsIdentity.isEmpty else { return }
-                let id = self.lyricsIdentity
-                Task { await LyricsService.shared.imported(nil, id: id); self.lyricsTrackURL = nil; self.loadLyrics() }
+                guard let self, !self.lyricSession.identity.isEmpty else { return }
+                let id = self.lyricSession.identity
+                Task { await LyricsService.shared.imported(nil, id: id); self.lyricSession.invalidate(); self.loadLyrics() }
             }
         ]
         let manage = UIMenu(title: "Lyrics Options", children: actions)
@@ -312,7 +292,7 @@ extension ViewController {
                     Task {
                         await LyricsService.shared.automatic(id: id)
                         guard self?.currentPlaybackTrack()?.url == track.url else { return }
-                        self?.lyricsTrackURL = nil; self?.loadLyrics(force: true)
+                        self?.lyricSession.invalidate(); self?.loadLyrics(force: true)
                     }
                 })
             }
@@ -322,7 +302,7 @@ extension ViewController {
                 alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
                     Task {
                         await LyricsService.shared.choose(candidate, query: query, id: id)
-                        if self?.currentPlaybackTrack()?.url == track.url { self?.lyricsTrackURL = nil; self?.loadLyrics() }
+                        if self?.currentPlaybackTrack()?.url == track.url { self?.lyricSession.invalidate(); self?.loadLyrics() }
                     }
                 })
             }
@@ -364,7 +344,7 @@ extension ViewController {
                 await LyricsService.shared.updateSearch(metadata, id: id)
                 await LyricsService.shared.automatic(id: id)
                 guard self?.currentPlaybackTrack()?.url == track.url else { return }
-                self?.lyricsTrackURL = nil; self?.loadLyrics(force: true)
+                self?.lyricSession.invalidate(); self?.loadLyrics(force: true)
             }
         }
         alert.addAction(UIAlertAction(title: "Search", style: .default) { [weak alert] _ in
@@ -379,9 +359,9 @@ extension ViewController {
     }
     func correctLyricsLine(_ row: Int) {
         guard let document = lyricsView.document, document.onDeviceTiming != nil,
-              document.lines.indices.contains(row), !lyricsIdentity.isEmpty else { return }
+              document.lines.indices.contains(row), !lyricSession.identity.isEmpty else { return }
         cancelOnDeviceLyricsSync()
-        let id = lyricsIdentity, fingerprint = LyricsAlignment.fingerprint(document)
+        let id = lyricSession.identity, fingerprint = LyricsAlignment.fingerprint(document)
         let key = document.source == "Imported" ? "imported" : document.resultKey ?? "legacy"
         let alert = UIAlertController(title: "Line Timing", message: document.lines[row].text + "\nStart time in seconds, including your sync offset.", preferredStyle: .alert)
         alert.addTextField {
@@ -392,10 +372,10 @@ extension ViewController {
             Task { @MainActor [weak self] in
                 let saved = (try? await LyricsService.shared.store.correctOnDeviceLine(id: id, sourceKey: key,
                     fingerprint: fingerprint, row: row, time: time.map { $0 - document.offset })) ?? false
-                guard let self, self.lyricsIdentity == id else { return }
+                guard let self, self.lyricSession.identity == id else { return }
                 if saved {
                     let updated = await LyricsService.shared.store.resolved(id)
-                    guard self.lyricsIdentity == id else { return }
+                    guard self.lyricSession.identity == id else { return }
                     self.lyricsView.display(updated); self.updateLyrics()
                 } else {
                     let error = UIAlertController(title: "Timing Not Saved", message: "Keep this line between the timed lines before and after it.", preferredStyle: .alert)
@@ -413,17 +393,17 @@ extension ViewController {
         present(alert, animated: true)
     }
     func adjustLyrics() {
-        guard !lyricsIdentity.isEmpty else { return }
-        let id = lyricsIdentity
+        guard !lyricSession.identity.isEmpty else { return }
+        let id = lyricSession.identity
         let key = lyricsView.document?.source == "Imported" ? "imported" : lyricsView.document?.resultKey ?? "legacy"
         Task {
             let current = await LyricsService.shared.adjustment(id: id, key: key)
-            guard lyricsIdentity == id else { return }
+            guard lyricSession.identity == id else { return }
             let alert = UIAlertController(title: "Lyrics Sync", message: String(format: "Current offset: %+.2fs\nPositive delays lyrics; negative advances them.", current), preferredStyle: .alert)
             alert.addTextField { $0.text = String(format: "%.2f", current); $0.keyboardType = .numbersAndPunctuation }
             let apply: (Double) -> Void = { [weak self] value in
                 Task { await LyricsService.shared.adjust(value, id: id, key: key)
-                    if self?.lyricsIdentity == id { self?.lyricsTrackURL = nil; self?.loadLyrics() }
+                    if self?.lyricSession.identity == id { self?.lyricSession.invalidate(); self?.loadLyrics() }
                 }
             }
             alert.addAction(UIAlertAction(title: "−0.5s", style: .default) { _ in apply(current - 0.5) })

@@ -56,7 +56,7 @@ package final class MixBurstView: MTKView, MTKViewDelegate {
 
     package required init(coder: NSCoder) { fatalError("MixBurstView is created programmatically") }
 
-    override func didMoveToWindow() {
+    package override func didMoveToWindow() {
         super.didMoveToWindow()
         isPaused = window == nil
         if window != nil { startTime = CACurrentMediaTime() }

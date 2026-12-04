@@ -33,7 +33,7 @@ package final class GlassArtworkImageView: UIImageView {
     private var lastStyleKey: String?
     private var accessibilityObserver: NSObjectProtocol?
 
-    override var image: UIImage? {
+    package override var image: UIImage? {
         didSet { if ready { updateMaterial() } }
     }
 
@@ -97,7 +97,7 @@ package final class GlassArtworkImageView: UIImageView {
         setNeedsLayout()
     }
 
-    override func layoutSubviews() {
+    package override func layoutSubviews() {
         super.layoutSubviews()
         material.frame = bounds
         CATransaction.begin()
@@ -107,7 +107,7 @@ package final class GlassArtworkImageView: UIImageView {
         star.frame = bounds.insetBy(dx: bounds.width * 0.17, dy: bounds.height * 0.17)
     }
 
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    package override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) { updateMaterial() }
     }

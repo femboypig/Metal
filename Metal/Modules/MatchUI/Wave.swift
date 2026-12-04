@@ -154,7 +154,7 @@ package final class Wave: UIView, MTKViewDelegate {
         }
     }
 
-    override func didMoveToWindow() {
+    package override func didMoveToWindow() {
         super.didMoveToWindow()
         mtkView?.contentScaleFactor = min(2, max(1, traitCollection.displayScale))
         mtkView?.isPaused = window == nil || !renderingActive

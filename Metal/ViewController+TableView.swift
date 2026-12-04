@@ -9,6 +9,10 @@ import UIKit
 
 extension ViewController {
 
+    var trackCellStyle: TrackCell.Style {
+        .init(primary: primaryTextColor(), secondary: secondaryTextColor(), border: cardBorderColor())
+    }
+
     // MARK: - UITableViewDataSource
     
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -20,7 +24,7 @@ extension ViewController {
         let track = filteredTracks[indexPath.row]
         let isPlaying = (playback.audio != nil && playback.audio?.url == track.url)
         
-        cell.configure(with: track, index: indexPath.row, isPlaying: isPlaying, colors: self)
+        cell.configure(with: track, index: indexPath.row, isPlaying: isPlaying, colors: self.trackCellStyle, duration: self.formatTime(track.duration))
         
         return cell
     }
@@ -35,7 +39,7 @@ extension ViewController {
         for path in tableView.indexPathsForVisibleRows ?? [] where filteredTracks.indices.contains(path.row) {
             guard let cell = tableView.cellForRow(at: path) as? TrackCell else { continue }
             let track = filteredTracks[path.row]
-            cell.updatePlaybackStyle(for: track.url, playing: playback.audio?.url == track.url, colors: self)
+            cell.updatePlaybackStyle(for: track.url, playing: playback.audio?.url == track.url, colors: trackCellStyle)
         }
     }
     

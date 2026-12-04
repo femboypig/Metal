@@ -109,19 +109,15 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var widgetPreferenceRevision: Double?
     var widgetFeatureCount = 0
 
+    let lyricSession = Lyrics.Session()
     var lyricsView: LyricsView!
     var lyricsVisible = false
-    var lyricsTask: Task<Void, Never>?
-    var lyricsLoading = false
     var lyricsSyncTask: Task<Void, Never>?
     var lyricsSyncGeneration = 0
     var lyricsSyncStatus: String?
     var lyricsSyncBusy = false
     var lyricsModelPrompt: UIAlertController?
     var lyricsModelConsent: CheckedContinuation<Bool, Never>?
-    var lyricsGeneration = 0
-    var lyricsTrackURL: URL?
-    var lyricsIdentity = ""
     var lyricsImportTrack: Track?
     var playerPresentation: CGFloat = 0
     var playerPresentationTarget: CGFloat = 0

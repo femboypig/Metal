@@ -4,7 +4,7 @@ import CoreText
 @main struct LyricsFontChecks {
     static func main() {
         for name in ["Fraunces72pt-Bold", "Literata72pt-ExtraBold"] {
-            let url = URL(fileURLWithPath: "Metal/Fonts/\(name).ttf")
+            let url = URL(fileURLWithPath: "Metal/Resources/Fonts/\(name).ttf")
             var error: Unmanaged<CFError>?
             precondition(CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error), "Font could not be registered: \(name)")
             let font = CTFontCreateWithName(name as CFString, 29, nil)

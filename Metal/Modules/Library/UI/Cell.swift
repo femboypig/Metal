@@ -1,5 +1,4 @@
 import Design
-import Library
 //
 //  TrackCell.swift
 //  Metal
@@ -7,8 +6,8 @@ import Library
 
 import UIKit
 
-class TrackCell: UITableViewCell {
-    static let identifier = "TrackCell"
+package final class TrackCell: UITableViewCell {
+    package static let identifier = "TrackCell"
     
     let mainHorizontalStack = UIStackView()
     let leftStack = UIStackView()
@@ -24,18 +23,18 @@ class TrackCell: UITableViewCell {
     private var artworkURL: URL?
     private var artworkTitle: String?
     
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+    package override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         setupViews()
         NotificationCenter.default.addObserver(self, selector: #selector(artworkDidLoad(_:)),
             name: .metalTrackArtworkDidLoad, object: nil)
     }
     
-    required init?(coder: NSCoder) {
+    package required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
     
-    override func prepareForReuse() {
+    package override func prepareForReuse() {
         super.prepareForReuse()
         titleLabel.text = nil
         artistLabel.text = nil
@@ -109,13 +108,25 @@ class TrackCell: UITableViewCell {
         ])
     }
     
-    func configure(with track: Track, index: Int, isPlaying: Bool, colors: ViewController) {
-        titleLabel.textColor = colors.primaryTextColor()
-        artistLabel.textColor = colors.secondaryTextColor()
-        durationLabel.textColor = colors.secondaryTextColor()
-        indexLabel.textColor = colors.secondaryTextColor()
-        dividerLine.backgroundColor = colors.cardBorderColor()
-        playingThumbnail.layer.borderColor = colors.cardBorderColor().cgColor
+    package struct Style {
+        package let primary: UIColor
+        package let secondary: UIColor
+        package let border: UIColor
+
+        package init(primary: UIColor, secondary: UIColor, border: UIColor) {
+            self.primary = primary
+            self.secondary = secondary
+            self.border = border
+        }
+    }
+
+    package func configure(with track: Track, index: Int, isPlaying: Bool, colors: Style, duration: String) {
+        titleLabel.textColor = colors.primary
+        artistLabel.textColor = colors.secondary
+        durationLabel.textColor = colors.secondary
+        indexLabel.textColor = colors.secondary
+        dividerLine.backgroundColor = colors.border
+        playingThumbnail.layer.borderColor = colors.border.cgColor
         
         indexLabel.text = String(format: "%02d", index + 1)
         titleLabel.text = track.title
@@ -128,7 +139,7 @@ class TrackCell: UITableViewCell {
             artistLabel.isHidden = true
         }
         
-        durationLabel.text = colors.formatTime(track.duration)
+        durationLabel.text = duration
         
         let changedTrack = artworkURL != track.url
         artworkURL = track.url
@@ -141,9 +152,9 @@ class TrackCell: UITableViewCell {
         updatePlaybackStyle(for: track.url, playing: isPlaying, colors: colors)
     }
 
-    func updatePlaybackStyle(for url: URL, playing: Bool, colors: ViewController) {
+    package func updatePlaybackStyle(for url: URL, playing: Bool, colors: Style) {
         guard artworkURL == url else { return }
-        titleLabel.textColor = playing ? UIColor(red: 0.93, green: 0.47, blue: 0.31, alpha: 1.0) : colors.primaryTextColor()
+        titleLabel.textColor = playing ? UIColor(red: 0.93, green: 0.47, blue: 0.31, alpha: 1.0) : colors.primary
     }
 
     @objc private func artworkDidLoad(_ notification: Notification) {
