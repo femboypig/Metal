@@ -30,6 +30,22 @@ enum IntelligencePipelineChecks {
         precondition(Policy.delay(after: 1, thermal: .serious, playing: true) >
             Policy.delay(after: 1, thermal: .serious, playing: false))
 
+        let queue = Queue()
+        let early = Queue.Job(url: URL(fileURLWithPath: "/early.wav"), size: 1, modified: .distantPast)
+        let playing = Queue.Job(url: URL(fileURLWithPath: "/playing.wav"), size: 1, modified: .distantPast)
+        queue.jobs = [early, playing]
+        queue.byID = [early.id: early, playing.id: playing]
+        queue.pending[early.id] = Queue.Pending(quick: false, survey: true, detail: [])
+        queue.pending[playing.id] = Queue.Pending(quick: true, survey: true, detail: ["Dense MERT"])
+        guard case let .quick(first) = queue.next(playing: playing.id, canEncode: true, canRunDetail: { _, _ in true }),
+              first.id == playing.id else { fatalError("Current track should get the first quick pass") }
+        queue.pending[playing.id] = Queue.Pending(quick: false, survey: false, detail: ["Dense MERT"])
+        queue.detailOrder = [playing.id]
+        guard case let .detail(second, false, false) = queue.next(playing: playing.id, canEncode: true, canRunDetail: { _, _ in true }),
+              second.id == early.id else { fatalError("Pending survey should retain priority over dense analysis") }
+        queue.pending.removeValue(forKey: early.id)
+        guard case let .detail(third, false, false) = queue.next(playing: playing.id, canEncode: true, canRunDetail: { _, _ in true }),
+              third.id == playing.id else { fatalError("Resume pending dense analysis after survey") }
         var unhydrated = IntelligenceIndexStats()
         unhydrated.submittedFiles = 400
         precondition(!LibraryIndexBackgroundWork.shouldRequest(unhydrated, retryOpeningLibrary: false, leavingForeground: false))

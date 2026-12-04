@@ -25,12 +25,7 @@ package final class Worker {
     }
     static let maximumCheckpointBytes = 32_000_000
 
-    struct Job {
-        let url: URL
-        let size: Int
-        let modified: Date
-        var id: String { url.lastPathComponent }
-    }
+    typealias Job = Queue.Job
 
     struct FailureCheckpoint: Codable {
         let trackID: String
@@ -54,26 +49,17 @@ package final class Worker {
          "pcm-32ch-v1", "packed-checkpoint-v1"].joined(separator: "|")
     }
 
+    private let work = Queue()
     let queue = DispatchQueue(label: "metal.intelligence.index", qos: .utility)
     let logger = Logger(subsystem: "Metal", category: "Intelligence")
-    var jobs: [Job] = []
     static let detailStages = ["Dense MERT", "Loudness / true peak", "Basic Pitch", "YAMNet", "Open-Unmix",
         "Music tags", "Supplemental tags", "Fragment retrieval"]
     static let libraryStages: Set<String> = ["Music tags", "Supplemental tags", "Fragment retrieval"]
     static let enrichedStages: Set<String> = libraryStages.union(["Dense MERT", "YAMNet"])
 
-    struct Pending {
-        let quick: Bool
-        let survey: Bool
-        let detail: Set<String>
-    }
-    var pending: [String: Pending] = [:]
     var stalledBatches: [String: Int] = [:]
-    var detailOrder: [String] = []
     var enrichedTracks = Set<String>()
     var fullDetailTracks = Set<String>()
-    var byID: [String: Job] = [:]
-    var replayWindows: [String: [Double]] = [:]
     var richCache: [String: Analysis] = [:]
     var richOrder: [String] = []
     var models = Tags()
@@ -83,9 +69,7 @@ package final class Worker {
     let sourceCalls = Runtime("YAMNet")
     let vocalCalls = Runtime("Open-Unmix")
     let prefersCPU: Bool
-    var priorityIDs: [String] = []
     var playbackID: String?
-    var preferPriority = true
     var neuralUnavailable = false
     var diagnostics = IntelligenceIndexStats()
     let snapshotLock = NSLock()
@@ -160,11 +144,11 @@ package final class Worker {
             self.hydrating = true
             self.root = root
             if let report { self.report = report }
-            self.pending.removeAll()
+            self.work.pending.removeAll()
             self.retryRecords.removeAll()
             self.retryAt = nil
             self.stalledBatches.removeAll()
-            self.detailOrder.removeAll()
+            self.work.detailOrder.removeAll()
             self.richCache.removeAll()
             self.richOrder.removeAll()
             let fallback = self.diagnostics.mertFallbackReason
@@ -181,7 +165,7 @@ package final class Worker {
             self.sourceUnavailable = false
             self.vocalUnavailable = false
             var seen = Set<String>()
-            self.jobs = urls.compactMap { url in
+            self.work.jobs = urls.compactMap { url in
                 guard seen.insert(url.lastPathComponent).inserted else { return nil }
                 do { return try Self.job(for: url) }
                 catch {
@@ -189,11 +173,11 @@ package final class Worker {
                     return nil
                 }
             }
-            self.detailOrder = self.jobs.map(\.id)
-            self.byID = Dictionary(self.jobs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            self.replayWindows = self.replayWindows.filter { self.byID[$0.key] != nil }
-            self.priorityIDs = self.priorityIDs.filter { self.byID[$0] != nil }
-            self.diagnostics.eligible = self.jobs.count
+            self.work.detailOrder = self.work.jobs.map(\.id)
+            self.work.byID = Dictionary(self.work.jobs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            self.work.replayWindows = self.work.replayWindows.filter { self.work.byID[$0.key] != nil }
+            self.work.priorityIDs = self.work.priorityIDs.filter { self.work.byID[$0] != nil }
+            self.diagnostics.eligible = self.work.jobs.count
             self.diagnostics.phase = "Opening audio index"
             self.publishDiagnostics()
             self.prepareDirectory()
@@ -216,10 +200,10 @@ package final class Worker {
     func hydrateCache(from offset: Int, revision: Int) {
         guard workerRevision == revision, offset == 0 || hydrating else { return }
         hydrating = true
-        diagnostics.phase = "Restoring index \(offset)/\(jobs.count)"
+        diagnostics.phase = "Restoring index \(offset)/\(work.jobs.count)"
         publishDiagnostics()
-        let end = min(jobs.count, offset + 8)
-        for job in jobs[offset..<end] {
+        let end = min(work.jobs.count, offset + 8)
+        for job in work.jobs[offset..<end] {
             autoreleasepool {
                 let cached = read(job)
                 restoreRetry(for: job)
@@ -236,13 +220,13 @@ package final class Worker {
                 }
             }
         }
-        if end < jobs.count {
+        if end < work.jobs.count {
             queue.async { self.hydrateCache(from: end, revision: revision) }
         } else {
             hydrating = false
-            if let id = diagnostics.lastCheckpointTrack, pending[id]?.detail.isEmpty == false {
-                detailOrder.removeAll { $0 == id }
-                detailOrder.insert(id, at: 0)
+            if let id = diagnostics.lastCheckpointTrack, work.pending[id]?.detail.isEmpty == false {
+                work.detailOrder.removeAll { $0 == id }
+                work.detailOrder.insert(id, at: 0)
             }
             diagnostics.phase = "Library ready"
             publishDiagnostics()
@@ -295,15 +279,15 @@ package final class Worker {
             self.cancelScheduled()
             self.hydrating = false
             self.releaseModels()
-            self.pending.removeAll()
+            self.work.pending.removeAll()
             self.retryRecords.removeAll()
             self.retryAt = nil
             self.stalledBatches.removeAll()
-            self.detailOrder.removeAll()
+            self.work.detailOrder.removeAll()
             self.richCache.removeAll()
             self.richOrder.removeAll()
-            self.replayWindows.removeAll()
-            self.priorityIDs.removeAll()
+            self.work.replayWindows.removeAll()
+            self.work.priorityIDs.removeAll()
             self.neuralUnavailable = false
             self.pitchUnavailable = false
             self.sourceUnavailable = false
@@ -315,7 +299,7 @@ package final class Worker {
             self.diagnostics.total = total
             self.diagnostics.submittedFiles = total
             self.diagnostics.libraryRegistered = registered
-            self.diagnostics.eligible = self.jobs.count
+            self.diagnostics.eligible = self.work.jobs.count
             self.diagnostics.skipped = skipped
             if let root = self.root { try? FileManager.default.removeItem(at: root) }
             self.prepareDirectory()
@@ -394,13 +378,13 @@ package final class Worker {
 
     package func prioritizeReplay(id: String, range: ListeningRange) {
         queue.async {
-            guard self.byID[id] != nil else { return }
+            guard self.work.byID[id] != nil else { return }
             let midpoint = (range.start + range.end) / 2
-            var windows = self.replayWindows[id] ?? []
+            var windows = self.work.replayWindows[id] ?? []
             let start = max(0, midpoint - 1.5)
             guard !windows.contains(where: { abs($0 - start) < 0.08 }) else { return }
             windows.append(start)
-            self.replayWindows[id] = Array(windows.suffix(6))
+            self.work.replayWindows[id] = Array(windows.suffix(6))
             self.publishDiagnostics()
             self.schedule()
         }
@@ -417,7 +401,7 @@ package final class Worker {
     }
 
     func scheduledDetails(_ details: Set<String>, for id: String) -> Set<String> {
-        if fullDetailTracks.contains(id) || priorityIDs.contains(id) { return details }
+        if fullDetailTracks.contains(id) || work.priorityIDs.contains(id) { return details }
         return details.intersection(enrichedTracks.contains(id) ? Self.enrichedStages : Self.libraryStages)
     }
 
@@ -437,12 +421,12 @@ package final class Worker {
                 self.diagnostics.trace = []
                 self.log(id, "Requested", "Track Inspector")
             }
-            guard self.byID[id] != nil else {
+            guard self.work.byID[id] != nil else {
                 self.log(id, "Unavailable", self.diagnostics.skipped[id] ?? "Track is missing from the registered library")
                 return
             }
-            self.priorityIDs.removeAll { $0 == id }
-            self.priorityIDs.insert(id, at: 0)
+            self.work.priorityIDs.removeAll { $0 == id }
+            self.work.priorityIDs.insert(id, at: 0)
             if let reason = self.pauseReason { self.log(id, "Waiting", reason) }
             self.publishDiagnostics()
             self.schedule()
@@ -457,7 +441,7 @@ package final class Worker {
 
     package func loadDetails(id: String, completion: @escaping (Analysis?) -> Void) {
         queue.async {
-            let result = self.byID[id].flatMap { self.read($0) }
+            let result = self.work.byID[id].flatMap { self.read($0) }
             DispatchQueue.main.async { completion(result) }
         }
     }
@@ -491,8 +475,8 @@ package final class Worker {
                 result.soundSourceStatus = "Missing compiled model or manifest"
             }
             result.richCacheEntries = self.richCache.count
-            let entries = pending.values
-            let required = Dictionary(uniqueKeysWithValues: pending.map { id, work in
+            let entries = work.pending.values
+            let required = Dictionary(uniqueKeysWithValues: work.pending.map { id, work in
                 (id, scheduledDetails(work.detail, for: id))
             })
             let blocked = unavailableDetails()
@@ -501,25 +485,25 @@ package final class Worker {
             result.queuedDetail = required.values.filter { !$0.subtracting(blocked).isEmpty }.count
             var allStages: [String: Int] = ["Quick MERT": result.queuedQuick ?? 0, "DSP survey": result.queuedSurvey]
             var deferredStages: [String: Int] = [:]
-            for (id, work) in pending {
+            for (id, work) in work.pending {
                 let active = required[id] ?? []
                 for step in active { allStages[step, default: 0] += 1 }
                 for step in work.detail.subtracting(active) { deferredStages[step, default: 0] += 1 }
             }
             result.deferredStages = deferredStages
             result.queueReady = !hydrating && result.libraryRegistered
-            result.pendingTrackIDs = Set(pending.compactMap { id, work in
+            result.pendingTrackIDs = Set(work.pending.compactMap { id, work in
                 let detail = required[id] ?? []
                 return (work.quick && !neuralUnavailable) || work.survey || !detail.subtracting(blocked).isEmpty ? id : nil
-            }).union(priorityIDs).union(neuralUnavailable ? [] : Array(replayWindows.keys))
-            result.pendingInitialTrackIDs = Set(pending.compactMap { id, work in
+            }).union(work.priorityIDs).union(neuralUnavailable ? [] : Array(work.replayWindows.keys))
+            result.pendingInitialTrackIDs = Set(work.pending.compactMap { id, work in
                 (work.quick && !neuralUnavailable) || work.survey ? id : nil
             })
             let stages = ["Quick MERT", "DSP survey"] + Self.detailStages
             result.pendingStages = Dictionary(uniqueKeysWithValues: stages.map { ($0, allStages[$0, default: 0]) })
             var completed: [String: Int] = [:]
             var completedTracks = 0
-            for (id, work) in pending {
+            for (id, work) in work.pending {
                 guard let coverage = result.coverage[id] else { continue }
                 if coverage.segments > 0 { completed["Quick MERT", default: 0] += 1 }
                 if !work.survey { completed["DSP survey", default: 0] += 1 }
@@ -537,7 +521,7 @@ package final class Worker {
                 guard let name = Self.detailStages.first(where: { outstanding.contains($0) }) else { return nil }
                 return IntelligenceStageProgress(name: name, fraction: result.coverage[id]?.fraction(for: name))
             }
-            result.priorityTracks = self.priorityIDs
+            result.priorityTracks = self.work.priorityIDs
             result.playbackTrack = self.playbackID
             result.pauseReason = self.pauseReason
             if let pause = result.pauseReason { result.phase = pause }
@@ -630,7 +614,7 @@ package final class Worker {
     func availableDetails(_ details: Set<String>) -> Set<String> { details.subtracting(unavailableDetails()) }
 
     func updatePending(_ id: String, from result: Analysis?) {
-        guard diagnostics.skipped[id] == nil else { pending.removeValue(forKey: id); return }
+        guard diagnostics.skipped[id] == nil else { work.pending.removeValue(forKey: id); return }
         let duration = result?.duration ?? 0
         let survey = result?.survey
         var stages = Set<String>()
@@ -657,7 +641,7 @@ package final class Worker {
             return !dspDone || candidate.survey?.rhythmRevision != MusicDSP.rhythmRevision
 
         } ?? true
-        pending[id] = Pending(quick: result.map { $0.embedding.isEmpty && ($0.quickScanAttempts ?? 0) < 3 } ?? true,
+        work.pending[id] = Queue.Pending(quick: result.map { $0.embedding.isEmpty && ($0.quickScanAttempts ?? 0) < 3 } ?? true,
                               survey: rawSurvey, detail: stages)
     }
 
@@ -686,12 +670,6 @@ package final class Worker {
         schedule(delay: Policy.delay(after: seconds, thermal: environment().0, playing: playbackID != nil))
     }
 
-    var nextDetailJob: Job? {
-        detailOrder.lazy.first { id in
-            self.pending[id].map { !self.availableDetails(self.scheduledDetails($0.detail, for: id)).isEmpty } ?? false
-        }.flatMap { byID[$0] }
-    }
-
     func runOne() {
         guard enabled, diagnostics.libraryRegistered, !hydrating else { return }
         defer { publishDiagnostics() }
@@ -708,60 +686,53 @@ package final class Worker {
         if waitingForConditions, let id = diagnostics.tracedTrack { log(id, "Resumed", "Analysis conditions allow work") }
         waitingForConditions = false
 
-        let playing = playbackID.flatMap { pending[$0]?.quick == true ? byID[$0] : nil }
-        if preferPriority, !neuralUnavailable, let playing {
-            preferPriority = false
-            runQuick(playing)
-            return
+        let selection = work.next(playing: playbackID, canEncode: !neuralUnavailable) { id, stages in
+            !self.availableDetails(self.scheduledDetails(stages, for: id)).isEmpty
         }
-        let preferredID = preferPriority ? priorityIDs.first : nil
-        if preferredID == nil, !neuralUnavailable, let job = jobs.first(where: { pending[$0.id]?.quick == true }) {
-            preferPriority = true
-            runQuick(job)
+        let job: Job
+        let replay: Bool
+        let priority: Bool
+        switch selection {
+        case .quick(let quick):
+            runQuick(quick)
             return
-        }
-        let surveyJob = jobs.first { pending[$0.id]?.survey == true }
-        let detailJob = nextDetailJob
-        let replayID = preferPriority && !neuralUnavailable ? replayWindows.keys.sorted().first : nil
-        let replay = replayID.flatMap { byID[$0] }
-        let priority = preferredID.flatMap { byID[$0] }
-        let special = replay ?? priority
-        guard let job = special ?? surveyJob ?? detailJob else {
-            if !preferPriority {
-                preferPriority = true
-                schedule()
-                return
-            }
-            diagnostics.phase = jobs.isEmpty ? "No eligible audio files" : "Queue complete"
+        case .retry:
+            schedule()
+            return
+        case .complete:
+            diagnostics.phase = work.jobs.isEmpty ? "No eligible audio files" : "Queue complete"
             releaseModels()
             return
+        case .detail(let selected, let forReplay, let prioritized):
+            job = selected
+            replay = forReplay
+            priority = prioritized
         }
-        preferPriority = special == nil
         let cached = read(job)
         if diagnostics.storageError != nil { schedule(delay: 30); return }
         if diagnostics.skipped[job.id] != nil {
-            pending.removeValue(forKey: job.id)
-            replayWindows.removeValue(forKey: job.id)
-            priorityIDs.removeAll { $0 == job.id }
+            work.pending.removeValue(forKey: job.id)
+            work.replayWindows.removeValue(forKey: job.id)
+            work.priorityIDs.removeAll { $0 == job.id }
             schedule()
             return
         }
         guard canAnalyze else { schedule(); return }
-        if priority != nil, let cached, let todo = pending[job.id], !todo.survey, availableDetails(todo.detail).isEmpty {
+        if priority, let cached, let todo = work.pending[job.id], !todo.survey, availableDetails(todo.detail).isEmpty {
             log(job.id, "Complete", "Existing checkpoint already contains all available stages")
-            priorityIDs.removeAll { $0 == job.id }
+            work.priorityIDs.removeAll { $0 == job.id }
             publish(cached, id: job.id)
             schedule()
             return
         }
-        let surveying = replay == nil && (pending[job.id]?.survey == true ||
-            pending[job.id]?.detail.contains("Music tags") == true && diagnostics.tagError == nil)
-        let requestedStages = scheduledDetails(pending[job.id]?.detail ?? [], for: job.id)
+        let surveying = !replay && (work.pending[job.id]?.survey == true ||
+            work.pending[job.id]?.detail.contains("Music tags") == true && diagnostics.tagError == nil)
+        let requestedStages = scheduledDetails(work.pending[job.id]?.detail ?? [], for: job.id)
         diagnostics.phase = surveying ? "DSP Survey" : "Detailed analysis"
         diagnostics.activeCheckpoint = checkpointDescription(cached)
         stage(job.id, "Open audio and decode")
         log(job.id, "Checkpoint", cached == nil ? "Starting with an empty cache" : "Resuming saved windows")
-        let queuedReplays = replay == nil ? [] : replayWindows[job.id] ?? []
+        let queuedReplays = !replay ? [] : work.replayWindows[job.id] ?? []
         let requestedReplays = Array(queuedReplays.prefix(environment().0 == .serious ? 1 : queuedReplays.count))
         let start = ProcessInfo.processInfo.systemUptime
         do {
@@ -773,22 +744,22 @@ package final class Worker {
             log(job.id, "Saved", "\(result.segments.count) MERT windows · \(result.descriptorCount) descriptors")
             diagnostics.record(id: job.id, duration: ProcessInfo.processInfo.systemUptime - start, result: result)
             diagnostics.skipped.removeValue(forKey: job.id)
-            if replay != nil {
+            if replay {
                 // Retry after a thermal/foreground pause. Persisted windows
                 // will be deduplicated when this request resumes.
                 if canAnalyze && !neuralUnavailable {
                     let remaining = Array(queuedReplays.dropFirst(requestedReplays.count))
-                    replayWindows[job.id] = remaining.isEmpty ? nil : remaining
+                    work.replayWindows[job.id] = remaining.isEmpty ? nil : remaining
                 }
             }
             updatePending(job.id, from: result)
-            if let todo = pending[job.id] {
-                if priority != nil, !todo.survey, availableDetails(todo.detail).isEmpty {
-                    priorityIDs.removeAll { $0 == job.id }
+            if let todo = work.pending[job.id] {
+                if priority, !todo.survey, availableDetails(todo.detail).isEmpty {
+                    work.priorityIDs.removeAll { $0 == job.id }
                     log(job.id, "Complete", "Current stages finished; see model status for fallbacks")
                 }
                 let remaining = availableDetails(scheduledDetails(todo.detail, for: job.id))
-                if replay == nil && canAnalyze && (todo.survey || !remaining.isEmpty)
+                if !replay && canAnalyze && (todo.survey || !remaining.isEmpty)
                     && progress(cached) == progress(result) {
                     stalledBatches[job.id, default: 0] += 1
                     if stalledBatches[job.id, default: 0] >= 2 {
@@ -803,9 +774,9 @@ package final class Worker {
             publish(result, id: job.id)
         } catch {
             if record(error, job: job) {
-                pending.removeValue(forKey: job.id)
-                replayWindows.removeValue(forKey: job.id)
-                priorityIDs.removeAll { $0 == job.id }
+                work.pending.removeValue(forKey: job.id)
+                work.replayWindows.removeValue(forKey: job.id)
+                work.priorityIDs.removeAll { $0 == job.id }
             }
         }
         continueAfterBatch(seconds: ProcessInfo.processInfo.systemUptime - start)
@@ -850,7 +821,7 @@ package final class Worker {
         }
         if attempts >= 3 {
             diagnostics.skipped[job.id] = "\(stage) · \(message)"
-            pending.removeValue(forKey: job.id)
+            work.pending.removeValue(forKey: job.id)
             log(job.id, "Skipped", message)
             return true
         }
@@ -868,7 +839,7 @@ package final class Worker {
             let existing = read(job)
             if diagnostics.storageError != nil { endStage(); schedule(delay: 30); return }
             guard diagnostics.skipped[job.id] == nil else {
-                pending.removeValue(forKey: job.id)
+                work.pending.removeValue(forKey: job.id)
                 endStage()
                 schedule()
                 return
