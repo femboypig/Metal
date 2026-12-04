@@ -48,10 +48,10 @@ enum LibraryCollectionChecks {
         precondition(latest.count == 50 && latest.first == "item-69" && latest.last == "item-20")
         precondition(LibraryCollectionEngine.select(from: [], collection: .rediscover, now: now).isEmpty)
 
-        let vibe = AudioVibeProfile(bpm: 100, energy: 0.4, brightness: 0.4, dynamics: 0.4)
+        let vibe = Features(bpm: 100, energy: 0.4, brightness: 0.4, dynamics: 0.4)
         func song(_ id: String, favorite: Bool = false, plays: Double = 0, taste: Double = 0.2,
-                  unheard: Bool = false, rediscovery: Bool = false) -> DailyMixCandidate {
-            DailyMixCandidate(id: id, artist: id, duration: 180, taste: taste,
+                  unheard: Bool = false, rediscovery: Bool = false) -> Candidate {
+            Candidate(id: id, artist: id, duration: 180, taste: taste,
                 isUnheard: unheard, lastPlayedAt: nil, vibe: vibe,
                 isFavorite: favorite, equivalentPlays: plays, isRediscovery: rediscovery)
         }
@@ -68,10 +68,10 @@ enum LibraryCollectionChecks {
         precondition(!favoriteMix.isEmpty && Set(favoriteMix).isSubset(of: favoriteIDs))
         precondition(DailyMixEngine.select(from: [song("new", unheard: true)], dayKey: 20261104,
             now: now, mode: .favorites).isEmpty, "Do not invent favorites in a cold-start library")
-        let discovery = MixSessionEngine.nextTracks(from: DailyMixEngine.candidates(for: .discovery, from: songs), seedTrackID: "rare", previousTrackID: "rare",
+        let discovery = Session.nextTracks(from: DailyMixEngine.candidates(for: .discovery, from: songs), seedTrackID: "rare", previousTrackID: "rare",
             recentTrackIDs: [], reservedTrackIDs: ["rare"], randomSeed: 1)
         precondition(discovery == ["new"], "Continuous generation must keep the selected mode")
-        let returnMix = MixSessionEngine.nextTracks(from: DailyMixEngine.candidates(for: .rediscover, from: songs), seedTrackID: "favorite", previousTrackID: "favorite",
+        let returnMix = Session.nextTracks(from: DailyMixEngine.candidates(for: .rediscover, from: songs), seedTrackID: "favorite", previousTrackID: "favorite",
             recentTrackIDs: [], reservedTrackIDs: ["favorite"], randomSeed: 2)
         precondition(returnMix == ["forgotten"])
         print("Smart library collections and daily mix mode checks passed")

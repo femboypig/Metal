@@ -1,3 +1,6 @@
+import Index
+import Audio
+import Match
 import Player
 import Library
 #if canImport(Core)
@@ -54,9 +57,9 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseTitleLabel: UILabel!
     var pulseReadabilityView: UIView!
     var pulsePreviousUpcoming: [String] = []
-    var pulseVibe: PulseVibe = PulseVibe(rawValue: UserDefaults.standard.string(forKey: "Metal_PulseVibe") ?? "") ?? .forYou
-    var pulseCustomization = UserDefaults.standard.data(forKey: PulseCustomization.storageKey)
-        .flatMap { try? JSONDecoder().decode(PulseCustomization.self, from: $0) } ?? PulseCustomization()
+    var pulseVibe: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: "Metal_PulseVibe") ?? "") ?? .forYou
+    var pulseCustomization = UserDefaults.standard.data(forKey: Settings.storageKey)
+        .flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? Settings()
     var pulseLyricEvidence: [String: VibeLanguageEvidence] = [:]
     var pulseLanguageTask: Task<Void, Never>?
     let pulseAudioSampler = PulseAudioSampler()
@@ -178,13 +181,13 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pendingListeningEndReason: ListeningEndReason = .selection
     var pendingManualSelection: String?
     var telemetrySessionSource: ListeningSource = .library
-    let intelligenceIndexer = IntelligenceIndexer.shared
+    let intelligenceIndexer = Worker.shared
     var intelligenceLyricProfiles: [String: LyricSemanticProfile] = [:]
     var intelligenceLyricTask: Task<Void, Never>?
     var intelligenceLyricRestore: Task<Void, Never>?
-    var intelligenceDetails: [String: IntelligenceAnalysis] = [:]
+    var intelligenceDetails: [String: Analysis] = [:]
     var intelligenceDetailOrder: [String] = []
-    var intelligenceAnalyses: [String: IntelligenceAnalysis] = [:]
+    var intelligenceAnalyses: [String: Analysis] = [:]
     var intelligenceIndexGeneration = 0
     var intelligenceLibraryError: String?
     var intelligenceCoverage = ListeningCoverage()

@@ -1,13 +1,13 @@
 import Foundation
 
-struct AudioVibeProfile: Codable, Equatable {
-    let bpm: Double
-    let energy: Double
-    let brightness: Double
-    let dynamics: Double
-    var musicalKey: Int = -1
+package struct Features: Codable, Equatable {
+    package let bpm: Double
+    package let energy: Double
+    package let brightness: Double
+    package let dynamics: Double
+    package var musicalKey: Int = -1
 
-    enum CodingKeys: String, CodingKey {
+    package enum CodingKeys: String, CodingKey {
         case bpm
         case energy
         case brightness
@@ -15,7 +15,7 @@ struct AudioVibeProfile: Codable, Equatable {
         case musicalKey
     }
 
-    init(
+    package init(
         bpm: Double,
         energy: Double,
         brightness: Double,
@@ -29,7 +29,7 @@ struct AudioVibeProfile: Codable, Equatable {
         self.musicalKey = musicalKey
     }
 
-    init(from decoder: Decoder) throws {
+    package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         bpm = try container.decode(Double.self, forKey: .bpm)
         energy = try container.decode(Double.self, forKey: .energy)
@@ -39,33 +39,12 @@ struct AudioVibeProfile: Codable, Equatable {
     }
 }
 
-struct DailyMixCandidate: Equatable {
-    let id: String
-    let artist: String
-    let duration: TimeInterval
-    let taste: Double
-    let isUnheard: Bool
-    let lastPlayedAt: TimeInterval?
-    let vibe: AudioVibeProfile
-    var contextAffinity: Double = 0
-    var hasAnalyzedVibe: Bool = true
-    var recentRejection: Double = 0
-    var fatiguePenalty: Double = 0
-    var sessionAffinity: Double = 0
-    var remixPenalty: Double = 0
-    var isFavorite: Bool = false
-    var equivalentPlays: Double = 0
-    var isRediscovery: Bool = false
-    var availableSince: Double?
-    var explicitMoodLabels: [String] = []
-}
+package enum Similarity {
+    package static let fallback = Features(bpm: 120, energy: 0.5, brightness: 0.5, dynamics: 0.5)
 
-enum VibeAudioSimilarity {
-    static let fallback = AudioVibeProfile(bpm: 120, energy: 0.5, brightness: 0.5, dynamics: 0.5)
-
-    static func vibeDistance(
-        _ lhs: AudioVibeProfile,
-        _ rhs: AudioVibeProfile,
+    package static func vibeDistance(
+        _ lhs: Features,
+        _ rhs: Features,
         duration: TimeInterval
     ) -> Double {
         let tempo = tempoDistance(lhs.bpm, rhs.bpm)

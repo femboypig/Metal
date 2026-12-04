@@ -1,12 +1,15 @@
+#if SWIFT_PACKAGE
+import Audio
+#endif
 import Foundation
 
 /// Generates the next part of a listening session without restarting its queue.
-enum MixSessionEngine {
-    static let batchSize = 10
-    static let retainedHistoryCount = 64
+package enum Session {
+    package static let batchSize = 10
+    package static let retainedHistoryCount = 64
 
-    static func nextTracks(
-        from candidates: [DailyMixCandidate],
+    package static func nextTracks(
+        from candidates: [Candidate],
         seedTrackID: String?,
         previousTrackID: String?,
         recentTrackIDs: [String],
@@ -26,7 +29,7 @@ enum MixSessionEngine {
         let theme = seed ?? previous
         if let theme, theme.hasAnalyzedVibe {
             let compatible = pool.filter {
-                !$0.hasAnalyzedVibe || VibeAudioSimilarity.vibeDistance($0.vibe, theme.vibe, duration: $0.duration) < 0.32
+                !$0.hasAnalyzedVibe || Similarity.vibeDistance($0.vibe, theme.vibe, duration: $0.duration) < 0.32
             }
             // A rested matching song is preferable to an unheard song with a
             // completely different sound. Unknown profiles remain discoverable.
@@ -46,15 +49,15 @@ enum MixSessionEngine {
         let recentPositions = Dictionary(recentTrackIDs.enumerated().map { ($0.element, $0.offset) },
                                          uniquingKeysWith: { _, latest in latest })
         let desiredCount = min(limit, pool.count)
-        var selected: [DailyMixCandidate] = []
+        var selected: [Candidate] = []
         var artistCounts: [String: Int] = [:]
 
         while selected.count < desiredCount && !pool.isEmpty {
             let last = selected.last ?? previous
-            let ranked = pool.map { candidate -> (candidate: DailyMixCandidate, score: Double) in
+            let ranked = pool.map { candidate -> (candidate: Candidate, score: Double) in
                 let seedFit: Double
                 if let theme, candidate.hasAnalyzedVibe && theme.hasAnalyzedVibe {
-                    seedFit = 1 - VibeAudioSimilarity.vibeDistance(candidate.vibe, theme.vibe, duration: candidate.duration)
+                    seedFit = 1 - Similarity.vibeDistance(candidate.vibe, theme.vibe, duration: candidate.duration)
                 } else if let theme, artistKey(candidate) == artistKey(theme), !candidate.artist.isEmpty,
                           candidate.artist.lowercased() != "unknown artist" {
                     seedFit = 0.75
@@ -63,7 +66,7 @@ enum MixSessionEngine {
                 }
                 let flowFit: Double
                 if let last, candidate.hasAnalyzedVibe && last.hasAnalyzedVibe {
-                    flowFit = 1 - VibeAudioSimilarity.vibeDistance(candidate.vibe, last.vibe, duration: candidate.duration)
+                    flowFit = 1 - Similarity.vibeDistance(candidate.vibe, last.vibe, duration: candidate.duration)
                 } else { flowFit = 0.45 }
                 let exposure = recentPositions[candidate.id].map {
                     Double($0 + 1) / Double(max(1, recentTrackIDs.count))
@@ -98,7 +101,7 @@ enum MixSessionEngine {
         return selected.map(\.id)
     }
 
-    private static func artistKey(_ candidate: DailyMixCandidate) -> String {
+    private static func artistKey(_ candidate: Candidate) -> String {
         let artist = candidate.artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return artist.isEmpty || artist == "unknown artist" ? "unknown:\(candidate.id)" : artist
     }

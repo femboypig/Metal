@@ -3,14 +3,14 @@ import AVFoundation
 import CoreML
 import Foundation
 
-struct VocalBenchmark: Codable {
-    let recordings: Int
-    let medians: [String: Double]
-    let means: [String: Double]
-    let data: String
-    let pitch: PitchBenchmark?
+package struct VocalBenchmark: Codable {
+    package let recordings: Int
+    package let medians: [String: Double]
+    package let means: [String: Double]
+    package let data: String
+    package let pitch: PitchBenchmark?
 
-    struct PitchBenchmark: Codable {
+    package struct PitchBenchmark: Codable {
         let soloRecordings: Int
         let soloMetrics: [String: Double]
         let qualifiedMixtures: Int
@@ -19,31 +19,37 @@ struct VocalBenchmark: Codable {
         let data: String
     }
 
-    static let bundled: VocalBenchmark? = {
+    package static let bundled: VocalBenchmark? = {
         guard let url = Bundle.main.url(forResource: "VocalBenchmark", withExtension: "json"),
               let bytes = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(VocalBenchmark.self, from: bytes)
     }()
 }
 
-struct VocalAnalysis: Codable {
-    struct Window: Codable {
-        let start: Double
-        let end: Double
-        let energyFraction: Float
-        let levelDBFS: Float
-        let dynamicsDB: Float
-        var pitch: VocalPitch.Summary?
+package struct VocalAnalysis: Codable {
+    package init(
+        windows: [Window] = []
+    ) {
+        self.windows = windows
     }
 
-    static let revision = "umxhq-b62c91ce-fp16-window192-yin2"
-    static let ids = ["vocal---isolated_energy_fraction", "vocal---isolated_level_dbfs",
-                      "vocal---isolated_dynamics_db", "vocal---median_f0_midi", "vocal---f0_span_semitones"]
-    var revision = VocalAnalysis.revision
-    var cursor = 0.0
-    var windows: [Window] = []
+    package struct Window: Codable {
+        package let start: Double
+        package let end: Double
+        package let energyFraction: Float
+        package let levelDBFS: Float
+        package let dynamicsDB: Float
+        package var pitch: VocalPitch.Summary?
+    }
 
-    func descriptors(from start: Double = 0, through end: Double = .infinity) -> [MusicDescriptor] {
+    package static let revision = "umxhq-b62c91ce-fp16-window192-yin2"
+    package static let ids = ["vocal---isolated_energy_fraction", "vocal---isolated_level_dbfs",
+                      "vocal---isolated_dynamics_db", "vocal---median_f0_midi", "vocal---f0_span_semitones"]
+    package var revision = VocalAnalysis.revision
+    package var cursor = 0.0
+    package var windows: [Window] = []
+
+    package func descriptors(from start: Double = 0, through end: Double = .infinity) -> [MusicDescriptor] {
         let included = windows.filter { $0.end > start && $0.start < end }
         guard !included.isEmpty else { return [] }
         var duration: Float = 0
@@ -80,13 +86,13 @@ struct VocalAnalysis: Codable {
     }
 }
 
-final class VocalSeparator {
-    static let sampleRate = 44_100.0
-    static let fftSize = 4096
-    static let hop = 1024
-    static let frames = 192
-    static let bins = fftSize / 2 + 1
-    static let samples = (frames - 1) * hop
+package final class VocalSeparator {
+    package static let sampleRate = 44_100.0
+    package static let fftSize = 4096
+    package static let hop = 1024
+    package static let frames = 192
+    package static let bins = fftSize / 2 + 1
+    package static let samples = (frames - 1) * hop
 
     private static let taper: [Float] = (0..<fftSize).map {
         0.5 - 0.5 * cos(2 * .pi * Float($0) / Float(fftSize))
@@ -94,13 +100,13 @@ final class VocalSeparator {
 
     private let compiled: URL
     private var model: MLModel?
-    var isLoaded: Bool { model != nil }
-    private(set) var lastPredictionSeconds: Double?
+    package var isLoaded: Bool { model != nil }
+    package private(set) var lastPredictionSeconds: Double?
 
-    init(compiled: URL) { self.compiled = compiled }
-    func release() { model = nil }
+    package init(compiled: URL) { self.compiled = compiled }
+    package func release() { model = nil }
 
-    func estimate(_ stereo: [[Float]], start: Double) throws -> VocalAnalysis.Window? {
+    package func estimate(_ stereo: [[Float]], start: Double) throws -> VocalAnalysis.Window? {
         let mixture = try Self.spectrum(stereo)
         if model == nil {
             let configuration = MLModelConfiguration()
@@ -143,7 +149,7 @@ final class VocalSeparator {
             dynamicsDB: range, pitch: pitch)
     }
 
-    static func decodeStereo(_ file: AVAudioFile, start: Double) throws -> [[Float]] {
+    package static func decodeStereo(_ file: AVAudioFile, start: Double) throws -> [[Float]] {
         let sourceFormat = file.processingFormat
         let rate = sourceFormat.sampleRate
         guard rate > 0, (1...2).contains(Int(sourceFormat.channelCount)),
@@ -180,13 +186,13 @@ final class VocalSeparator {
         return try channels(output)
     }
 
-    struct Spectrum {
+    package struct Spectrum {
         let real: [Float]
         let imaginary: [Float]
         let magnitude: [Float]
     }
 
-    static func spectrum(_ input: [[Float]]) throws -> Spectrum {
+    package static func spectrum(_ input: [[Float]]) throws -> Spectrum {
         guard input.count == 2, let setup = vDSP_create_fftsetup(12, FFTRadix(kFFTRadix2)) else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -219,7 +225,7 @@ final class VocalSeparator {
         return Spectrum(real: realSpectrum, imaginary: imaginarySpectrum, magnitude: magnitude)
     }
 
-    static func predict(_ input: Spectrum, model: MLModel) throws -> [Float] {
+    package static func predict(_ input: Spectrum, model: MLModel) throws -> [Float] {
         let tensor = try MLMultiArray(shape: [1, 2, NSNumber(value: bins), NSNumber(value: frames)], dataType: .float32)
         let to = tensor.dataPointer.bindMemory(to: Float.self, capacity: tensor.count)
         input.magnitude.withUnsafeBufferPointer { source in
@@ -235,7 +241,7 @@ final class VocalSeparator {
         return (0..<result.count).map { result[$0].floatValue }
     }
 
-    static func reconstruct(_ mixture: Spectrum, estimated: [Float]) throws -> [[Float]] {
+    package static func reconstruct(_ mixture: Spectrum, estimated: [Float]) throws -> [[Float]] {
         guard estimated.count == mixture.magnitude.count,
               let setup = vDSP_create_fftsetup(12, FFTRadix(kFFTRadix2)) else {
             throw CocoaError(.fileReadCorruptFile)
@@ -285,8 +291,8 @@ final class VocalSeparator {
 }
 
 /// YIN-style normalized difference on the estimated mono stem.
-enum VocalPitch {
-    struct Summary: Codable {
+package enum VocalPitch {
+    package struct Summary: Codable {
         let medianMIDI: Float
         let spanSemitones: Float
         let measuredFraction: Float
@@ -295,7 +301,7 @@ enum VocalPitch {
         var contour: [Observation]?
     }
 
-    static func summary(left: [Float], right: [Float], lower: Int, upper: Int) -> Summary? {
+    package static func summary(left: [Float], right: [Float], lower: Int, upper: Int) -> Summary? {
         let frames = observations(left: left, right: right, lower: lower, upper: upper)
         guard frames.count >= 24 else { return nil }
         let midi = frames.map { 69 + 12 * log2($0.hertz / 440) }.sorted()
@@ -313,20 +319,20 @@ enum VocalPitch {
         return sorted[lower] + (sorted[upper] - sorted[lower]) * (position - Float(lower))
     }
 
-    static let inputRate = 44_100
-    static let rate = 8_820
-    static let hop = 221
+    package static let inputRate = 44_100
+    package static let rate = 8_820
+    package static let hop = 221
     private static let frame = 384
     private static let comparison = 256
     private static let lowLag = 12
     private static let highLag = 127
 
-    struct Observation: Codable {
+    package struct Observation: Codable {
         let time: Double
         let hertz: Float
     }
 
-    static func observations(left: [Float], right: [Float], lower: Int, upper: Int) -> [Observation] {
+    package static func observations(left: [Float], right: [Float], lower: Int, upper: Int) -> [Observation] {
         let decimation = inputRate / rate
         let upper = min(upper, left.count, right.count)
         guard lower >= 0, upper - lower >= frame * decimation else { return [] }

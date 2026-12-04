@@ -1,3 +1,4 @@
+import Match
 import Player
 import Library
 #if canImport(Core)
@@ -359,7 +360,7 @@ extension ViewController {
                 : playback.source == .library ? "ALL SONGS" : savedQueue.context
             playback.index = restored.index
             mixSessionRecentIDs = Array((listeningTelemetry.sessions ?? [])
-                .filter { $0.source?.restoredPlaybackSource == playback.source }.suffix(MixSessionEngine.retainedHistoryCount).map(\.filename))
+                .filter { $0.source?.restoredPlaybackSource == playback.source }.suffix(Session.retainedHistoryCount).map(\.filename))
         }
         playback.shuffle = persistedSettings.shuffleEnabled
         playback.repeats = persistedSettings.repeatEnabled

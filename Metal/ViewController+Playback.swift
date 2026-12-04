@@ -1,3 +1,4 @@
+import Match
 import Player
 import Library
 #if canImport(Core)
@@ -115,7 +116,7 @@ extension ViewController {
     // MARK: - Playback Core Engine
 
     func playTrackFromWidget(_ request: MetalWidgetPlaybackRequest) {
-        let vibe = request.vibe.flatMap(PulseVibe.init(rawValue:)) ?? .forYou
+        let vibe = request.vibe.flatMap(Mode.init(rawValue:)) ?? .forYou
         let track = library.tracks.first { $0.url.lastPathComponent == request.filename }
         if let track {
             let signature = Track.fileSignature(for: track.url)

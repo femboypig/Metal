@@ -3,16 +3,16 @@ import Foundation
 @main
 enum DailyMixEngineChecks {
     static func main() {
-        let calm = AudioVibeProfile(bpm: 80, energy: 0.15, brightness: 0.2, dynamics: 0.4)
-        let loud = AudioVibeProfile(bpm: 145, energy: 0.95, brightness: 0.9, dynamics: 0.8)
+        let calm = Features(bpm: 80, energy: 0.15, brightness: 0.2, dynamics: 0.4)
+        let loud = Features(bpm: 145, energy: 0.95, brightness: 0.9, dynamics: 0.8)
         let candidates = (0..<40).map { index in
-            DailyMixCandidate(id: "song-\(index)", artist: "artist-\(index)", duration: 180,
+            Candidate(id: "song-\(index)", artist: "artist-\(index)", duration: 180,
                 taste: 0.5, isUnheard: false, lastPlayedAt: nil,
                 vibe: index < 20 ? calm : loud,
                 contextAffinity: index < 20 ? 0.95 : 0.05)
         }
         let now = 1_800_000_000.0
-        func mix(_ pool: [DailyMixCandidate], limit: Int = 12) -> [String] {
+        func mix(_ pool: [Candidate], limit: Int = 12) -> [String] {
             DailyMixEngine.select(from: pool, dayKey: 20260905, now: now, limit: limit)
         }
         let result = mix(candidates)
@@ -44,7 +44,7 @@ enum DailyMixEngineChecks {
         print("Daily Mix behavioral checks passed")
     }
 
-    static func checkRepeatedRemixes(candidates: [DailyMixCandidate], now: TimeInterval) {
+    static func checkRepeatedRemixes(candidates: [Candidate], now: TimeInterval) {
         let day: Int64 = 20261104
         var history = [DailyMixEngine.select(from: candidates, dayKey: day, now: now, limit: 12)]
         var orders = Set<[String]>()
@@ -72,7 +72,7 @@ enum DailyMixEngineChecks {
         // not force exactly the same path after every gesture.
         var dominant = candidates
         dominant = dominant.map { candidate in
-            DailyMixCandidate(id: candidate.id, artist: candidate.artist, duration: candidate.duration,
+            Candidate(id: candidate.id, artist: candidate.artist, duration: candidate.duration,
                 taste: candidate.id == "song-0" ? 1 : 0.35, isUnheard: false, lastPlayedAt: nil,
                 vibe: candidate.vibe, contextAffinity: 0.5)
         }

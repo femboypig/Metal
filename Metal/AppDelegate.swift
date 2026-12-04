@@ -1,3 +1,5 @@
+import Index
+import Match
 //
 //  AppDelegate.swift
 //  Metal
@@ -11,18 +13,18 @@ import UserNotifications
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
 
-    private var pendingVibe: PulseVibe?
+    private var pendingVibe: Mode?
     private var lastNotificationDelivery: String?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        IntelligenceBackgroundAnalysis.shared.register()
+        Background.shared.register()
         UNUserNotificationCenter.current().delegate = self
         YourVibeNotifications.shared.register()
         return true
     }
 
     func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
-        IntelligenceIndexer.shared.memoryWarning()
+        Worker.shared.memoryWarning()
     }
 
     func userNotificationCenter(

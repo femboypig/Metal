@@ -1,44 +1,59 @@
 import CoreML
 import Foundation
 
-struct MusicSourceManifest: Codable {
-    struct Label: Codable {
-        let name: String
-        let indices: [Int]
-        let threshold: Float
-        let validation: [String: Double]
-        let test: [String: Double]
-        var evaluatedWith: [String]?
+package struct MusicSourceManifest: Codable {
+    package struct Label: Codable {
+        package let name: String
+        package let indices: [Int]
+        package let threshold: Float
+        package let validation: [String: Double]
+        package let test: [String: Double]
+        package var evaluatedWith: [String]?
 
-        var id: String { "instrument---" + name }
-        var reliability: Float { Float(max(0, 2 * (test["AUROC"] ?? 0.5) - 1)) }
+        package var id: String { "instrument---" + name }
+        package var reliability: Float { Float(max(0, 2 * (test["AUROC"] ?? 0.5) - 1)) }
     }
 
-    let revision: String
-    let dataset: String
-    let checkpoint: String
-    let excerpts: Int
-    let labels: [Label]
-    var compatibleVocalGates: [String]?
+    package let revision: String
+    package let dataset: String
+    package let checkpoint: String
+    package let excerpts: Int
+    package let labels: [Label]
+    package var compatibleVocalGates: [String]?
 
-    func preservesVocalAnalysis(from previousRevision: String?) -> Bool {
+    package func preservesVocalAnalysis(from previousRevision: String?) -> Bool {
         guard let previousRevision else { return true }
         return previousRevision == revision || compatibleVocalGates?.contains(previousRevision) == true
     }
 }
 
-struct MusicSourceTimeline: Codable {
-    struct Frame: Codable {
-        let start: Double
-        let end: Double
-        let activations: [Float]
+package struct MusicSourceTimeline: Codable {
+    package init(
+        revision: String, frames: [Frame] = []
+    ) {
+        self.revision = revision
+        self.frames = frames
     }
 
-    let revision: String
-    var cursor = 0.0
-    var frames: [Frame] = []
+    package struct Frame: Codable {
+        package init(
+            start: Double, end: Double, activations: [Float]
+        ) {
+            self.start = start
+            self.end = end
+            self.activations = activations
+        }
 
-    func descriptors(_ manifest: MusicSourceManifest, from start: Double = 0,
+        package let start: Double
+        package let end: Double
+        package let activations: [Float]
+    }
+
+    package let revision: String
+    package var cursor = 0.0
+    package var frames: [Frame] = []
+
+    package func descriptors(_ manifest: MusicSourceManifest, from start: Double = 0,
                      through end: Double = .infinity) -> [MusicDescriptor] {
         guard manifest.revision == revision else { return [] }
         var sums = Array(repeating: Float(0), count: manifest.labels.count)
@@ -56,18 +71,18 @@ struct MusicSourceTimeline: Codable {
         }
     }
 
-    static func merge(_ inferred: [MusicDescriptor], _ observed: [MusicDescriptor]) -> [MusicDescriptor] {
+    package static func merge(_ inferred: [MusicDescriptor], _ observed: [MusicDescriptor]) -> [MusicDescriptor] {
         var sources = Dictionary(inferred.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for descriptor in observed { sources[descriptor.id] = descriptor }
         return sources.values.sorted { $0.id < $1.id }
     }
 }
 
-final class MusicSourceModel {
-    static let sampleRate = 16_000.0
-    static let samples = 15_600
-    static let seconds = Double(samples) / sampleRate
-    static let manifest: MusicSourceManifest? = {
+package final class MusicSourceModel {
+    package static let sampleRate = 16_000.0
+    package static let samples = 15_600
+    package static let seconds = Double(samples) / sampleRate
+    package static let manifest: MusicSourceManifest? = {
         guard let url = Bundle.main.url(forResource: "MusicSources", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let manifest = try? JSONDecoder().decode(MusicSourceManifest.self, from: data),
@@ -76,14 +91,14 @@ final class MusicSourceModel {
         return manifest
     }()
 
-    let url: URL
+    package let url: URL
     private var model: MLModel?
-    var loaded: Bool { model != nil }
+    package var loaded: Bool { model != nil }
 
-    init(url: URL) { self.url = url }
-    func release() { model = nil }
+    package init(url: URL) { self.url = url }
+    package func release() { model = nil }
 
-    func predict(_ pcm: [Float], labels: [MusicSourceManifest.Label]) throws -> [Float] {
+    package func predict(_ pcm: [Float], labels: [MusicSourceManifest.Label]) throws -> [Float] {
         if model == nil {
             let configuration = MLModelConfiguration()
             configuration.computeUnits = .cpuOnly
@@ -94,7 +109,7 @@ final class MusicSourceModel {
         return labels.map { label in label.indices.map { raw[$0] }.max() ?? 0 }
     }
 
-    static func activations(_ pcm: [Float], model: MLModel) throws -> [Float] {
+    package static func activations(_ pcm: [Float], model: MLModel) throws -> [Float] {
         guard pcm.count <= samples, !pcm.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
         let tensor = try MLMultiArray(shape: [1, NSNumber(value: samples)], dataType: .float32)
         let target = tensor.dataPointer.bindMemory(to: Float.self, capacity: samples)

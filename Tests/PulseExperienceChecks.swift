@@ -13,7 +13,7 @@ enum PulseExperienceChecks {
         precondition(!calendar.isDate(invitation, inSameDayAs: next))
         precondition(PulseInvitation.modes(hour: 14, recent: []).first == .discover)
         precondition(PulseInvitation.modes(hour: 14, recent: [.discover]).first == .forYou)
-        precondition(Set(PulseInvitation.modes(hour: 20, recent: [.rediscover, .discover])) == Set(PulseVibe.allCases))
+        precondition(Set(PulseInvitation.modes(hour: 20, recent: [.rediscover, .discover])) == Set(Mode.allCases))
         for isVibe in [false, true] {
             for isPlaying in [false, true] {
                 let state = PulseHeroState(hasPlayer: true, isVibe: isVibe,
@@ -104,7 +104,7 @@ enum PulseExperienceChecks {
         }
         precondition(abs(blend.bass - (bass.bass + treble.bass) / 2) < 0.0001)
         precondition(PulseAudioFrame.blend([(bass, 0), (treble, 1)]).bass == treble.bass)
-        for vibe in PulseVibe.allCases {
+        for vibe in Mode.allCases {
             precondition(vibe.dynamics.x > 0 && vibe.dynamics.x <= 1.5)
             precondition(!vibe.title.isEmpty)
         }

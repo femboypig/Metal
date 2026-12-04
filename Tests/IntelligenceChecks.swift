@@ -30,10 +30,10 @@ enum IntelligenceChecks {
                 listenedSeconds: seconds, progress: 1, skipped: reason == .next,
                 source: .pulseVibe, reason: reason, duration: 100, manuallySelected: true)
         }
-        func analysis(_ vector: [Float], fragment: [Float]? = nil) -> IntelligenceAnalysis {
-            IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: 1, modified: Date(),
+        func analysis(_ vector: [Float], fragment: [Float]? = nil) -> Analysis {
+            Analysis(revision: Analysis.revision, size: 1, modified: Date(),
                 embedding: vector, segments: fragment.map {
-                    [IntelligenceSegment(start: 6, end: 9, embedding: $0, rmsDBFS: -15,
+                    [Segment(start: 6, end: 9, embedding: $0, rmsDBFS: -15,
                         peakDBFS: -3, zeroCrossingRate: 0.03, crestFactorDB: 12)]
                 } ?? [])
         }
@@ -49,19 +49,19 @@ enum IntelligenceChecks {
         let technical = event("d", days: 0.01, reason: .interruption, seconds: 15)
         let catalog = ["a": analysis([1, 0, 0], fragment: [0, 1, 0]), "b": analysis([0, 1, 0]),
             "c": analysis([0, 0, 1]), "d": analysis([0, 0, 1])]
-        let profile = MetalIntelligence.fit(events: [first, second, rejected, technical], analyses: catalog,
+        let profile = Taste.fit(events: [first, second, rejected, technical], analyses: catalog,
             favorites: [], previous: "b", now: now, hour: 10, weekday: 1)
         expect(profile.longTerm.count == 2 && profile.negative.count == 1)
-        expect(MetalIntelligence.reward(technical) == 0)
-        expect(MetalIntelligence.reward(rejected) < 0)
+        expect(Taste.reward(technical) == 0)
+        expect(Taste.reward(rejected) < 0)
         expect(profile.skip["c"]! > profile.skip["b"]!)
-        let a = MetalIntelligence.evidence(for: catalog["a"], id: "a", profile: profile)
-        let b = MetalIntelligence.evidence(for: catalog["b"], id: "b", profile: profile)
-        let c = MetalIntelligence.evidence(for: catalog["c"], id: "c", profile: profile)
+        let a = Taste.evidence(for: catalog["a"], id: "a", profile: profile)
+        let b = Taste.evidence(for: catalog["b"], id: "b", profile: profile)
+        let c = Taste.evidence(for: catalog["c"], id: "c", profile: profile)
         expect(a.preference > 0 && b.preference > 0 && c.preference == 0)
         expect(b.context > a.context && b.recent > a.recent && c.avoidance > 0)
         expect(a.fragment > 0)
-        var learner = MetalIntelligence.BehaviorHead()
+        var learner = Taste.BehaviorHead()
         expect(learner.estimate([1, 0, 0], hour: 10, weekday: 1) == nil)
         for _ in 0..<20 {
             learner.observe([1, 0, 0], hour: 10, weekday: 1, target: true, weight: 1)
@@ -70,22 +70,22 @@ enum IntelligenceChecks {
         expect(learner.estimate([1, 0, 0], hour: 10, weekday: 1)!
             > learner.estimate([0, 0, 1], hour: 10, weekday: 1)!)
         let encoded = try PropertyListEncoder().encode(catalog["a"]!)
-        let decoded = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: encoded)
+        let decoded = try PropertyListDecoder().decode(Analysis.self, from: encoded)
         expect(decoded.embedding == [1, 0, 0] && decoded.segments.first?.start == 6)
         expect(decoded.segments.first?.embedding == [0, 1, 0])
         let oldSegment = Data(#"{"start":6,"end":9,"embedding":[0,1,0],"rmsDBFS":-15,"peakDBFS":-3,"zeroCrossingRate":0.03,"crestFactorDB":12}"#.utf8)
-        expect(try! JSONDecoder().decode(IntelligenceSegment.self, from: oldSegment).embedding == [0, 1, 0])
+        expect(try! JSONDecoder().decode(Segment.self, from: oldSegment).embedding == [0, 1, 0])
         let history = try JSONEncoder().encode([first, second])
         let restored = try JSONDecoder().decode([ListeningSessionEvent].self, from: history)
         expect(restored.first?.replayedRanges?.first?.end == 9)
-        let metrics = MetalIntelligence.metrics(ranked: ["unrelated", "b", "a"], relevant: ["a", "b"], k: 2)
+        let metrics = Taste.metrics(ranked: ["unrelated", "b", "a"], relevant: ["a", "b"], k: 2)
         expect(metrics.recall == 0.5 && metrics.ndcg > 0 && metrics.ndcg < 1)
-        let cold = MetalIntelligence.fit(events: [], analyses: catalog, favorites: [], previous: nil,
+        let cold = Taste.fit(events: [], analyses: catalog, favorites: [], previous: nil,
             now: now, hour: 10, weekday: 1)
         expect(cold.longTerm.isEmpty && cold.noveltyAcceptance == 0.5)
-        let audio = AudioVibeProfile(bpm: 110, energy: 0.5, brightness: 0.5, dynamics: 0.5)
-        func candidate(_ id: String, unheard: Bool) -> DailyMixCandidate {
-            DailyMixCandidate(id: id, artist: id, duration: 100, taste: 0.65,
+        let audio = Features(bpm: 110, energy: 0.5, brightness: 0.5, dynamics: 0.5)
+        func candidate(_ id: String, unheard: Bool) -> Candidate {
+            Candidate(id: id, artist: id, duration: 100, taste: 0.65,
                 isUnheard: unheard, lastPlayedAt: unheard ? nil : now - 40 * 86_400, vibe: audio,
                 equivalentPlays: unheard ? 0 : 0.95)
         }
@@ -96,7 +96,7 @@ enum IntelligenceChecks {
         let level = MusicDescriptor(id: IntegratedLoudness.descriptorID, value: -12, source: IntegratedLoudness.source)
         heldOutCatalog["a"]?.survey = MusicSurvey(descriptors: [level])
         let heldOut = [first, second, rejected, event("neighbor", days: 0)]
-        let result = MetalIntelligence.evaluate(candidates: candidates, analyses: heldOutCatalog,
+        let result = Taste.evaluate(candidates: candidates, analyses: heldOutCatalog,
             events: heldOut, splitAt: now - 10, vibe: .discover, k: 1)
         expect(result?.recall == 1 && result?.ndcg == 1)
         heldOutCatalog["a"]?.tags = [
@@ -108,7 +108,7 @@ enum IntelligenceChecks {
         compressedFragment.fragmentAnchors = [FragmentAnchor(start: 18, end: 21, signature: signature)]
         var queryProfile = profile
         queryProfile.fragmentQueries = [(signature, 1.1)]
-        let compressedEvidence = MetalIntelligence.evidence(for: compressedFragment.globalOnly,
+        let compressedEvidence = Taste.evidence(for: compressedFragment.globalOnly,
             id: "compressed-fragment", profile: queryProfile)
         expect(compressedEvidence.fragment > 0.98 && compressedEvidence.preference == 0)
         var instruments = MusicTaste()
@@ -120,19 +120,19 @@ enum IntelligenceChecks {
         let replayEvents = (0..<55).map { i in
             event(candidates[i % candidates.count].id, days: Double(55 - i) / 48)
         }
-        let context = IntelligenceRankingContext(candidates: candidates, profile: profile, analyses: heldOutCatalog,
+        let context = Ranking(candidates: candidates, profile: profile, analyses: heldOutCatalog,
             vibe: .discover, now: now, previous: "a", recent: [], reserved: [], upcoming: [], seed: 17, events: replayEvents)
         var customized = context
-        customized.customization = PulseCustomization(activity: .walk, language: .russian)
+        customized.customization = Settings(activity: .walk, language: .russian)
         customized.languages = ["neighbor": .russian, "unrelated": .foreign]
         let selected = customized.rank(.expanded)
         expect(selected.map(\.trackID) == ["neighbor"])
         expect(selected.first?.contributions["Activity · Walk"] != nil)
         customized.customization.language = .wordless
         expect(customized.rank(.expanded).isEmpty)
-        expect(PulseActivity.night.adjustment(bpm: 75, energy: 0.26, brightness: 0.34, dynamics: 0.2) >
-            PulseActivity.night.adjustment(bpm: 145, energy: 0.95, brightness: 0.9, dynamics: 0.8))
-        let anchored = IntelligenceRankingContext(candidates: candidates, profile: .init(), analyses: heldOutCatalog,
+        expect(Activity.night.adjustment(bpm: 75, energy: 0.26, brightness: 0.34, dynamics: 0.2) >
+            Activity.night.adjustment(bpm: 145, energy: 0.95, brightness: 0.9, dynamics: 0.8))
+        let anchored = Ranking(candidates: candidates, profile: .init(), analyses: heldOutCatalog,
             vibe: .forYou, now: now, previous: "a", recent: [], reserved: [], upcoming: [], seed: 17,
             referenceTrackID: "a")
         let matches = anchored.rank(.expanded)
@@ -146,7 +146,7 @@ enum IntelligenceChecks {
         expect(audit.holdoutByVibe?.count == 4 && audit.diversityByVibe?.count == 4)
         expect(audit.featureCandidatesBySource?["loudness"] == 1 && audit.featureCandidatesBySource?["truePeak"] == 0)
         expect(audit.featureCandidatesBySource?["moodTags"] == 1 && audit.featureCandidatesBySource?["mertInstrumentTags"] == 1)
-        for mode in PulseVibe.allCases {
+        for mode in Mode.allCases {
             let baseline = audit.holdoutByVibe?[mode.rawValue]?["expanded"]
             let ablation = audit.featureAblationByVibe?[mode.rawValue]?["without_loudness"]
             expect(ablation != nil && baseline?.windows == ablation?.windows)
@@ -156,7 +156,7 @@ enum IntelligenceChecks {
         }
         var levelProfile = profile
         levelProfile.musicTaste.observe([level], reward: 4, currentSession: false)
-        let levelContext = IntelligenceRankingContext(candidates: candidates, profile: levelProfile,
+        let levelContext = Ranking(candidates: candidates, profile: levelProfile,
             analyses: heldOutCatalog, vibe: .forYou, now: now, previous: nil,
             recent: [], reserved: [], upcoming: [], seed: 17)
         let withLevel = levelContext.rank(.expanded).first { $0.trackID == "a" }
@@ -165,11 +165,11 @@ enum IntelligenceChecks {
         expect(withoutLevel?.contributions["DSP/tag acoustic"] == nil)
         var afterWindow = candidate("future import", unheard: true)
         afterWindow.availableSince = now + 86_400
-        let auditedFuture = IntelligenceRankingContext(candidates: candidates + [afterWindow], profile: profile,
+        let auditedFuture = Ranking(candidates: candidates + [afterWindow], profile: profile,
             analyses: heldOutCatalog, vibe: .discover, now: now, previous: "a", recent: [], reserved: [],
             upcoming: [], seed: 17, events: replayEvents,
             favoriteChanges: [.init(filename: "a", timestamp: now + 86_400, added: true)]).comparison()
-        for mode in PulseVibe.allCases {
+        for mode in Mode.allCases {
             for name in ["legacy", "mert", "expanded"] {
                 expect(audit.holdoutByVibe?[mode.rawValue]?[name]?.ndcgAt10 ==
                     auditedFuture.holdoutByVibe?[mode.rawValue]?[name]?.ndcgAt10,
@@ -183,11 +183,11 @@ enum IntelligenceChecks {
         var transcription = TranscribedMusic()
         transcription.append([.init(start: 0, end: 27_000, midi: 60, activation: 0.8, continues: false)], through: 32_000)
         lyricA.survey = MusicSurvey(descriptors: transcription.descriptors())
-        let semanticProfile = MetalIntelligence.fit(events: [first], analyses: ["a": lyricA], favorites: [],
+        let semanticProfile = Taste.fit(events: [first], analyses: ["a": lyricA], favorites: [],
             previous: nil, now: now, hour: 10, weekday: 1)
-        let expanded = MetalIntelligence.evidence(for: lyricA, id: "a", profile: semanticProfile)
-        let different = MetalIntelligence.evidence(for: lyricB, id: "neighbor", profile: semanticProfile)
-        let mertOnly = MetalIntelligence.evidence(for: lyricA, id: "a", profile: semanticProfile, includeDescriptors: false)
+        let expanded = Taste.evidence(for: lyricA, id: "a", profile: semanticProfile)
+        let different = Taste.evidence(for: lyricB, id: "neighbor", profile: semanticProfile)
+        let mertOnly = Taste.evidence(for: lyricA, id: "a", profile: semanticProfile, includeDescriptors: false)
         expect(expanded.semantic > 0 && different.semantic == 0 && expanded.features["harmony"] != nil)
         expect(expanded.preference == mertOnly.preference && mertOnly.semantic == 0 && mertOnly.features.isEmpty)
         var bright = analysis([1, 0, 0])
@@ -201,15 +201,15 @@ enum IntelligenceChecks {
             MusicDescriptor(id: "mood/theme---arousal", value: -0.8, source: "fixture")
         ]
         let moodCandidates = ["bright", "subdued"].map { id in
-            DailyMixCandidate(id: id, artist: id, duration: 100, taste: 0.6, isUnheard: id == "bright",
+            Candidate(id: id, artist: id, duration: 100, taste: 0.6, isUnheard: id == "bright",
                 lastPlayedAt: nil, vibe: .init(bpm: 120, energy: 0.55, brightness: 0.5, dynamics: 0.5),
                 isFavorite: id == "subdued", equivalentPlays: id == "subdued" ? 4 : 0, isRediscovery: id == "subdued")
         }
         let moodCatalog = ["bright": bright, "subdued": subdued]
-        var moodRanking = IntelligenceRankingContext(candidates: moodCandidates, profile: profile, analyses: moodCatalog,
+        var moodRanking = Ranking(candidates: moodCandidates, profile: profile, analyses: moodCatalog,
             vibe: .forYou, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1)
         let original = moodRanking.rank(.expanded).map(\.trackID)
-        for mode in [PulseVibe.favorites, .rediscover] {
+        for mode in [Mode.favorites, .rediscover] {
             moodRanking.vibe = mode
             expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued"])
         }
@@ -220,7 +220,7 @@ enum IntelligenceChecks {
         moodRanking.mood = .sad
         expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued", "bright"])
         expect(moodRanking.rank(.expanded).first?.contributions["Mood · Sad"] ?? 0 > 0)
-        for mode in [PulseVibe.favorites, .rediscover] {
+        for mode in [Mode.favorites, .rediscover] {
             moodRanking.vibe = mode
             let result = moodRanking.rank(.expanded)
             expect(result.map(\.trackID) == ["subdued"] && (result.first?.contributions["Mood · Sad"] ?? 0) > 0)
@@ -249,7 +249,7 @@ enum IntelligenceChecks {
         expect(PulseMood.explicitLabels("not calm / very sad").isEmpty)
         var taggedCandidates = moodCandidates
         taggedCandidates[0].explicitMoodLabels = PulseMood.explicitLabels("Calm")
-        var taggedRanking = IntelligenceRankingContext(candidates: taggedCandidates, profile: profile, analyses: moodCatalog,
+        var taggedRanking = Ranking(candidates: taggedCandidates, profile: profile, analyses: moodCatalog,
             vibe: .forYou, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1)
         taggedRanking.mood = .calm
         expect(taggedRanking.rank(.expanded).first?.trackID == "bright")

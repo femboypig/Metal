@@ -8,7 +8,7 @@ enum MusicAnalysisChecks {
 
         let valence = "mood/theme---valence"
         let samples = (0..<6).map { i in
-            IntelligenceSegment(start: Double(i * 3), end: Double(i * 3 + 3), embedding: [],
+            Segment(start: Double(i * 3), end: Double(i * 3 + 3), embedding: [],
                 rmsDBFS: -12, peakDBFS: -2, zeroCrossingRate: 0.01, crestFactorDB: 10,
                 tags: [MusicDescriptor(id: valence, value: i.isMultiple(of: 2) ? 1 : -1, source: "fixture")])
         }
@@ -157,7 +157,7 @@ enum MusicAnalysisChecks {
 
         let warm = [MusicDescriptor(id: "centroid_hz", value: 400, source: "DSP")]
         let bright = [MusicDescriptor(id: "centroid_hz", value: 4000, source: "DSP")]
-        var profile = MetalIntelligence.Profile()
+        var profile = Taste.Profile()
         for _ in 0..<6 {
             profile.musicTaste.observe(warm, reward: 1, currentSession: true)
             profile.musicTaste.observe(bright, reward: -0.7, currentSession: false)
@@ -171,19 +171,19 @@ enum MusicAnalysisChecks {
         let date = Date(timeIntervalSince1970: 1_700_000_000)
         let common = [Float(1), 0, 0]
         let catalog = [
-            "warm": IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: 1, modified: date,
+            "warm": Analysis(revision: Analysis.revision, size: 1, modified: date,
                 embedding: common, segments: [], survey: a),
-            "bright": IntelligenceAnalysis(revision: IntelligenceAnalysis.revision, size: 1, modified: date,
+            "bright": Analysis(revision: Analysis.revision, size: 1, modified: date,
                 embedding: common, segments: [], survey: b)
         ]
-        let vibe = AudioVibeProfile(bpm: 100, energy: 0.5, brightness: 0.5, dynamics: 0.5)
+        let vibe = Features(bpm: 100, energy: 0.5, brightness: 0.5, dynamics: 0.5)
         let candidates = ["bright", "warm"].map { id in
-            DailyMixCandidate(id: id, artist: id, duration: 30, taste: 0.7, isUnheard: true,
+            Candidate(id: id, artist: id, duration: 30, taste: 0.7, isUnheard: true,
                 lastPlayedAt: nil, vibe: vibe)
         }
         var changed = false
         for seed in 0..<16 {
-            let context = IntelligenceRankingContext(candidates: candidates, profile: profile,
+            let context = Ranking(candidates: candidates, profile: profile,
                 analyses: catalog, vibe: .forYou, now: date.timeIntervalSince1970,
                 previous: nil, recent: [], reserved: [], upcoming: [], seed: UInt64(seed))
             let comparison = context.comparison()
@@ -203,12 +203,12 @@ enum MusicAnalysisChecks {
             fatalError("Checkpoint must preserve unavailable per-window stereo data")
         }
         let data = try PropertyListEncoder().encode(catalog["warm"]!)
-        let restored = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: data)
+        let restored = try PropertyListDecoder().decode(Analysis.self, from: data)
         guard restored.acousticDescriptors.first?.value == 400 else { fatalError("New index data did not round-trip") }
-        let legacy: [String: Any] = ["revision": IntelligenceAnalysis.revision, "size": 4,
+        let legacy: [String: Any] = ["revision": Analysis.revision, "size": 4,
             "modified": Date(), "embedding": [1, 0, 0], "segments": []]
         let old = try PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0)
-        let migrated = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: old)
+        let migrated = try PropertyListDecoder().decode(Analysis.self, from: old)
         guard migrated.survey == nil, migrated.embedding == common else { fatalError("Legacy embeddings lost on migration") }
 
         print("Music DSP: \(ids.count) descriptor definitions, tempo, chords, boundary, storage migration and A/B ranking passed")

@@ -41,20 +41,20 @@ enum IntelligencePipelineChecks {
         defer { try? FileManager.default.removeItem(at: root) }
         let layout = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_7_1_C)!
         let surround = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: layout)
-        precondition(IntelligenceIndexer.surroundGains(surround) == [1, 1, 1, 0, 1.41, 1.41, 1, 1])
+        precondition(Worker.surroundGains(surround) == [1, 1, 1, 0, 1.41, 1.41, 1, 1])
         let aac61 = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_AAC_6_1)!
         let aac61Format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: aac61)
-        precondition(IntelligenceIndexer.surroundGains(aac61Format) == [1, 1, 1, 1.41, 1.41, 1, 0])
+        precondition(Worker.surroundGains(aac61Format) == [1, 1, 1, 1.41, 1.41, 1, 0])
         let aac50 = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_AAC_5_0)!
         let aac50Format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: aac50)
-        precondition(IntelligenceIndexer.surroundGains(aac50Format) == [1, 1, 1, 1.41, 1.41])
+        precondition(Worker.surroundGains(aac50Format) == [1, 1, 1, 1.41, 1.41])
         let sourceManifest = MusicSourceModel.manifest!
         precondition(sourceManifest.labels.last?.name == "strings")
         precondition(sourceManifest.preservesVocalAnalysis(from: "yamnet-audioset-13c3308-fp16-v2"))
         precondition(!sourceManifest.preservesVocalAnalysis(from: "incompatible"))
         let atmos = AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_Atmos_7_1_4)!
         let atmosFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: atmos)
-        precondition(IntelligenceIndexer.surroundGains(atmosFormat) == [1, 1, 1, 0, 1.41, 1.41, 1, 1, 1, 1, 1, 1])
+        precondition(Worker.surroundGains(atmosFormat) == [1, 1, 1, 0, 1.41, 1.41, 1, 1, 1, 1, 1, 1])
         let positioned = [
             AudioChannelDescription(mChannelLabel: kAudioChannelLabel_LFEScreen, mChannelFlags: [], mCoordinates: (0, 0, 0)),
             AudioChannelDescription(mChannelLabel: kAudioChannelLabel_UseCoordinates,
@@ -78,7 +78,7 @@ enum IntelligencePipelineChecks {
         }
         let customLayout = AVAudioChannelLayout(layout: positionBytes.assumingMemoryBound(to: AudioChannelLayout.self))
         let customFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channelLayout: customLayout)
-        precondition(IntelligenceIndexer.surroundGains(customFormat) == [0, 1.41, 1, 1.41])
+        precondition(Worker.surroundGains(customFormat) == [0, 1.41, 1, 1.41])
         precondition(IntegratedLoudness.speakerGain(azimuth: 121, elevation: 0) == 1)
         precondition(IntegratedLoudness.speakerGain(azimuth: 90, elevation: 30) == 1)
         precondition(IntegratedLoudness.speakerGain(azimuth: 181, elevation: 0) == nil)
@@ -109,9 +109,9 @@ enum IntelligencePipelineChecks {
         precondition(copy != original && copy.pathExtension == "wav")
         precondition(try! Data(contentsOf: original) == Data("keep this file".utf8))
         let conditions = Conditions()
-        var initial: IntelligenceIndexer? = IntelligenceIndexer(prefersCPU: true, environment: conditions.current)
+        var initial: Worker? = Worker(prefersCPU: true, environment: conditions.current)
         let id = audio.lastPathComponent
-        var records: [String: IntelligenceAnalysis] = [:]
+        var records: [String: Analysis] = [:]
         initial!.update(urls: imported, root: cache) { records[$0] = $1 }
         initial!.setPlaybackTrack(id)
         initial!.setEnabled(true)
@@ -155,12 +155,12 @@ enum IntelligencePipelineChecks {
 
         let cacheFile = try FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
             .first { $0.pathExtension == "mert" }!
-        let cached = try PropertyListDecoder().decode(IntelligenceAnalysis.self, from: Data(contentsOf: cacheFile))
+        let cached = try PropertyListDecoder().decode(Analysis.self, from: Data(contentsOf: cacheFile))
         var oldSegments = cached.segments
         for index in oldSegments.indices {
             oldSegments[index].tags?.removeAll { supplementalIDs.contains($0.id) }
         }
-        let oldTags = IntelligenceAnalysis(revision: cached.revision, size: cached.size, modified: cached.modified,
+        let oldTags = Analysis(revision: cached.revision, size: cached.size, modified: cached.modified,
             embedding: cached.embedding, segments: oldSegments, survey: cached.survey, detailCursor: cached.detailCursor,
             duration: cached.duration, probeRevision: cached.probeRevision, supplementalProbeRevision: "mtg-jamendo-mert-supplemental-v3",
             tags: cached.tags?.filter { !supplementalIDs.contains($0.id) },
@@ -168,7 +168,7 @@ enum IntelligencePipelineChecks {
         try PropertyListEncoder().encode(oldTags).write(to: cacheFile, options: .atomic)
 
         records.removeAll()
-        let indexer = IntelligenceIndexer(prefersCPU: true, environment: conditions.current)
+        let indexer = Worker(prefersCPU: true, environment: conditions.current)
         indexer.update(urls: imported, root: cache) { records[$0] = $1 }
         wait("Relaunch did not restore the partial checkpoint") {
             indexer.snapshot().queueReady == true && records[id]?.embedding.count == 1536
@@ -254,12 +254,12 @@ enum IntelligencePipelineChecks {
         precondition(anchors.count <= FragmentRetrieval.maximumAnchors
             && anchor.signature.count == FragmentRetrieval.dimensions
             && abs(FragmentRetrieval.cosine(anchor.signature, anchor.signature) - 1) < 1e-6)
-        var details: IntelligenceAnalysis?
+        var details: Analysis?
         indexer.loadDetails(id: id) { details = $0 }
         wait("No persisted segment details") { !(details?.segments ?? []).isEmpty }
         precondition(details?.survey?.soundSources?.frames.isEmpty == false)
 
-        let oldEncoder = IntelligenceAnalysis(revision: "mert-old", size: details!.size, modified: details!.modified,
+        let oldEncoder = Analysis(revision: "mert-old", size: details!.size, modified: details!.modified,
             embedding: details!.embedding, segments: details!.segments, survey: details!.survey,
             detailCursor: details!.detailCursor, duration: details!.duration, probeRevision: details!.probeRevision,
             tags: details!.tags, fragmentRevision: details!.fragmentRevision, fragmentAnchors: details!.fragmentAnchors)
@@ -285,25 +285,25 @@ enum IntelligencePipelineChecks {
         let historyFile = root.appendingPathComponent("telemetry.json")
         try JSONEncoder().encode(savedHistory).write(to: historyFile, options: .atomic)
         let recoveredHistory = try JSONDecoder().decode(ListeningTelemetryDocument.self, from: Data(contentsOf: historyFile))
-        let profile = MetalIntelligence.fit(events: recoveredHistory.sessions ?? [], analyses: records, favorites: [],
+        let profile = Taste.fit(events: recoveredHistory.sessions ?? [], analyses: records, favorites: [],
             previous: nil, now: now, hour: 10, weekday: 1)
         precondition(profile.completionHead.trainingCounts["positive", default: 0] > 0)
         precondition(profile.skipHead.trainingCounts["positive", default: 0] > 0)
         precondition(!profile.longTerm.isEmpty && !profile.negative.isEmpty)
-        let evidence = MetalIntelligence.evidence(for: records[id], id: id, profile: profile)
+        let evidence = Taste.evidence(for: records[id], id: id, profile: profile)
         precondition(evidence.preference > 0 && evidence.avoidance > 0 && !evidence.features.isEmpty)
-        for vibe in PulseVibe.allCases {
-            let candidate = DailyMixCandidate(id: id, artist: "Voice", duration: 4.8, taste: 0.7,
+        for vibe in Mode.allCases {
+            let candidate = Candidate(id: id, artist: "Voice", duration: 4.8, taste: 0.7,
                 isUnheard: vibe == .discover, lastPlayedAt: now - 86400,
-                vibe: AudioVibeProfile(bpm: 110, energy: 0.5, brightness: 0.5, dynamics: 0.5),
+                vibe: Features(bpm: 110, energy: 0.5, brightness: 0.5, dynamics: 0.5),
                 isFavorite: vibe == .favorites, isRediscovery: vibe == .rediscover)
-            let context = IntelligenceRankingContext(candidates: [candidate], profile: profile, analyses: records,
+            let context = Ranking(candidates: [candidate], profile: profile, analyses: records,
                 vibe: vibe, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1)
             let comparison = context.comparison()
             precondition(comparison.mertCandidates == 1 && comparison.featureCandidates == 1)
             precondition(comparison.mert.first?.contributions["MERT long-term"] ?? 0 > 0)
             precondition(comparison.expanded.first?.contributions.keys.contains(where: { $0.hasPrefix("DSP/tag ") }) == true)
-            let empty = IntelligenceRankingContext(candidates: [candidate], profile: profile, analyses: [:],
+            let empty = Ranking(candidates: [candidate], profile: profile, analyses: [:],
                 vibe: vibe, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1).comparison()
             precondition(empty.mertCandidates == 0 && empty.legacy.map(\.score) == empty.expanded.map(\.score))
         }
@@ -314,8 +314,8 @@ enum IntelligencePipelineChecks {
         precondition(status.mertStatus == "Inference completed" && status.tagStatus == "Inference completed")
 
         // A fresh inactive worker must hydrate disk state without reopening either model.
-        let reopened = IntelligenceIndexer()
-        var restored: IntelligenceAnalysis?
+        let reopened = Worker()
+        var restored: Analysis?
         reopened.update(urls: imported, root: cache) { _, result in restored = result }
         wait("A fresh worker failed to publish disk state before activation") { restored != nil }
         precondition(restored?.embedding.count == 1536)
@@ -336,7 +336,7 @@ enum IntelligencePipelineChecks {
         let failedCheckpoint = reopened.snapshot()
         precondition(failedCheckpoint.errorCount == 1 && failedCheckpoint.completedTracks == 1)
         reopened.setBackgroundAnalysisEnabled(false)
-        let retry = IntelligenceIndexer()
+        let retry = Worker()
         retry.update(urls: imported + [corrupt], root: cache) { _, _ in }
         wait("Damaged track retry checkpoint did not survive restart") {
             retry.snapshot().queueReady == true && retry.snapshot().skipped[corrupt.lastPathComponent] != nil
@@ -350,24 +350,24 @@ enum IntelligencePipelineChecks {
         reopened.reset()
         wait("No reset index status") { reopened.snapshot().coverage.isEmpty && reopened.snapshot().cacheEntries == 0 }
         precondition(reopened.snapshot().total == 1)
-        var rebuilt: IntelligenceAnalysis?
+        var rebuilt: Analysis?
         reopened.update(urls: imported, root: cache) { _, result in rebuilt = result }
         reopened.setEnabled(true)
         wait("Reset worker failed to re-register and publish") { rebuilt?.embedding.count == 1536 }
         reopened.setEnabled(false)
         wait("Worker did not stop") { reopened.snapshot().pauseReason == "App inactive" }
-        let deadline = IntelligenceModelCall()
+        let deadline = Runtime()
         let blocked = DispatchSemaphore(value: 0)
         do {
             defer { blocked.signal() }
             do {
                 _ = try deadline.run(timeout: 0.02) { blocked.wait(); return 1 }
                 fatalError("A blocked inference should time out")
-            } catch IntelligenceModelCall.Failure.timeout {}
+            } catch Runtime.Failure.timeout {}
             do {
                 _ = try deadline.run { return 7 }
                 fatalError("A quarantined worker should not receive more jobs")
-            } catch IntelligenceModelCall.Failure.stalled {}
+            } catch Runtime.Failure.stalled {}
             struct DiagnosticExport: Encodable { let index: IntelligenceIndexStats }
             let json = try JSONEncoder().encode(DiagnosticExport(index: reopened.snapshot()))
             precondition(!json.isEmpty && reopened.snapshot().submittedFiles == 1)

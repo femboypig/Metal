@@ -1,3 +1,5 @@
+import Audio
+import Match
 import Player
 import Library
 import UIKit
@@ -99,7 +101,7 @@ extension ViewController {
         present(controller, animated: true)
     }
 
-    private func applyVibeCustomization(_ vibe: PulseVibe, draft: PulseCustomization) async {
+    private func applyVibeCustomization(_ vibe: Mode, draft: Settings) async {
         if draft.language != nil {
             do {
                 let evidence = try await VibeLanguageIndex.shared.catalog(library.tracks.map(\.url))
@@ -112,7 +114,7 @@ extension ViewController {
         guard !Task.isCancelled else { return }
         pulseCustomization = draft
         if let data = try? JSONEncoder().encode(draft) {
-            UserDefaults.standard.set(data, forKey: PulseCustomization.storageKey)
+            UserDefaults.standard.set(data, forKey: Settings.storageKey)
         }
         selectPulseVibe(vibe)
         pulseContinuationRequest = nil
@@ -144,7 +146,7 @@ extension ViewController {
         }
     }
 
-    func vibeLanguage(for id: String) -> PulseLyricsLanguage? {
+    func vibeLanguage(for id: String) -> Language? {
         let evidence = pulseLyricEvidence[id]
         if let identified = evidence?.language { return identified }
         guard evidence?.containsLyrics != true else { return nil }
@@ -434,7 +436,7 @@ private enum PulseControlArtwork {
 }
 
 extension ViewController {
-    func selectPulseVibe(_ vibe: PulseVibe) {
+    func selectPulseVibe(_ vibe: Mode) {
         if pulseVibe != vibe { pulseActivationRequest = nil }
         pulseVibe = vibe
         UserDefaults.standard.set(vibe.rawValue, forKey: "Metal_PulseVibe")
@@ -442,7 +444,7 @@ extension ViewController {
         updatePulseCustomizeAccessibility()
     }
 
-    func openYourVibe(_ vibe: PulseVibe, autoplay: Bool) {
+    func openYourVibe(_ vibe: Mode, autoplay: Bool) {
         loadViewIfNeeded()
         view.layoutIfNeeded()
         selectPulseVibe(vibe)

@@ -50,7 +50,7 @@ enum VocalAnalysisChecks {
         let actual = try VocalSeparator.predict(spectrum, model: model)
         let target = fixture.map(\.estimated)
         let projected = fixture.map { actual[$0.index] }
-        let similarity = MetalIntelligence.dot(MetalIntelligence.unit(projected), MetalIntelligence.unit(target))
+        let similarity = Vectors.dot(Vectors.unit(projected), Vectors.unit(target))
         precondition(similarity > 0.998, "Original Open-Unmix to Core ML cosine: \(similarity)")
         let separator = VocalSeparator(compiled: compiled)
         guard let observation = try separator.estimate(pcm, start: 9) else {

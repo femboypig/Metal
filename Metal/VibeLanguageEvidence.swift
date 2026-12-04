@@ -1,8 +1,9 @@
+import Match
 import Foundation
 import NaturalLanguage
 
 struct VibeLanguageEvidence: Codable {
-    let language: PulseLyricsLanguage?
+    let language: Language?
     let containsLyrics: Bool
 
     static func classify(_ document: LyricsDocument?) -> Self {
@@ -27,4 +28,3 @@ struct VibeLanguageEvidence: Codable {
         return Self(language: first.key == .russian ? .russian : .foreign, containsLyrics: true)
     }
 }
-

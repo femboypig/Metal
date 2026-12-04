@@ -1,3 +1,4 @@
+import Match
 import Player
 import Library
 #if canImport(Core)
@@ -93,7 +94,7 @@ extension ViewController {
             // its refill completes. Use the existing taste scores for a short bridge.
             let options = pulseCustomization
             let eligible = candidates.filter { candidate in
-                IntelligenceRankingContext.belongsToMode(candidate, vibe: pulseVibe)
+                Ranking.belongsToMode(candidate, vibe: pulseVibe)
                     && (options.language.map { vibeLanguage(for: candidate.id) == $0 } ?? true)
             }
             var adjustments: [String: Double] = [:]
@@ -104,7 +105,7 @@ extension ViewController {
                         brightness: sound.brightness, dynamics: sound.dynamics)
                 }
             }
-            let ids = PulseFlowEngine.nextTracks(from: eligible, vibe: pulseVibe, previousTrackID: previousID,
+            let ids = Flow.nextTracks(from: eligible, vibe: pulseVibe, previousTrackID: previousID,
                 recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
                 previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max), limit: 3,
                 personalization: adjustments, useModeAudioTarget: options.activity == nil,
@@ -112,7 +113,7 @@ extension ViewController {
             let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
             return ids.compactMap { byID[$0] }
         }
-        let ids = MixSessionEngine.nextTracks(from: candidates, seedTrackID: seedID,
+        let ids = Session.nextTracks(from: candidates, seedTrackID: seedID,
             previousTrackID: previousID, recentTrackIDs: mixSessionRecentIDs,
             reservedTrackIDs: reserved.union(seedID.map { [$0] } ?? []), randomSeed: UInt64.random(in: .min ... .max))
         let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
@@ -145,7 +146,7 @@ extension ViewController {
         appendMixTracks(nextMixTracks(reserving: reserved), order: order, position: position)
     }
 
-    private func continuousRankingWork(current: String, reserved: Set<String>) -> () -> (IntelligenceRankingContext, [String]) {
+    private func continuousRankingWork(current: String, reserved: Set<String>) -> () -> (Ranking, [String]) {
         let anchored = playback.source == .trackVibe
         let build = intelligenceRankingWork(from: vibeCandidates(), previousTrackID: current,
             recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
@@ -157,7 +158,7 @@ extension ViewController {
         }
     }
 
-    private func stillMatchesMix(_ source: ListeningSource, context: IntelligenceRankingContext) -> Bool {
+    private func stillMatchesMix(_ source: ListeningSource, context: Ranking) -> Bool {
         guard playback.source == source else { return false }
         if source == .trackVibe { return vibeSeedFilename == context.referenceTrackID }
         return pulseVibe == context.vibe && pulseCustomization == context.customization

@@ -1,3 +1,4 @@
+import Match
 import Library
 import Core
 import SwiftUI
@@ -66,11 +67,11 @@ actor VibeLanguageIndex {
 }
 
 struct VibeCustomizationScreen: View {
-    @State var activity: PulseActivity?
-    @State var character: PulseVibe
-    @State var language: PulseLyricsLanguage?
+    @State var activity: Activity?
+    @State var character: Mode
+    @State var language: Language?
     let close: () -> Void
-    let apply: (PulseVibe, PulseCustomization) async -> Void
+    let apply: (Mode, Settings) async -> Void
     @State private var applyTask: Task<Void, Never>?
     @ScaledMetric(relativeTo: .title2) private var titleSize = 29.0
     @ScaledMetric(relativeTo: .body) private var cardHeight = 105.0
@@ -78,8 +79,8 @@ struct VibeCustomizationScreen: View {
     private let ink = Color(red: 0.065, green: 0.051, blue: 0.072)
     private let pink = Color(red: 0.93, green: 0.76, blue: 0.96)
 
-    init(activity: PulseActivity?, character: PulseVibe, language: PulseLyricsLanguage?,
-         close: @escaping () -> Void, apply: @escaping (PulseVibe, PulseCustomization) async -> Void) {
+    init(activity: Activity?, character: Mode, language: Language?,
+         close: @escaping () -> Void, apply: @escaping (Mode, Settings) async -> Void) {
         _activity = State(initialValue: activity)
         _character = State(initialValue: character)
         _language = State(initialValue: language)
@@ -95,7 +96,7 @@ struct VibeCustomizationScreen: View {
                         header
                         section("Activity") {
                             HStack(spacing: 9) {
-                                ForEach(PulseActivity.allCases, id: \.self) { value in
+                                ForEach(Activity.allCases, id: \.self) { value in
                                     pill(value.rawValue, symbol: activityIcon(value), selected: activity == value) {
                                         activity = activity == value ? nil : value
                                     }
@@ -111,7 +112,7 @@ struct VibeCustomizationScreen: View {
                         }
                         section("Language") {
                             HStack(spacing: 9) {
-                                ForEach(PulseLyricsLanguage.allCases, id: \.self) { value in
+                                ForEach(Language.allCases, id: \.self) { value in
                                     pill(value.rawValue, selected: language == value) {
                                         language = language == value ? nil : value
                                     }
@@ -126,7 +127,7 @@ struct VibeCustomizationScreen: View {
                 }
             }
             Button {
-                let draft = PulseCustomization(activity: activity, language: language)
+                let draft = Settings(activity: activity, language: language)
                 let selected = character
                 applyTask = Task { @MainActor in
                     await apply(selected, draft)
@@ -204,7 +205,7 @@ struct VibeCustomizationScreen: View {
         }
     }
 
-    private func activityIcon(_ activity: PulseActivity) -> String {
+    private func activityIcon(_ activity: Activity) -> String {
         switch activity {
         case .night: return "moon.fill"
         case .focus: return "scope"
@@ -228,7 +229,7 @@ struct VibeCustomizationScreen: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func characterCard(_ vibe: PulseVibe, title: String, emblem: VibeEmblem.Kind) -> some View {
+    private func characterCard(_ vibe: Mode, title: String, emblem: VibeEmblem.Kind) -> some View {
         let selected = character == vibe
         return Button {
             character = selected ? .forYou : vibe

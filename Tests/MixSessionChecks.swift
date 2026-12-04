@@ -3,16 +3,16 @@ import Foundation
 @main
 enum MixSessionChecks {
     static func main() throws {
-        let calm = AudioVibeProfile(bpm: 80, energy: 0.15, brightness: 0.2, dynamics: 0.4)
-        let loud = AudioVibeProfile(bpm: 145, energy: 0.95, brightness: 0.9, dynamics: 0.8)
+        let calm = Features(bpm: 80, energy: 0.15, brightness: 0.2, dynamics: 0.4)
+        let loud = Features(bpm: 145, energy: 0.95, brightness: 0.9, dynamics: 0.8)
         let candidates = (0..<48).map { index in
-            DailyMixCandidate(id: "song-\(index)", artist: "artist-\(index % 8)", duration: 180,
+            Candidate(id: "song-\(index)", artist: "artist-\(index % 8)", duration: 180,
                 taste: 0.5, isUnheard: false, lastPlayedAt: nil,
                 vibe: index < 24 ? calm : loud)
         }
         func next(seed: String = "song-0", recent: [String] = [], reserved: Set<String> = ["song-0"],
-                  pool: [DailyMixCandidate]? = nil, random: UInt64 = 123, limit: Int = 10) -> [String] {
-            MixSessionEngine.nextTracks(from: pool ?? candidates, seedTrackID: seed,
+                  pool: [Candidate]? = nil, random: UInt64 = 123, limit: Int = 10) -> [String] {
+            Session.nextTracks(from: pool ?? candidates, seedTrackID: seed,
                 previousTrackID: seed, recentTrackIDs: recent, reservedTrackIDs: reserved,
                 randomSeed: random, limit: limit)
         }

@@ -1,8 +1,11 @@
+#if SWIFT_PACKAGE
+import Audio
+#endif
 import Foundation
 
 /// Continuous stations share the same history and adapt the sound target by mode.
-enum PulseFlowEngine {
-    static func nextTracks(from candidates: [DailyMixCandidate], vibe: PulseVibe,
+package enum Flow {
+    package static func nextTracks(from candidates: [Candidate], vibe: Mode,
         previousTrackID: String?, recentTrackIDs: [String], reservedTrackIDs: Set<String>,
         previousUpcoming: [String] = [], seed: UInt64, limit: Int = 10,
         personalization: [String: Double] = [:], embeddings: [String: [Float]] = [:],
@@ -17,29 +20,29 @@ enum PulseFlowEngine {
         guard !pool.isEmpty else { return [] }
         let learned = eligible.filter(\.hasAnalyzedVibe)
         let weight = learned.reduce(0.0) { $0 + max(0.1, $1.taste) }
-        func average(_ key: KeyPath<AudioVibeProfile, Double>, fallback: Double) -> Double {
+        func average(_ key: KeyPath<Features, Double>, fallback: Double) -> Double {
             guard weight > 0 else { return fallback }
             return learned.reduce(0) { $0 + $1.vibe[keyPath: key] * max(0.1, $1.taste) } / weight
         }
-        let baseline = AudioVibeProfile(bpm: average(\.bpm, fallback: 110),
+        let baseline = Features(bpm: average(\.bpm, fallback: 110),
             energy: average(\.energy, fallback: 0.55), brightness: average(\.brightness, fallback: 0.5),
             dynamics: average(\.dynamics, fallback: 0.5))
-        let target: AudioVibeProfile
+        let target: Features
         func clamp(_ value: Double, _ low: Double, _ high: Double) -> Double { min(high, max(low, value)) }
         switch (useModeAudioTarget, vibe) {
         case (false, _), (_, .forYou): target = baseline
         case (_, .favorites):
-            target = AudioVibeProfile(bpm: clamp(baseline.bpm - 14, 70, 112),
+            target = Features(bpm: clamp(baseline.bpm - 14, 70, 112),
                 energy: clamp(baseline.energy - 0.15, 0.25, 0.52),
                 brightness: clamp(baseline.brightness - 0.12, 0.2, 0.52),
                 dynamics: clamp(baseline.dynamics - 0.10, 0.25, 0.55))
         case (_, .discover):
-            target = AudioVibeProfile(bpm: clamp(baseline.bpm + 18, 110, 160),
+            target = Features(bpm: clamp(baseline.bpm + 18, 110, 160),
                 energy: clamp(baseline.energy + 0.22, 0.62, 0.9),
                 brightness: clamp(baseline.brightness + 0.16, 0.55, 0.9),
                 dynamics: clamp(baseline.dynamics + 0.2, 0.6, 0.95))
         case (_, .rediscover):
-            target = AudioVibeProfile(bpm: clamp(baseline.bpm - 26, 60, 96),
+            target = Features(bpm: clamp(baseline.bpm - 26, 60, 96),
                 energy: clamp(baseline.energy - 0.28, 0.12, 0.36),
                 brightness: clamp(baseline.brightness - 0.2, 0.15, 0.42),
                 dynamics: clamp(baseline.dynamics - 0.18, 0.15, 0.42))
@@ -53,9 +56,9 @@ enum PulseFlowEngine {
         if !rested.isEmpty { pool = rested }
         let byID = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let oldUpcoming = Set(previousUpcoming)
-        var selected: [DailyMixCandidate] = []
+        var selected: [Candidate] = []
         var artists: [String: Int] = [:]
-        func artist(_ track: DailyMixCandidate) -> String {
+        func artist(_ track: Candidate) -> String {
             let value = track.artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             return value.isEmpty || value == "unknown artist" ? track.id : value
         }
@@ -68,7 +71,7 @@ enum PulseFlowEngine {
         }
         while !pool.isEmpty && selected.count < limit {
             let previous = selected.last ?? previousTrackID.flatMap { byID[$0] }
-            let ranked = pool.lazy.map { candidate -> (track: DailyMixCandidate, score: Double, transition: Double, mood: Double, flow: Double, familiarity: Double, jitter: Double, replayCost: Double) in
+            let ranked = pool.lazy.map { candidate -> (track: Candidate, score: Double, transition: Double, mood: Double, flow: Double, familiarity: Double, jitter: Double, replayCost: Double) in
                 let distance = abs(candidate.vibe.bpm - target.bpm) / 100 * 0.25
                     + abs(candidate.vibe.energy - target.energy) * 0.43
                     + abs(candidate.vibe.brightness - target.brightness) * 0.17
@@ -76,7 +79,7 @@ enum PulseFlowEngine {
                 let moodFit = candidate.hasAnalyzedVibe ? max(0, 1 - distance) : 0.5
                 let flowFit: Double
                 if let previous, previous.hasAnalyzedVibe && candidate.hasAnalyzedVibe {
-                    flowFit = 1 - VibeAudioSimilarity.vibeDistance(candidate.vibe, previous.vibe, duration: candidate.duration)
+                    flowFit = 1 - Similarity.vibeDistance(candidate.vibe, previous.vibe, duration: candidate.duration)
                 } else { flowFit = 0.5 }
                 let familiarity: Double
                 switch vibe {
@@ -88,7 +91,7 @@ enum PulseFlowEngine {
                 let repeatingArtist = previous.map { artist($0) == artist(candidate) } == true
                 let acousticFlow: Double
                 if let previous, let left = embeddings[previous.id], let right = embeddings[candidate.id] {
-                    let similarity = Double(MetalIntelligence.dot(left, right))
+                    let similarity = Double(Vectors.dot(left, right))
                     acousticFlow = max(0, similarity) * 0.10 - max(0, similarity - 0.88) * 0.9
                 } else { acousticFlow = 0 }
                 let jitter = noise(candidate.id, step: selected.count) * 0.045

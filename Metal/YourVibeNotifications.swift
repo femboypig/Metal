@@ -1,3 +1,4 @@
+import Match
 import Library
 import Foundation
 import UIKit
@@ -18,9 +19,9 @@ final class YourVibeNotifications {
     private let lastModesKey = "Metal_YourVibeNotificationModes"
     private var scheduling = false
 
-    static func mode(for content: UNNotificationContent) -> PulseVibe? {
+    static func mode(for content: UNNotificationContent) -> Mode? {
         if content.categoryIdentifier == category,
-           let name = content.userInfo[modeKey] as? String { return PulseVibe(rawValue: name) }
+           let name = content.userInfo[modeKey] as? String { return Mode(rawValue: name) }
         if content.categoryIdentifier == legacyCategory || content.userInfo[destinationKey] as? String == "daily-mix" {
             return .forYou
         }
@@ -67,14 +68,14 @@ final class YourVibeNotifications {
             let events = owner.listeningTelemetry.sessions ?? []
             let date = PulseInvitation.nextDate(after: now, lastScheduled: defaults.object(forKey: lastDateKey) as? Date,
                 listeningHours: events.suffix(80).filter { $0.engagement >= 0.3 }.map(\.hour))
-            let recentModes = (defaults.stringArray(forKey: lastModesKey) ?? []).compactMap(PulseVibe.init(rawValue:))
+            let recentModes = (defaults.stringArray(forKey: lastModesKey) ?? []).compactMap(Mode.init(rawValue:))
             let revision = owner.libraryLoadGeneration
             let candidates = owner.vibeCandidates(now: date)
             let recent = owner.pulseRecentListeningIDs
             let work = owner.intelligenceRankingWork(from: candidates, previousTrackID: recent.last,
                 recentTrackIDs: recent, reservedTrackIDs: [], previousUpcoming: [],
                 seed: UInt64(max(0, date.timeIntervalSince1970)), date: date)
-            let mode: PulseVibe? = await withCheckedContinuation { continuation in
+            let mode: Mode? = await withCheckedContinuation { continuation in
                 rankingQueue.async {
                     var context = work()
                     let modes = PulseInvitation.modes(hour: Calendar.current.component(.hour, from: date),
@@ -112,8 +113,8 @@ final class YourVibeNotifications {
     }
 }
 
-private extension DailyMixCandidate {
-    func fitsVibeInvitation(_ vibe: PulseVibe) -> Bool {
+private extension Candidate {
+    func fitsVibeInvitation(_ vibe: Mode) -> Bool {
         switch vibe {
         case .forYou: return true
         case .favorites: return isFavorite || equivalentPlays >= 2 && taste >= 0.45
@@ -123,7 +124,7 @@ private extension DailyMixCandidate {
     }
 }
 
-private extension PulseVibe {
+private extension Mode {
     var invitationCopy: (title: String, body: String) {
         switch self {
         case .forYou: return ("Your vibe is ready.", "A selection shaped by what you listen to.")

@@ -17,15 +17,12 @@
 		FA0000000000000000000002 /* LyricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000012; };
 		FA0000000000000000000001 /* LyricsCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000011; };
 		F80000000000000000000002 /* ViewController+PlayerPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000012 /* ViewController+PlayerPresentation.swift */; };
-		F70000000000000000000002 /* PulseFlowEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000012 /* PulseFlowEngine.swift */; };
 		F70000000000000000000001 /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000011 /* Fonts */; };
 		F60000000000000000000003 /* ViewController+Pulse.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000013 /* ViewController+Pulse.swift */; };
-		F60000000000000000000002 /* PulseAudioSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000012 /* PulseAudioSampler.swift */; };
 		F60000000000000000000001 /* PulseExperience.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000011 /* PulseExperience.swift */; };
 		F50000000000000000000001 /* ArtworkPlaceholder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50000000000000000000011 /* ArtworkPlaceholder.swift */; };
 		F40000000000000000000002 /* ViewController+Collections.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000012 /* ViewController+Collections.swift */; };
 		F30000000000000000000002 /* ViewController+MixSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000012 /* ViewController+MixSession.swift */; };
-		F30000000000000000000001 /* MixSessionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000011 /* MixSessionEngine.swift */; };
 		B10000000000000000000001 /* MetalWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* MetalWidgets.swift */; };
 		B10000000000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* Assets.xcassets */; };
 		B10000000000000000000003 /* MetalWidgetsExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* MetalWidgetsExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -43,20 +40,15 @@
 		04C7492F2FEFF60E00B62262 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 04C7492D2FEFF60E00B62262 /* LaunchScreen.storyboard */; };
 		F10000000000000000000001 /* DrukWideBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* DrukWideBold.ttf */; };
 		A1B2C3D4E5F6000000000001 /* ListeningTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */; };
-		D10000000000000000000001 /* DailyMixEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000011 /* DailyMixEngine.swift */; };
 		D10000000000000000000002 /* YourVibeNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000012 /* YourVibeNotifications.swift */; };
 		D10000000000000000000003 /* ViewController+VibeCandidates.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000013 /* ViewController+VibeCandidates.swift */; };
-		D10000000000000000000004 /* AudioVibeAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000014 /* AudioVibeAnalyzer.swift */; };
 		04C788C49DE35B4C95A22DD0 /* ViewController+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C756E07FB9583797B0D91A /* ViewController+Library.swift */; };
 		04C7BB17A1955B41AEF2413C /* ViewController+Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */; };
 		04C7CD08138057FD81CA0EAF /* TrackCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C79812A19851B794359FB6 /* TrackCell.swift */; };
 		04C7E447828354ABA9048B92 /* ViewController+UI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7198F9E735671A38FC88E /* ViewController+UI.swift */; };
-		CA1200000000000000000001 /* MetalIntelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000101; };
-		CA1200000000000000000002 /* IntelligenceIndexer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000102; };
 		CA1200000000000000000003 /* ViewController+Intelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000103; };
 		CA1200000000000000000004 /* MERT95M.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000104; };
 		CA1200000000000000000005 /* MERT-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000105; };
-		CA1200000000000000000006 /* MusicAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000106; };
 		CA1200000000000000000007 /* VibeCustomization.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000107; };
 		CA1200000000000000000017 /* VibeLanguageEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000117; };
 		CA1200000000000000000008 /* MusicTags.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000108; };
@@ -64,19 +56,15 @@
 		CA120000000000000000000A /* LyricSemantics.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA120000000000000000010A; };
 		CA120000000000000000000B /* LyricEncoder.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA120000000000000000010B; };
 		CA120000000000000000000C /* LyricVocabulary.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA120000000000000000010C; };
-		CA130000000000000000000D /* MusicTranscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA130000000000000000010D; };
 		CA130000000000000000000E /* BasicPitch.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA130000000000000000010E; };
 		CA130000000000000000000F /* BasicPitch-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA130000000000000000010F; };
 		CA130000000000000000000A /* BasicPitch-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA130000000000000000010A; };
-		CA1400000000000000000001 /* MusicSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1400000000000000000101; };
 		CA1400000000000000000002 /* YAMNet.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1400000000000000000102; };
 		CA1400000000000000000003 /* YAMNet-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1400000000000000000103; };
 		CA1400000000000000000004 /* YAMNet-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1400000000000000000104; };
 		CA1400000000000000000005 /* MusicSources.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1400000000000000000105; };
-		CA1500000000000000000001 /* FragmentRetrieval.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1500000000000000000101; };
 		CA1500000000000000000002 /* FragmentProjection.bin in Resources */ = {isa = PBXBuildFile; fileRef = CA1500000000000000000102; };
 		CA1500000000000000000003 /* FragmentProjection.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1500000000000000000103; };
-		CA1600000000000000000001 /* VocalAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000101; };
 		CA1600000000000000000002 /* OpenUnmixVocals.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000102; };
 		CA1600000000000000000003 /* OpenUnmix-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000103; };
 		CA1600000000000000000004 /* OpenUnmix-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000104; };
@@ -86,6 +74,9 @@
 		9FC2618C1C71FBB4E2AD770B /* Bridge in Frameworks */ = {isa = PBXBuildFile; productRef = 66783B919A328408F32CAD0E /* Bridge */; };
 		502CCB659AB2C097C2B55AB9 /* Library in Frameworks */ = {isa = PBXBuildFile; productRef = FBBD7C350BC65D2672DFAF5B /* Library */; };
 		E16F9895681B40C8C63334D3 /* Player in Frameworks */ = {isa = PBXBuildFile; productRef = 60149DA051270386C7C4245B /* Player */; };
+		0F51688B66512EABFA92649C /* Audio in Frameworks */ = {isa = PBXBuildFile; productRef = D9DAC3A89CEBFCDDF882009B /* Audio */; };
+		81BD961D4A01DF8CA4C11ABF /* Match in Frameworks */ = {isa = PBXBuildFile; productRef = 5A6EB751D2B20952F3D2128C /* Match */; };
+		1DDF7D393601496FCAD4941D /* Index in Frameworks */ = {isa = PBXBuildFile; productRef = 8F6DDF0EAB03940548732DFE /* Index */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -123,15 +114,12 @@
 		FA0000000000000000000012 /* LyricsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LyricsService.swift"; sourceTree = "<group>"; };
 		FA0000000000000000000011 /* LyricsCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LyricsCore.swift"; sourceTree = "<group>"; };
 		F80000000000000000000012 /* ViewController+PlayerPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+PlayerPresentation.swift"; sourceTree = "<group>"; };
-		F70000000000000000000012 /* PulseFlowEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PulseFlowEngine.swift; sourceTree = "<group>"; };
 		F70000000000000000000011 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Fonts; sourceTree = "<group>"; };
 		F60000000000000000000013 /* ViewController+Pulse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Pulse.swift"; sourceTree = "<group>"; };
-		F60000000000000000000012 /* PulseAudioSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PulseAudioSampler.swift"; sourceTree = "<group>"; };
 		F60000000000000000000011 /* PulseExperience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PulseExperience.swift"; sourceTree = "<group>"; };
 		F50000000000000000000011 /* ArtworkPlaceholder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkPlaceholder.swift; sourceTree = "<group>"; };
 		F40000000000000000000012 /* ViewController+Collections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Collections.swift"; sourceTree = "<group>"; };
 		F30000000000000000000012 /* ViewController+MixSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+MixSession.swift"; sourceTree = "<group>"; };
-		F30000000000000000000011 /* MixSessionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MixSessionEngine.swift"; sourceTree = "<group>"; };
 		B10000000000000000000011 /* MetalWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalWidgets.swift; sourceTree = "<group>"; };
 		B10000000000000000000012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -151,10 +139,8 @@
 		04C749302FEFF60E00B62262 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		04C756E07FB9583797B0D91A /* ViewController+Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Library.swift"; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningTelemetry.swift; sourceTree = "<group>"; };
-		D10000000000000000000011 /* DailyMixEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyMixEngine.swift; sourceTree = "<group>"; };
 		D10000000000000000000012 /* YourVibeNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YourVibeNotifications.swift; sourceTree = "<group>"; };
 		D10000000000000000000013 /* ViewController+VibeCandidates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+VibeCandidates.swift"; sourceTree = "<group>"; };
-		D10000000000000000000014 /* AudioVibeAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioVibeAnalyzer.swift; sourceTree = "<group>"; };
 		04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Playback.swift"; sourceTree = "<group>"; };
 		04C791FFC8FB56E8AEAB06A7 /* InputSubmitWrapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSubmitWrapper.swift; sourceTree = "<group>"; };
 		04C794D74A945BAFB94C81CB /* ViewController+BottomSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+BottomSheet.swift"; sourceTree = "<group>"; };
@@ -162,12 +148,9 @@
 		04C7B9DF903C58FF8783CA0D /* BottomSheetItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottomSheetItem.swift; sourceTree = "<group>"; };
 		04C7D54A69FA52439A4CCBC3 /* ViewController+Gestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Gestures.swift"; sourceTree = "<group>"; };
 		F10000000000000000000002 /* DrukWideBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = DrukWideBold.ttf; sourceTree = "<group>"; };
-		CA1200000000000000000101 /* MetalIntelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalIntelligence.swift; sourceTree = "<group>"; };
-		CA1200000000000000000102 /* IntelligenceIndexer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntelligenceIndexer.swift; sourceTree = "<group>"; };
 		CA1200000000000000000103 /* ViewController+Intelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Intelligence.swift"; sourceTree = "<group>"; };
 		CA1200000000000000000104 /* MERT95M.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = MERT95M.mlpackage; sourceTree = "<group>"; };
 		CA1200000000000000000105 /* MERT-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = MERT-NOTICE.txt; sourceTree = "<group>"; };
-		CA1200000000000000000106 /* MusicAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicAnalysis.swift; sourceTree = "<group>"; };
 		CA1200000000000000000107 /* VibeCustomization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VibeCustomization.swift; sourceTree = "<group>"; };
 		CA1200000000000000000117 /* VibeLanguageEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VibeLanguageEvidence.swift; sourceTree = "<group>"; };
 		CA1200000000000000000108 /* MusicTags.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = MusicTags.mlpackage; sourceTree = "<group>"; };
@@ -175,19 +158,15 @@
 		CA120000000000000000010A /* LyricSemantics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricSemantics.swift; sourceTree = "<group>"; };
 		CA120000000000000000010B /* LyricEncoder.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = LyricEncoder.mlpackage; sourceTree = "<group>"; };
 		CA120000000000000000010C /* LyricVocabulary.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = LyricVocabulary.txt; sourceTree = "<group>"; };
-		CA130000000000000000010D /* MusicTranscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicTranscription.swift; sourceTree = "<group>"; };
 		CA130000000000000000010E /* BasicPitch.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = BasicPitch.mlpackage; sourceTree = "<group>"; };
 		CA130000000000000000010F /* BasicPitch-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BasicPitch-NOTICE.txt; sourceTree = "<group>"; };
 		CA130000000000000000010A /* BasicPitch-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BasicPitch-LICENSE.txt; sourceTree = "<group>"; };
-		CA1400000000000000000101 /* MusicSources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSources.swift; sourceTree = "<group>"; };
 		CA1400000000000000000102 /* YAMNet.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = YAMNet.mlpackage; sourceTree = "<group>"; };
 		CA1400000000000000000103 /* YAMNet-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = YAMNet-LICENSE.txt; sourceTree = "<group>"; };
 		CA1400000000000000000104 /* YAMNet-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = YAMNet-NOTICE.txt; sourceTree = "<group>"; };
 		CA1400000000000000000105 /* MusicSources.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = MusicSources.json; sourceTree = "<group>"; };
-		CA1500000000000000000101 /* FragmentRetrieval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FragmentRetrieval.swift; sourceTree = "<group>"; };
 		CA1500000000000000000102 /* FragmentProjection.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = FragmentProjection.bin; sourceTree = "<group>"; };
 		CA1500000000000000000103 /* FragmentProjection.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = FragmentProjection.json; sourceTree = "<group>"; };
-		CA1600000000000000000101 /* VocalAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocalAnalysis.swift; sourceTree = "<group>"; };
 		CA1600000000000000000102 /* OpenUnmixVocals.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = OpenUnmixVocals.mlpackage; sourceTree = "<group>"; };
 		CA1600000000000000000103 /* OpenUnmix-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OpenUnmix-LICENSE.txt; sourceTree = "<group>"; };
 		CA1600000000000000000104 /* OpenUnmix-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OpenUnmix-NOTICE.txt; sourceTree = "<group>"; };
@@ -207,6 +186,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1DDF7D393601496FCAD4941D /* Index in Frameworks */,
+				81BD961D4A01DF8CA4C11ABF /* Match in Frameworks */,
+				0F51688B66512EABFA92649C /* Audio in Frameworks */,
 				E16F9895681B40C8C63334D3 /* Player in Frameworks */,
 				502CCB659AB2C097C2B55AB9 /* Library in Frameworks */,
 				948001E78E287826FF8DE02B /* Bridge in Frameworks */,
@@ -252,13 +234,8 @@
 				FA0000000000000000000011 /* LyricsCore.swift */,
 				FA0000000000000000000018 /* OnDeviceLyricsSync.swift */,
 				FA0000000000000000000017 /* LyricsAlignment.swift */,
-				F60000000000000000000012 /* PulseAudioSampler.swift */,
 				F60000000000000000000011 /* PulseExperience.swift */,
-				F70000000000000000000012 /* PulseFlowEngine.swift */,
-				CA1200000000000000000101 /* MetalIntelligence.swift */,
-				CA1200000000000000000102 /* IntelligenceIndexer.swift */,
 				CA1200000000000000000103 /* ViewController+Intelligence.swift */,
-				CA1200000000000000000106 /* MusicAnalysis.swift */,
 				CA1200000000000000000107 /* VibeCustomization.swift */,
 				CA1200000000000000000117 /* VibeLanguageEvidence.swift */,
 				CA1200000000000000000109 /* MusicTags.json */,
@@ -268,31 +245,24 @@
 				CA130000000000000000010A /* BasicPitch-LICENSE.txt */,
 				CA130000000000000000010F /* BasicPitch-NOTICE.txt */,
 				CA130000000000000000010E /* BasicPitch.mlpackage */,
-				CA130000000000000000010D /* MusicTranscription.swift */,
 				CA1400000000000000000105 /* MusicSources.json */,
 				CA1400000000000000000104 /* YAMNet-NOTICE.txt */,
 				CA1400000000000000000103 /* YAMNet-LICENSE.txt */,
 				CA1400000000000000000102 /* YAMNet.mlpackage */,
-				CA1400000000000000000101 /* MusicSources.swift */,
 				CA1500000000000000000103 /* FragmentProjection.json */,
 				CA1500000000000000000102 /* FragmentProjection.bin */,
-				CA1500000000000000000101 /* FragmentRetrieval.swift */,
 				CA1600000000000000000105 /* VocalBenchmark.json */,
 				CA1600000000000000000104 /* OpenUnmix-NOTICE.txt */,
 				CA1600000000000000000103 /* OpenUnmix-LICENSE.txt */,
 				CA1600000000000000000102 /* OpenUnmixVocals.mlpackage */,
-				CA1600000000000000000101 /* VocalAnalysis.swift */,
 				CA1200000000000000000108 /* MusicTags.mlpackage */,
 				CA1200000000000000000104 /* MERT95M.mlpackage */,
 				CA1200000000000000000105 /* MERT-NOTICE.txt */,
 				F70000000000000000000011 /* Fonts */,
 				F40000000000000000000012 /* ViewController+Collections.swift */,
 				F30000000000000000000012 /* ViewController+MixSession.swift */,
-				F30000000000000000000011 /* MixSessionEngine.swift */,
-				D10000000000000000000011 /* DailyMixEngine.swift */,
 				D10000000000000000000012 /* YourVibeNotifications.swift */,
 				D10000000000000000000013 /* ViewController+VibeCandidates.swift */,
-				D10000000000000000000014 /* AudioVibeAnalyzer.swift */,
 				04C7B9DF903C58FF8783CA0D /* BottomSheetItem.swift */,
 				04C791FFC8FB56E8AEAB06A7 /* InputSubmitWrapper.swift */,
 				04C79812A19851B794359FB6 /* TrackCell.swift */,
@@ -344,6 +314,9 @@
 			);
 			name = Metal;
 			packageProductDependencies = (
+				8F6DDF0EAB03940548732DFE /* Index */,
+				5A6EB751D2B20952F3D2128C /* Match */,
+				D9DAC3A89CEBFCDDF882009B /* Audio */,
 				60149DA051270386C7C4245B /* Player */,
 				FBBD7C350BC65D2672DFAF5B /* Library */,
 				1B6CEE81145B09AA2658DFCA /* Bridge */,
@@ -421,6 +394,9 @@
 		66783B919A328408F32CAD0E /* Bridge */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Bridge; };
 		FBBD7C350BC65D2672DFAF5B /* Library */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Library; };
 		60149DA051270386C7C4245B /* Player */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Player; };
+		D9DAC3A89CEBFCDDF882009B /* Audio */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Audio; };
+		5A6EB751D2B20952F3D2128C /* Match */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Match; };
+		8F6DDF0EAB03940548732DFE /* Index */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Index; };
 /* End XCSwiftPackageProductDependency section */
 
 /* Begin PBXResourcesBuildPhase section */
@@ -485,13 +461,8 @@
 				FA0000000000000000000001 /* LyricsCore.swift in Sources */,
 				FA0000000000000000000008 /* OnDeviceLyricsSync.swift in Sources */,
 				FA0000000000000000000007 /* LyricsAlignment.swift in Sources */,
-				F60000000000000000000002 /* PulseAudioSampler.swift in Sources */,
 				F60000000000000000000001 /* PulseExperience.swift in Sources */,
-				F70000000000000000000002 /* PulseFlowEngine.swift in Sources */,
-				CA1200000000000000000001 /* MetalIntelligence.swift in Sources */,
-				CA1200000000000000000002 /* IntelligenceIndexer.swift in Sources */,
 				CA1200000000000000000003 /* ViewController+Intelligence.swift in Sources */,
-				CA1200000000000000000006 /* MusicAnalysis.swift in Sources */,
 				CA1200000000000000000007 /* VibeCustomization.swift in Sources */,
 				CA1200000000000000000017 /* VibeLanguageEvidence.swift in Sources */,
 				CA1200000000000000000004 /* MERT95M.mlpackage in Sources */,
@@ -499,19 +470,12 @@
 				CA120000000000000000000B /* LyricEncoder.mlpackage in Sources */,
 				CA120000000000000000000A /* LyricSemantics.swift in Sources */,
 				CA130000000000000000000E /* BasicPitch.mlpackage in Sources */,
-				CA130000000000000000000D /* MusicTranscription.swift in Sources */,
 				CA1400000000000000000002 /* YAMNet.mlpackage in Sources */,
-				CA1400000000000000000001 /* MusicSources.swift in Sources */,
-				CA1500000000000000000001 /* FragmentRetrieval.swift in Sources */,
 				CA1600000000000000000002 /* OpenUnmixVocals.mlpackage in Sources */,
-				CA1600000000000000000001 /* VocalAnalysis.swift in Sources */,
 				F40000000000000000000002 /* ViewController+Collections.swift in Sources */,
 				F30000000000000000000002 /* ViewController+MixSession.swift in Sources */,
-				F30000000000000000000001 /* MixSessionEngine.swift in Sources */,
-				D10000000000000000000001 /* DailyMixEngine.swift in Sources */,
 				D10000000000000000000002 /* YourVibeNotifications.swift in Sources */,
 				D10000000000000000000003 /* ViewController+VibeCandidates.swift in Sources */,
-				D10000000000000000000004 /* AudioVibeAnalyzer.swift in Sources */,
 				04C7421C08465A9FA4875C44 /* BottomSheetItem.swift in Sources */,
 				04C72DF3F9A85B2BB4D4A129 /* InputSubmitWrapper.swift in Sources */,
 				04C7CD08138057FD81CA0EAF /* TrackCell.swift in Sources */,

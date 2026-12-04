@@ -1,3 +1,5 @@
+import Index
+import Match
 import Player
 import Library
 import Bridge
@@ -634,7 +636,7 @@ extension ViewController {
             let now = Date().timeIntervalSince1970
             for id in completed where self.library.importedAt[id] == nil { self.library.importedAt[id] = now }
             self.loadLocalTracks()
-            IntelligenceBackgroundAnalysis.shared.didImport(completed)
+            Background.shared.didImport(completed)
             self.showToast(message: "Imported \(completed.count) song(s)", success: true)
         }
     }

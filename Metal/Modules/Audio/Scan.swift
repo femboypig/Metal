@@ -6,23 +6,31 @@
 import AVFoundation
 import Foundation
 
-struct CachedAudioVibe: Codable, Equatable {
-    let fileSize: Int
-    let modificationDate: TimeInterval
-    let profile: AudioVibeProfile
+package struct CachedAudioVibe: Codable, Equatable {
+    package let fileSize: Int
+    package let modificationDate: TimeInterval
+    package let profile: Features
 }
 
-struct AudioVibeCacheDocument: Codable {
-    var version = 1
-    var tracks: [String: CachedAudioVibe] = [:]
+package struct AudioVibeCacheDocument: Codable {
+    package init(
+        tracks: [String: CachedAudioVibe] = [:]
+    ) {
+        self.tracks = tracks
+    }
+
+    package var version = 1
+    package var tracks: [String: CachedAudioVibe] = [:]
 }
 
-final class AudioVibeAnalyzer {
+package final class AudioVibeAnalyzer {
+    package init() {}
+
     private let queue = DispatchQueue(label: "net.femboypig.Metal.daily-vibe", qos: .background)
     private let lock = NSLock()
     private var request = 0
 
-    func cancel() {
+    package func cancel() {
         lock.lock(); defer { lock.unlock() }
         request += 1
     }
@@ -32,7 +40,7 @@ final class AudioVibeAnalyzer {
         return request == token
     }
 
-    func analyze(
+    package func analyze(
         urls: [URL],
         cached: [String: CachedAudioVibe],
         coveredBySurvey: Set<String>,
@@ -76,7 +84,7 @@ final class AudioVibeAnalyzer {
         return (values?.fileSize ?? -1, values?.contentModificationDate?.timeIntervalSince1970 ?? 0)
     }
 
-    private static func profile(for url: URL) -> AudioVibeProfile? {
+    private static func profile(for url: URL) -> Features? {
         guard let file = try? AVAudioFile(forReading: url) else { return nil }
         let format = file.processingFormat
         let framesToRead = min(file.length, Int64(format.sampleRate * 15))
@@ -147,7 +155,7 @@ final class AudioVibeAnalyzer {
         let brightness = clamp(crossingRate / 0.18)
         let dynamics = clamp(sqrt(variance) / max(meanRMS, 0.000_1) / 0.8)
 
-        return AudioVibeProfile(
+        return Features(
             bpm: estimateBPM(envelope: onsetEnvelope, sampleRate: format.sampleRate, hopSize: hopSize),
             energy: energy,
             brightness: brightness,

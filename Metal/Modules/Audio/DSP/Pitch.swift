@@ -1,23 +1,29 @@
 import Foundation
 
-struct TranscribedMusic: Codable {
-    struct Note: Codable {
-        var start: Int
-        var end: Int
-        let midi: UInt8
-        var activation: Float
-        var continues: Bool
-
-        var startSeconds: Double { Double(start) / MusicNoteDecoder.sampleRate }
-        var endSeconds: Double { Double(end) / MusicNoteDecoder.sampleRate }
+package struct TranscribedMusic: Codable {
+    package init(
+        notes: [Note] = []
+    ) {
+        self.notes = notes
     }
 
-    static let revision = "basic-pitch-fa5997a-v1"
-    var revision = TranscribedMusic.revision
-    var checkpoint = 0
-    var notes: [Note] = []
+    package struct Note: Codable {
+        package var start: Int
+        package var end: Int
+        package let midi: UInt8
+        package var activation: Float
+        package var continues: Bool
 
-    mutating func append(_ batch: [Note], through end: Int) {
+        package var startSeconds: Double { Double(start) / MusicNoteDecoder.sampleRate }
+        package var endSeconds: Double { Double(end) / MusicNoteDecoder.sampleRate }
+    }
+
+    package static let revision = "basic-pitch-fa5997a-v1"
+    package var revision = TranscribedMusic.revision
+    package var checkpoint = 0
+    package var notes: [Note] = []
+
+    package mutating func append(_ batch: [Note], through end: Int) {
         var tails: [UInt8: Int] = [:]
         for i in notes.indices where notes[i].continues && notes[i].end == checkpoint {
             tails[notes[i].midi] = i
@@ -37,12 +43,12 @@ struct TranscribedMusic: Codable {
         checkpoint = end
     }
 
-    static let descriptorIDs = ["harmony---estimated_notes_per_second", "harmony---estimated_pitch_classes",
+    package static let descriptorIDs = ["harmony---estimated_notes_per_second", "harmony---estimated_pitch_classes",
         "harmony---estimated_pitch_span_semitones", "harmony---estimated_note_duration_seconds",
         "harmony---estimated_pitch_class_entropy", "harmony---estimated_polyphonic_time_fraction",
         "harmony---estimated_pitched_time_fraction"]
 
-    func descriptors(from lower: Double = 0, through upper: Double? = nil) -> [MusicDescriptor] {
+    package func descriptors(from lower: Double = 0, through upper: Double? = nil) -> [MusicDescriptor] {
         let begin = max(0, Int(lower * MusicNoteDecoder.sampleRate))
         let end = min(checkpoint, Int((upper ?? Double(checkpoint) / MusicNoteDecoder.sampleRate) * MusicNoteDecoder.sampleRate))
         guard end - begin >= Int(MusicNoteDecoder.sampleRate) else { return [] }
@@ -79,17 +85,17 @@ struct TranscribedMusic: Codable {
     }
 }
 
-enum MusicNoteDecoder {
-    static let sampleRate = 22_050.0
-    static let hop = 256
-    static let pitches = 88
-    static let frameCount = 172
-    static let samplesPerWindow = 43_844
-    static let context = 15 * hop
-    static let windowAdvance = samplesPerWindow - 2 * context
-    static let minimumNoteFrames = 5
+package enum MusicNoteDecoder {
+    package static let sampleRate = 22_050.0
+    package static let hop = 256
+    package static let pitches = 88
+    package static let frameCount = 172
+    package static let samplesPerWindow = 43_844
+    package static let context = 15 * hop
+    package static let windowAdvance = samplesPerWindow - 2 * context
+    package static let minimumNoteFrames = 5
 
-    static func decode(activations: [Float], onsets: [Float], start: Int, end: Int) -> [TranscribedMusic.Note] {
+    package static func decode(activations: [Float], onsets: [Float], start: Int, end: Int) -> [TranscribedMusic.Note] {
         guard end > start, activations.count == frameCount * pitches, onsets.count == activations.count else { return [] }
         let first = context / hop
         let limit = min(frameCount - first, first + (end - start + hop - 1) / hop)

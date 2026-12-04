@@ -1,3 +1,4 @@
+import Match
 import Bridge
 import Core
 //
@@ -84,7 +85,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         case "your-vibe", "daily-mix":
             pendingWidgetURL = nil
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            let mode = query.first(where: { $0.name == "mode" })?.value.flatMap(PulseVibe.init(rawValue:)) ?? .forYou
+            let mode = query.first(where: { $0.name == "mode" })?.value.flatMap(Mode.init(rawValue:)) ?? .forYou
             let autoplay = query.contains { $0.name == "autoplay" && $0.value == "1" }
             viewController.openYourVibe(mode, autoplay: autoplay)
         default:

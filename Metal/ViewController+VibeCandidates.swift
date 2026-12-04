@@ -1,3 +1,5 @@
+import Audio
+import Match
 import Library
 import Core
 //
@@ -41,7 +43,7 @@ extension ViewController {
         LocalStateFiles.save(AudioVibeCacheDocument(tracks: audioVibeCache), at: audioVibeCacheURL)
     }
 
-    func vibeCandidates(now: Date = Date()) -> [DailyMixCandidate] {
+    func vibeCandidates(now: Date = Date()) -> [Candidate] {
         let timestamp = now.timeIntervalSince1970
         let calendar = Calendar.autoupdatingCurrent
         let hour = calendar.component(.hour, from: now)
@@ -54,7 +56,7 @@ extension ViewController {
         let recentProfiles = Dictionary(recentSession.compactMap { event in
             vibeProfile(for: event.filename).map { (event.filename, $0) }
         }, uniquingKeysWith: { first, _ in first })
-        return library.tracks.map { track -> DailyMixCandidate in
+        return library.tracks.map { track -> Candidate in
             let filename = track.url.lastPathComponent
             let telemetry = listeningTelemetry.tracks[filename] ?? TrackListeningTelemetry()
             let baseTaste = fallbackTaste(telemetry: telemetry, favorite: library.favorites.contains(filename),
@@ -87,7 +89,7 @@ extension ViewController {
                 }
             }
             let profile = vibeProfile(for: filename)
-            let vibe = profile ?? VibeAudioSimilarity.fallback
+            let vibe = profile ?? Similarity.fallback
             var sessionEvidence = 0.0
             var sessionWeight = 1.5
             for event in recentSession {
@@ -95,7 +97,7 @@ extension ViewController {
                 if event.filename == filename {
                     similarity = 1
                 } else if let other = recentProfiles[event.filename], profile != nil {
-                    similarity = max(0, 1 - VibeAudioSimilarity.vibeDistance(vibe, other, duration: track.duration) / 0.3) * 0.65
+                    similarity = max(0, 1 - Similarity.vibeDistance(vibe, other, duration: track.duration) / 0.3) * 0.65
                 } else { continue }
                 let recency = exp(-max(0, timestamp - event.timestamp) / 600)
                 sessionEvidence += event.reward * similarity * recency
@@ -103,7 +105,7 @@ extension ViewController {
             }
             let learned = ListeningTaste.learnedAdjustment(events: events[filename] ?? [], now: timestamp)
             let fatigue = trackFatiguePenalty(for: filename, now: timestamp)
-            return DailyMixCandidate(
+            return Candidate(
                 id: filename,
                 artist: track.artist,
                 duration: track.duration,
@@ -126,7 +128,7 @@ extension ViewController {
 
     }
 
-    private func vibeProfile(for id: String) -> AudioVibeProfile? {
+    private func vibeProfile(for id: String) -> Features? {
         if let quick = audioVibeCache[id]?.profile { return quick }
         guard let survey = intelligenceAnalyses[id]?.survey, survey.dspComplete == true,
               let rms = survey.descriptors.first(where: { $0.id == "rms_dbfs" })?.value,
@@ -136,7 +138,7 @@ extension ViewController {
         let tempo = survey.descriptors.first { $0.id == "tempo_bpm" && $0.value.isFinite && ($0.confidence ?? 0) >= 0.2 }
         let spread = min(3, Double(range) * log(10) / (20 * 2.56))
         func unit(_ value: Double) -> Double { max(0, min(1, value)) }
-        return AudioVibeProfile(bpm: tempo.map { Double($0.value) } ?? VibeAudioSimilarity.fallback.bpm,
+        return Features(bpm: tempo.map { Double($0.value) } ?? Similarity.fallback.bpm,
             energy: unit((Double(rms) + 45) / 40),
             brightness: unit(Double(crossings) * 24_000 / (44_100 * 0.18)),
             dynamics: unit(sqrt(expm1(spread * spread)) / 0.8))

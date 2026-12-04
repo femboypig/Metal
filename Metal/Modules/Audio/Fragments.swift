@@ -3,45 +3,53 @@ import Foundation
 import Accelerate
 #endif
 
-struct FragmentAnchor: Codable {
-    let start: Double
-    let end: Double
-    let signature: Data
+package struct FragmentAnchor: Codable {
+    package init(
+        start: Double, end: Double, signature: Data
+    ) {
+        self.start = start
+        self.end = end
+        self.signature = signature
+    }
+
+    package let start: Double
+    package let end: Double
+    package let signature: Data
 }
 
-struct FragmentProjectionReport: Codable {
-    let revision: String
-    let dimensions: Int
-    let sourceDimensions: Int
-    let trainWindows: Int
-    let trainRecordings: Int
-    let testWindows: Int
-    let testRecordings: Int
-    let recallAt10: Double
-    let cosineMAE: Double
-    let procedure: String
-    let weights: String
+package struct FragmentProjectionReport: Codable {
+    package let revision: String
+    package let dimensions: Int
+    package let sourceDimensions: Int
+    package let trainWindows: Int
+    package let trainRecordings: Int
+    package let testWindows: Int
+    package let testRecordings: Int
+    package let recallAt10: Double
+    package let cosineMAE: Double
+    package let procedure: String
+    package let weights: String
 }
 
-enum FragmentRetrieval {
-    static let inputDimensions = 1536
-    static let dimensions = 256
-    static let maximumAnchors = 12
-    static let revision = "mert-l6l12-mtg-fragment-svd-int8-v1"
+package enum FragmentRetrieval {
+    package static let inputDimensions = 1536
+    package static let dimensions = 256
+    package static let maximumAnchors = 12
+    package static let revision = "mert-l6l12-mtg-fragment-svd-int8-v1"
 
-    static let report: FragmentProjectionReport? = {
+    package static let report: FragmentProjectionReport? = {
         guard let url = Bundle.main.url(forResource: "FragmentProjection", withExtension: "json"),
               let data = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(FragmentProjectionReport.self, from: data)
     }()
 
-    static let matrix: [Float]? = {
+    package static let matrix: [Float]? = {
         guard let url = Bundle.main.url(forResource: "FragmentProjection", withExtension: "bin"),
               let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
         return decode(data)
     }()
 
-    static func decode(_ data: Data) -> [Float]? {
+    package static func decode(_ data: Data) -> [Float]? {
         let expected = inputDimensions * dimensions * 2
         guard data.count == expected else { return nil }
         let values: [Float] = data.withUnsafeBytes { raw in
@@ -54,7 +62,7 @@ enum FragmentRetrieval {
         return values.allSatisfy(\.isFinite) ? values : nil
     }
 
-    static func signature(_ vector: [Float], matrix: [Float]) -> Data? {
+    package static func signature(_ vector: [Float], matrix: [Float]) -> Data? {
         guard vector.count == inputDimensions, matrix.count == dimensions * inputDimensions else { return nil }
         var projected = Array(repeating: Float(0), count: dimensions)
         #if canImport(Accelerate)
@@ -65,12 +73,12 @@ enum FragmentRetrieval {
             for column in vector.indices { projected[row] += matrix[start + column] * vector[column] }
         }
         #endif
-        let normalized = MetalIntelligence.unit(projected)
+        let normalized = Vectors.unit(projected)
         guard normalized.count == dimensions else { return nil }
         return Data(normalized.map { UInt8(bitPattern: Int8(max(-127, min(127, (127 * $0).rounded())))) })
     }
 
-    static func cosine(_ lhs: Data, _ rhs: Data) -> Double {
+    package static func cosine(_ lhs: Data, _ rhs: Data) -> Double {
         guard lhs.count == dimensions, rhs.count == dimensions else { return 0 }
         var xy = 0, xx = 0, yy = 0
         lhs.withUnsafeBytes { p in
@@ -90,7 +98,7 @@ enum FragmentRetrieval {
 
     /// Cover distinct material without keeping a record's full segment data
     /// resident in the catalog. Detailed comparisons still use full MERT.
-    static func anchors(_ candidates: [FragmentAnchor]) -> [FragmentAnchor] {
+    package static func anchors(_ candidates: [FragmentAnchor]) -> [FragmentAnchor] {
         guard candidates.count > maximumAnchors else { return candidates }
         let mid = candidates.count / 2
         var selected = [0, mid, candidates.count - 1]

@@ -1,3 +1,6 @@
+#if canImport(Audio)
+import Audio
+#endif
 import CoreML
 import CryptoKit
 import Foundation
@@ -189,7 +192,7 @@ actor LyricSemanticsIndex {
             for i in average.indices { average[i] += passage.embedding[i] }
         }
         let output = LyricSemanticProfile(revision: LyricSemanticProfile.revision, documentFingerprint: marker,
-            fileSize: size, fileModified: modified, embedding: MetalIntelligence.unit(average), passages: passages)
+            fileSize: size, fileModified: modified, embedding: Vectors.unit(average), passages: passages)
         var folder = Self.directory
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var options = URLResourceValues()
@@ -216,6 +219,6 @@ actor LyricSemanticsIndex {
         ])
         guard let output = try model.prediction(from: inputs).featureValue(for: "embedding")?.multiArrayValue,
               output.count == 312 else { throw CocoaError(.fileReadCorruptFile) }
-        return MetalIntelligence.unit((0..<output.count).map { output[$0].floatValue })
+        return Vectors.unit((0..<output.count).map { output[$0].floatValue })
     }
 }

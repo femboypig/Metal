@@ -34,7 +34,7 @@ enum MERTCoreMLChecks {
             try file.write(from: buffer)
         }
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-        let window = try IntelligenceIndexer.decode(file, start: 0.5)
+        let window = try Worker.decode(file, start: 0.5)
         expect(window.samples.count == IntelligenceAudio.sampleCount)
         expect(window.stereoSideEnergy == 0)
         let spectrum = IntelligenceSpectrum.measure(window.samples)!
@@ -62,7 +62,7 @@ enum MERTCoreMLChecks {
         }
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         expect(file.processingFormat.channelCount == 12)
-        let window = try IntelligenceIndexer.decode(file, start: 0)
+        let window = try Worker.decode(file, start: 0)
         expect(window.samples.count == 72_000 && window.stereoSideEnergy == nil)
         expect(window.samples.allSatisfy { abs($0 - 0.05) < 0.00001 }, "Samples lost across multichannel chunks")
     }
@@ -99,14 +99,14 @@ enum MERTCoreMLChecks {
         config.computeUnits = .cpuOnly
         let model = try MLModel(contentsOf: compiled, configuration: config)
         let clock = ProcessInfo.processInfo.systemUptime
-        let result = try MusicTagModel.predict(model, vector: fixture.embedding)
-        let actual = MusicTagModel.values(result, key: "scores")
+        let result = try Tags.predict(model, vector: fixture.embedding)
+        let actual = Tags.values(result, key: "scores")
         let ms = (ProcessInfo.processInfo.systemUptime - clock) * 1000
         expect(actual.count == fixture.scores.count && actual.count == manifest.labels.count)
         let error = zip(actual, fixture.scores).map { abs($0.0 - $0.1) }.max() ?? 1
         expect(error < 0.003, "Tag probes no longer match PyTorch")
         if let expected = fixture.emotion {
-            let scores = MusicTagModel.values(result, key: "emotion")
+            let scores = Tags.values(result, key: "emotion")
             expect(scores.count == expected.count && scores.count == manifest.emotion?.metrics.count)
             expect(zip(scores, expected).allSatisfy { abs($0.0 - $0.1) < 0.003 })
         }
@@ -152,9 +152,9 @@ enum MERTCoreMLChecks {
             let repeatVector = (0..<repeated.count).map { repeated[$0].floatValue }
             expect(zip(vector, repeatVector).allSatisfy { abs($0.0 - $0.1) < 0.0001 })
             for range in [0..<768, 768..<1536] {
-                let expected = MetalIntelligence.unit(Array(fixture.embedding[range]))
-                let actual = MetalIntelligence.unit(Array(vector[range]))
-                let cosine = MetalIntelligence.dot(expected, actual)
+                let expected = Vectors.unit(Array(fixture.embedding[range]))
+                let actual = Vectors.unit(Array(vector[range]))
+                let cosine = Vectors.dot(expected, actual)
                 print("Fixture \(fixture.index), \(range): cosine \(cosine)")
                 expect(cosine >= 0.98, "Compression must preserve the upstream embedding")
                 referenceVectors.append(expected)
@@ -164,8 +164,8 @@ enum MERTCoreMLChecks {
         }
         for i in actualVectors.indices {
             for j in actualVectors.indices where i % 2 == j % 2 {
-                let error = abs(MetalIntelligence.dot(actualVectors[i], actualVectors[j])
-                    - MetalIntelligence.dot(referenceVectors[i], referenceVectors[j]))
+                let error = abs(Vectors.dot(actualVectors[i], actualVectors[j])
+                    - Vectors.dot(referenceVectors[i], referenceVectors[j]))
                 expect(error < 0.05, "Compression changed pairwise similarity")
             }
         }

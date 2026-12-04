@@ -1,3 +1,5 @@
+import Audio
+import Match
 import Player
 import Library
 //
@@ -1457,7 +1459,7 @@ class YandexWaveView: UIView, MTKViewDelegate {
         var audio: SIMD4<Float> = .zero
         var vocal: SIMD4<Float> = .zero
         var dynamics: SIMD4<Float> = SIMD4(1, 1, 1, 1)
-        var vibeTint: SIMD3<Float> = PulseVibe.forYou.tint
+        var vibeTint: SIMD3<Float> = Mode.forYou.tint
         var presentation: SIMD4<Float> = .zero
     }
 
@@ -1467,9 +1469,9 @@ class YandexWaveView: UIView, MTKViewDelegate {
     private var smoothedAudio = SIMD4<Float>.zero
     private var smoothedVocal: Float = 0
     private var currentBPM: Float = 120
-    private var targetVibe = PulseVibe.forYou
-    private var vibeDynamics = PulseVibe.forYou.dynamics
-    private var vibeTint = PulseVibe.forYou.tint
+    private var targetVibe = Mode.forYou
+    private var vibeDynamics = Mode.forYou.dynamics
+    private var vibeTint = Mode.forYou.tint
     private var presentation = SIMD4<Float>(0, 0.43, 0, 0.35)
     private var presentationTarget = SIMD4<Float>(0, 0.43, 0, 0.35)
     private var renderingActive = true
@@ -1552,7 +1554,7 @@ class YandexWaveView: UIView, MTKViewDelegate {
 
     func setAudioFrame(_ frame: PulseAudioFrame) { targetAudio = frame }
 
-    func setVibe(_ vibe: PulseVibe) { targetVibe = vibe }
+    func setVibe(_ vibe: Mode) { targetVibe = vibe }
 
     func setPresentation(_ progress: Float, centerY: Float, compactHeight: Float) {
         presentationTarget.x = min(1, max(0, progress))

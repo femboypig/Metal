@@ -4,17 +4,17 @@ import Foundation
 enum PulseFlowChecks {
     static func main() {
         let profiles = [
-            AudioVibeProfile(bpm: 74, energy: 0.15, brightness: 0.22, dynamics: 0.22),
-            AudioVibeProfile(bpm: 100, energy: 0.40, brightness: 0.42, dynamics: 0.45),
-            AudioVibeProfile(bpm: 146, energy: 0.88, brightness: 0.84, dynamics: 0.88)
+            Features(bpm: 74, energy: 0.15, brightness: 0.22, dynamics: 0.22),
+            Features(bpm: 100, energy: 0.40, brightness: 0.42, dynamics: 0.45),
+            Features(bpm: 146, energy: 0.88, brightness: 0.84, dynamics: 0.88)
         ]
         var pool = (0..<36).map { index in
-            DailyMixCandidate(id: "song-\(index)", artist: "artist-\(index % 9)", duration: 180,
+            Candidate(id: "song-\(index)", artist: "artist-\(index % 9)", duration: 180,
                 taste: 0.7, isUnheard: false, lastPlayedAt: 0, vibe: profiles[index / 12])
         }
-        func next(_ vibe: PulseVibe, candidates: [DailyMixCandidate]? = nil, recent: [String] = [],
+        func next(_ vibe: Mode, candidates: [Candidate]? = nil, recent: [String] = [],
                   reserved: Set<String> = [], previous: [String] = [], seed: UInt64 = 20, limit: Int = 6) -> [String] {
-            PulseFlowEngine.nextTracks(from: candidates ?? pool, vibe: vibe, previousTrackID: nil,
+            Flow.nextTracks(from: candidates ?? pool, vibe: vibe, previousTrackID: nil,
                 recentTrackIDs: recent, reservedTrackIDs: reserved, previousUpcoming: previous, seed: seed, limit: limit)
         }
         func energy(_ ids: [String]) -> Double {
@@ -44,15 +44,15 @@ enum PulseFlowChecks {
             "When the library is exhausted, prefer the least recent song")
         pool[0].recentRejection = 1
         pool[1].fatiguePenalty = 1
-        for vibe in PulseVibe.allCases {
+        for vibe in Mode.allCases {
             let ids = next(vibe, limit: 36)
             precondition(!ids.contains("song-0") && !ids.contains("song-1"))
         }
-        let disliked = DailyMixCandidate(id: "bad-fit", artist: "bad", duration: 180, taste: 0.05,
+        let disliked = Candidate(id: "bad-fit", artist: "bad", duration: 180, taste: 0.05,
             isUnheard: false, lastPlayedAt: nil, vibe: profiles[2])
         precondition(!next(.discover, candidates: pool + [disliked], limit: 40).contains(disliked.id),
             "The requested energy must not override strong negative taste evidence")
-        for vibe in PulseVibe.allCases {
+        for vibe in Mode.allCases {
             let replacement = next(vibe, reserved: ["song-20"])
             precondition(!replacement.isEmpty && replacement.first != "song-20",
                 "Customizing and shaking must select a replacement, not pin the current song")

@@ -1,15 +1,26 @@
 import AVFoundation
 
-struct PulseAudioSource {
-    let url: URL
-    let time: TimeInterval
-    let weight: Float
-    let bpm: Float
+package struct PulseAudioSource {
+    package init(
+        url: URL, time: TimeInterval, weight: Float, bpm: Float
+    ) {
+        self.url = url
+        self.time = time
+        self.weight = weight
+        self.bpm = bpm
+    }
+
+    package let url: URL
+    package let time: TimeInterval
+    package let weight: Float
+    package let bpm: Float
 }
 
 /// Decode bounded, overlapping four-second windows off the UI thread. Neither
 /// AVAudioPlayer's audio path nor the device's microphone is changed or tapped.
-final class PulseAudioSampler {
+package final class PulseAudioSampler {
+    package init() {}
+
     private struct Window {
         let start: Double
         let step: Double
@@ -27,7 +38,7 @@ final class PulseAudioSampler {
     private var windows: [URL: Window] = [:]
     private var files: [URL: AVAudioFile] = [:]
 
-    func sample(_ sources: [PulseAudioSource], completion: @escaping (PulseAudioFrame) -> Void) {
+    package func sample(_ sources: [PulseAudioSource], completion: @escaping (PulseAudioFrame) -> Void) {
         queue.async { [weak self] in
             guard let self else { return }
             let active = Set(sources.map(\.url))

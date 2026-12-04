@@ -61,14 +61,14 @@ enum DailyMixEngine {
         id: String,
         artist: String,
         duration: TimeInterval
-    ) -> AudioVibeProfile {
-        return AudioVibeProfile(
+    ) -> Features {
+        return Features(
             bpm: 120, energy: 0.5, brightness: 0.5, dynamics: 0.5, musicalKey: -1
         )
     }
 
     static func select(
-        from candidates: [DailyMixCandidate],
+        from candidates: [Candidate],
         dayKey: Int64,
         now: TimeInterval,
         limit: Int = maximumTrackCount,
@@ -94,7 +94,7 @@ enum DailyMixEngine {
         return fallback ?? []
     }
 
-    static func candidates(for mode: DailyMixMode, from candidates: [DailyMixCandidate]) -> [DailyMixCandidate] {
+    static func candidates(for mode: DailyMixMode, from candidates: [Candidate]) -> [Candidate] {
         guard mode != .forYou else { return candidates }
         let safe = candidates.filter { $0.recentRejection < 0.7 && $0.fatiguePenalty < 0.6 }
         switch mode {
@@ -115,7 +115,7 @@ enum DailyMixEngine {
     }
 
     private static func buildSelection(
-        from candidates: [DailyMixCandidate],
+        from candidates: [Candidate],
         dayKey: Int64,
         now: TimeInterval,
         limit: Int,
@@ -135,7 +135,7 @@ enum DailyMixEngine {
             if abs($0.score - $1.score) > 0.000_001 { return $0.score > $1.score }
             return $0.candidate.id < $1.candidate.id
         }
-        let anchor: DailyMixCandidate
+        let anchor: Candidate
         if let remix, let best = anchors.first {
             var shortlist = Array(anchors.filter { $0.score >= best.score - 0.30 }.prefix(8))
             let recentAnchors = Set(remix.recentMixes.suffix(3).compactMap { mix in
@@ -215,12 +215,12 @@ enum DailyMixEngine {
     }
 
     private struct RankedCandidate {
-        let candidate: DailyMixCandidate
+        let candidate: Candidate
         let score: Double
     }
 
     private static func anchorScore(
-        _ candidate: DailyMixCandidate,
+        _ candidate: Candidate,
         dayKey: Int64,
         now: TimeInterval
     ) -> Double {
@@ -241,32 +241,32 @@ enum DailyMixEngine {
             - recencyPenalty(candidate.lastPlayedAt, now: now) * 0.8
     }
 
-    private static func learnedTheme(_ candidates: [DailyMixCandidate], fallback: AudioVibeProfile) -> AudioVibeProfile {
+    private static func learnedTheme(_ candidates: [Candidate], fallback: Features) -> Features {
         guard !candidates.isEmpty else { return fallback }
         let weights = candidates.map { max(0.05, $0.contextAffinity + $0.taste * 0.3) }
         let total = weights.reduce(0, +)
-        func mean(_ key: KeyPath<AudioVibeProfile, Double>) -> Double {
+        func mean(_ key: KeyPath<Features, Double>) -> Double {
             zip(candidates, weights).reduce(0) { $0 + $1.0.vibe[keyPath: key] * $1.1 } / total
         }
-        return AudioVibeProfile(
+        return Features(
             bpm: mean(\.bpm), energy: mean(\.energy),
             brightness: mean(\.brightness), dynamics: mean(\.dynamics),
             musicalKey: fallback.musicalKey
         )
     }
 
-    static func vibeDistance(_ lhs: AudioVibeProfile, _ rhs: AudioVibeProfile, duration: TimeInterval) -> Double {
-        VibeAudioSimilarity.vibeDistance(lhs, rhs, duration: duration)
+    static func vibeDistance(_ lhs: Features, _ rhs: Features, duration: TimeInterval) -> Double {
+        Similarity.vibeDistance(lhs, rhs, duration: duration)
     }
 
     private static func orderAsEnergyArc(
-        _ candidates: [DailyMixCandidate],
-        anchor: DailyMixCandidate,
-        theme: AudioVibeProfile,
+        _ candidates: [Candidate],
+        anchor: Candidate,
+        theme: Features,
         dayKey: Int64,
         dayPart: DayPart,
         remix: DailyMixRemixContext?
-    ) -> [DailyMixCandidate] {
+    ) -> [Candidate] {
         guard candidates.count > 1 else { return candidates }
         var ordered = [anchor]
         var remaining = candidates.filter { $0.id != anchor.id }
@@ -306,8 +306,8 @@ enum DailyMixEngine {
     }
 
     private static func flowScore(
-        _ candidate: DailyMixCandidate,
-        previous: DailyMixCandidate,
+        _ candidate: Candidate,
+        previous: Candidate,
         targetEnergy: Double,
         targetTempo: Double,
         dayKey: Int64,
@@ -352,7 +352,7 @@ enum DailyMixEngine {
         return 0
     }
 
-    private static func normalizedArtistKey(for candidate: DailyMixCandidate) -> String {
+    private static func normalizedArtistKey(for candidate: Candidate) -> String {
         let artist = candidate.artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return artist.isEmpty || artist == "unknown artist" ? "unknown:\(candidate.id)" : artist
     }

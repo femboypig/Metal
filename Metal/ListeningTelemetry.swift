@@ -1,3 +1,4 @@
+import Match
 import Player
 import Library
 import Core
@@ -55,7 +56,7 @@ extension ViewController {
         listeningTelemetry.tracks[filename] = stats
         if isContinuousMix {
             mixSessionRecentIDs.append(filename)
-            mixSessionRecentIDs = Array(mixSessionRecentIDs.suffix(MixSessionEngine.retainedHistoryCount))
+            mixSessionRecentIDs = Array(mixSessionRecentIDs.suffix(Session.retainedHistoryCount))
         }
         telemetrySessionSource = playback.source
         telemetrySessionStartedAt = Date()
