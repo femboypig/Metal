@@ -197,9 +197,9 @@ enum IntelligenceChecks {
         let lapsed = rediscovery("lapsed", days: 4)
         let unheard = rediscovery("unheard", days: 30, unheard: true)
         let recent = rediscovery("recent", days: 1)
-        var rejected = rediscovery("rejected", days: 26)
-        rejected.recentRejection = 1
-        let returnCandidates = [preferred, older, lapsed, unheard, recent, rejected]
+        var rejectedReturn = rediscovery("rejected", days: 26)
+        rejectedReturn.recentRejection = 1
+        let returnCandidates = [preferred, older, lapsed, unheard, recent, rejectedReturn]
         let unrestricted = Ranking(candidates: returnCandidates, profile: .init(), analyses: [:],
             vibe: .rediscover, now: now, recent: [], reserved: [], upcoming: [], seed: 1)
         expect(unrestricted.rank(.expanded).map(\.trackID) == ["preferred"])
@@ -210,7 +210,7 @@ enum IntelligenceChecks {
         let reservedReturn = Ranking(candidates: returnCandidates, profile: .init(), analyses: [:],
             vibe: .rediscover, now: now, recent: [], reserved: ["preferred", "older"], upcoming: [], seed: 1)
         expect(reservedReturn.rank(.expanded).map(\.trackID) == ["lapsed"])
-        expect(Ranking.select([unheard, recent, rejected], mode: .rediscover, now: now).isEmpty)
+        expect(Ranking.select([unheard, recent, rejectedReturn], mode: .rediscover, now: now).isEmpty)
         let anchored = Ranking(candidates: candidates, profile: .init(), analyses: heldOutCatalog,
             vibe: .forYou, now: now, previous: "a", recent: [], reserved: [], upcoming: [], seed: 17,
             referenceTrackID: "a")
