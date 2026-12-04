@@ -1,3 +1,4 @@
+import Library
 #if canImport(Core)
 import Core
 #endif
@@ -6,19 +7,19 @@ import UIKit
 extension ViewController {
 
     private var libraryCollectionItems: [LibraryCollectionItem] {
-        tracks.map { track in
+        library.tracks.map { track in
             let id = track.url.lastPathComponent
             return LibraryCollectionItem(id: id, title: track.title, duration: track.duration,
-                importedAt: trackImportedAt[id] ?? 0, isFavorite: favoriteTracks.contains(id),
+                importedAt: library.importedAt[id] ?? 0, isFavorite: library.favorites.contains(id),
                 listening: listeningTelemetry.tracks[id] ?? TrackListeningTelemetry())
         }
     }
 
     func tracksForLibraryCollection() -> [Track] {
-        guard libraryCollection != .all else { return tracks }
+        guard library.collection != .all else { return library.tracks }
         let ids = LibraryCollectionEngine.select(from: libraryCollectionItems,
-            collection: libraryCollection, now: Date().timeIntervalSince1970)
-        let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+            collection: library.collection, now: Date().timeIntervalSince1970)
+        let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byID[$0] }
     }
 
@@ -37,7 +38,7 @@ extension ViewController {
     }
 
     var libraryCollectionPillTitle: String {
-        switch libraryCollection {
+        switch library.collection {
         case .all: return "All"
         case .recentlyAdded: return "Recent"
         case .unheard: return "Unplayed"
@@ -53,7 +54,7 @@ extension ViewController {
             let title = collection == .all ? collection.title : "\(collection.title) · \(count)"
             return UIAction(title: title, image: UIImage(systemName: collection.symbol),
                 attributes: collection != .all && count == 0 ? .disabled : [],
-                state: collection == libraryCollection ? .on : .off) { [weak self] _ in
+                state: collection == library.collection ? .on : .off) { [weak self] _ in
                 self?.selectLibraryCollection(collection)
             }
         }
@@ -72,7 +73,7 @@ extension ViewController {
 
     private func selectLibraryCollection(_ collection: LibraryCollection) {
         animateCollectionChange {
-            self.libraryCollection = collection
+            self.library.collection = collection
             self.activeFilter = .all
             self.searchBar.text = ""
             self.filterTracks()
@@ -82,7 +83,7 @@ extension ViewController {
     }
 
     func updateCollectionEmptyState() {
-        guard activeFilter == .all, !tracks.isEmpty, filteredTracks.isEmpty else {
+        guard activeFilter == .all, !library.tracks.isEmpty, filteredTracks.isEmpty else {
             tableView.backgroundView = nil
             return
         }
@@ -90,7 +91,7 @@ extension ViewController {
         if !(searchBar.text ?? "").isEmpty {
             message = "No songs match this search."
         } else {
-            switch libraryCollection {
+            switch library.collection {
             case .all:
                 tableView.backgroundView = nil
                 return

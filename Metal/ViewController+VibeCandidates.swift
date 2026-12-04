@@ -1,3 +1,4 @@
+import Library
 import Core
 //
 //  ViewController+VibeCandidates.swift
@@ -8,7 +9,7 @@ import UIKit
 
 extension ViewController {
     var audioVibeCacheURL: URL {
-        metalRootDirectoryURL.appendingPathComponent("daily-mix-vibes.json")
+        library.metalRootDirectoryURL.appendingPathComponent("daily-mix-vibes.json")
     }
 
     func loadAudioVibeCache() {
@@ -22,7 +23,7 @@ extension ViewController {
 
     func prepareAudioVibes() {
         let current = currentPlaybackTrack()?.url
-        let urls = (current.map { [$0] } ?? []) + tracks.map(\.url).filter { $0 != current }
+        let urls = (current.map { [$0] } ?? []) + library.tracks.map(\.url).filter { $0 != current }
         let covered = Set(intelligenceAnalyses.compactMap { id, analysis in
             analysis.survey?.dspComplete == true ? id : nil
         })
@@ -46,17 +47,17 @@ extension ViewController {
         let hour = calendar.component(.hour, from: now)
         let weekday = calendar.component(.weekday, from: now)
         let events = Dictionary(grouping: listeningTelemetry.sessions ?? [], by: \.filename)
-        let playlistTracks = Set(playlists.values.joined())
+        let playlistTracks = Set(library.playlists.values.joined())
         let recentSession = (listeningTelemetry.sessions ?? []).suffix(24).filter {
             timestamp - $0.timestamp < 30 * 60 && $0.reward != 0
         }
         let recentProfiles = Dictionary(recentSession.compactMap { event in
             vibeProfile(for: event.filename).map { (event.filename, $0) }
         }, uniquingKeysWith: { first, _ in first })
-        return tracks.map { track -> DailyMixCandidate in
+        return library.tracks.map { track -> DailyMixCandidate in
             let filename = track.url.lastPathComponent
             let telemetry = listeningTelemetry.tracks[filename] ?? TrackListeningTelemetry()
-            let baseTaste = fallbackTaste(telemetry: telemetry, favorite: favoriteTracks.contains(filename),
+            let baseTaste = fallbackTaste(telemetry: telemetry, favorite: library.favorites.contains(filename),
                                           inPlaylist: playlistTracks.contains(filename))
             var affinity = 0.0
             var rejection = 0.0
@@ -115,11 +116,11 @@ extension ViewController {
                 recentRejection: min(1, rejection),
                 fatiguePenalty: fatigue,
                 sessionAffinity: sessionEvidence / sessionWeight,
-                isFavorite: favoriteTracks.contains(filename),
+                isFavorite: library.favorites.contains(filename),
                 equivalentPlays: telemetry.totalListeningSeconds / max(30, track.duration),
                 isRediscovery: LibraryCollectionEngine.isRediscovery(telemetry, duration: track.duration,
-                    isFavorite: favoriteTracks.contains(filename), now: timestamp),
-                availableSince: trackImportedAt[filename], explicitMoodLabels: track.explicitMoodLabels
+                    isFavorite: library.favorites.contains(filename), now: timestamp),
+                availableSince: library.importedAt[filename], explicitMoodLabels: track.explicitMoodLabels
             )
         }
 

@@ -1,3 +1,4 @@
+import Library
 import Bridge
 import Core
 //
@@ -42,11 +43,11 @@ extension ViewController {
     // MARK: - Local Persistence Loading
 
     func loadLocalUserData() {
-        _ = songsDirectoryURL
-        migrateNestedMetalLayoutIfNeeded()
-        loadTrackMetadataCache()
+        _ = library.songsDirectoryURL
+        library.migrateNestedMetalLayoutIfNeeded()
+        library.loadTrackMetadataCache()
 
-        let savedSettings = LocalStateFiles.read(MetalSettingsDocument.self, at: settingsFileURL)
+        let savedSettings = LocalStateFiles.read(MetalSettingsDocument.self, at: library.settingsFileURL)
         if case let .found(savedSettings) = savedSettings {
             persistedSettings = savedSettings
         } else {
@@ -63,33 +64,33 @@ extension ViewController {
             if case .missing = savedSettings { writeSettingsDocument() }
         }
 
-        favoriteTracks = Set(persistedSettings.favoriteTracks)
-        libraryCollection = persistedSettings.libraryCollection.flatMap(LibraryCollection.init(rawValue:)) ?? .all
-        trackImportedAt = persistedSettings.importedTrackDates ?? [:]
+        library.favorites = Set(persistedSettings.favoriteTracks)
+        library.collection = persistedSettings.libraryCollection.flatMap(LibraryCollection.init(rawValue:)) ?? .all
+        library.importedAt = persistedSettings.importedTrackDates ?? [:]
 
-        let savedPlaylists = LocalStateFiles.read([String: [String]].self, at: playlistsFileURL)
+        let savedPlaylists = LocalStateFiles.read([String: [String]].self, at: library.playlistsFileURL)
         if case let .found(savedPlaylists) = savedPlaylists {
-            playlists = savedPlaylists
+            library.playlists = savedPlaylists
         } else {
-            playlists = UserDefaults.standard.dictionary(forKey: "Metal_Playlists") as? [String: [String]] ?? [:]
+            library.playlists = UserDefaults.standard.dictionary(forKey: "Metal_Playlists") as? [String: [String]] ?? [:]
             if case .missing = savedPlaylists { savePlaylists() }
         }
     }
 
     func savePlaylists() {
-        UserDefaults.standard.set(playlists, forKey: "Metal_Playlists")
-        writeJSON(playlists, to: playlistsFileURL)
+        UserDefaults.standard.set(library.playlists, forKey: "Metal_Playlists")
+        writeJSON(library.playlists, to: library.playlistsFileURL)
         publishWidgetRecommendations()
     }
 
     func saveSettings() {
         guard !isRestoringPersistentState else { return }
 
-        persistedSettings.favoriteTracks = favoriteTracks.sorted()
+        persistedSettings.favoriteTracks = library.favorites.sorted()
         persistedSettings.shuffleEnabled = isShuffleEnabled
         persistedSettings.repeatEnabled = isRepeatEnabled
-        persistedSettings.libraryCollection = libraryCollection.rawValue
-        persistedSettings.importedTrackDates = trackImportedAt
+        persistedSettings.libraryCollection = library.collection.rawValue
+        persistedSettings.importedTrackDates = library.importedAt
 
         let queue = currentQueue
         let selected = currentPlaybackTrack() ?? currentTrackIndex.flatMap { queue.indices.contains($0) ? queue[$0] : nil }
@@ -109,7 +110,7 @@ extension ViewController {
     }
 
     private func writeSettingsDocument() {
-        writeJSON(persistedSettings, to: settingsFileURL)
+        writeJSON(persistedSettings, to: library.settingsFileURL)
     }
 
     private func writeJSON<T: Encodable>(_ value: T, to url: URL) {
@@ -123,7 +124,7 @@ extension ViewController {
 
         let allPill = createPillButton(title: libraryCollectionPillTitle, category: .all)
         configureCollectionPill(allPill, menu: makeLibraryCollectionMenu(),
-            accessibilityLabel: "Library: \(libraryCollection.title)")
+            accessibilityLabel: "Library: \(library.collection.title)")
         filtersStackView.addArrangedSubview(allPill)
 
 
@@ -132,7 +133,7 @@ extension ViewController {
         filtersStackView.addArrangedSubview(favPill)
 
         // 4. Custom Playlist Pills
-        for name in playlists.keys.sorted() {
+        for name in library.playlists.keys.sorted() {
             let pill = createPillButton(title: name, category: .playlist(name))
 
             // Native Context Menu on long press
@@ -251,7 +252,7 @@ extension ViewController {
         guard let category = objc_getAssociatedObject(sender, &ViewController.categoryAssociationKey) as? FilterCategory else { return }
 
         let categories: [FilterCategory] = [.all, .favorites]
-            + playlists.keys.sorted().map { .playlist($0) }
+            + library.playlists.keys.sorted().map { .playlist($0) }
         guard let oldIdx = categories.firstIndex(of: activeFilter),
               let newIdx = categories.firstIndex(of: category) else { return }
 
@@ -299,7 +300,7 @@ extension ViewController {
     }
     
     func deletePlaylist(named title: String) {
-        playlists.removeValue(forKey: title)
+        library.playlists.removeValue(forKey: title)
         savePlaylists()
         
         if case .playlist(let name) = activeFilter, name == title {
@@ -314,7 +315,7 @@ extension ViewController {
     func activeFilterHeaderTitle() -> String {
         switch activeFilter {
         case .all:
-            return libraryCollection.title.uppercased()
+            return library.collection.title.uppercased()
         case .favorites:
             return "FAVORITES"
         case .playlist(let name):
@@ -331,10 +332,10 @@ extension ViewController {
         case .all:
             categoryTracks = tracksForLibraryCollection()
         case .favorites:
-            categoryTracks = tracks.filter { favoriteTracks.contains($0.url.lastPathComponent) }
+            categoryTracks = library.tracks.filter { library.favorites.contains($0.url.lastPathComponent) }
         case .playlist(let name):
-            let filenames = playlists[name] ?? []
-            categoryTracks = tracks.filter { filenames.contains($0.url.lastPathComponent) }
+            let filenames = library.playlists[name] ?? []
+            categoryTracks = library.tracks.filter { filenames.contains($0.url.lastPathComponent) }
         }
 
         // Only update player header if nothing is playing; when playing, playerHeaderLabel displays currentPlaybackContext
@@ -378,18 +379,18 @@ extension ViewController {
 
     func toggleFavorite(track: Track) {
         let filename = track.url.lastPathComponent
-        if favoriteTracks.contains(filename) {
-            favoriteTracks.remove(filename)
+        if library.favorites.contains(filename) {
+            library.favorites.remove(filename)
         } else {
-            favoriteTracks.insert(filename)
+            library.favorites.insert(filename)
         }
         var changes = listeningTelemetry.favoriteChanges ?? []
         changes.append(ListeningFavoriteChange(filename: filename,
-            timestamp: Date().timeIntervalSince1970, added: favoriteTracks.contains(filename)))
+            timestamp: Date().timeIntervalSince1970, added: library.favorites.contains(filename)))
         listeningTelemetry.favoriteChanges = Array(changes.suffix(500))
         saveListeningTelemetry()
         updateIntelligenceDetailTargets()
-        UserDefaults.standard.set(Array(favoriteTracks), forKey: "Metal_Favorites")
+        UserDefaults.standard.set(Array(library.favorites), forKey: "Metal_Favorites")
         saveSettings()
         publishWidgetRecommendations()
         tableView.reloadData()
@@ -399,7 +400,7 @@ extension ViewController {
         }
         updatePlayerFavoriteButton()
         updateRemoteFavoriteCommand()
-        if activeFilter == .all, libraryCollection == .rediscover { filterTracks() }
+        if activeFilter == .all, library.collection == .rediscover { filterTracks() }
         refreshCollectionMenus()
         updateMiniPlayerUI()
     }
@@ -420,7 +421,7 @@ extension ViewController {
 
     func updatePlayerFavoriteButton() {
         let track = currentPlaybackTrack()
-        let isFavorite = track.map { favoriteTracks.contains($0.url.lastPathComponent) } ?? false
+        let isFavorite = track.map { library.favorites.contains($0.url.lastPathComponent) } ?? false
         let icon: PlaybackIcon = isFavorite ? .heartFilled : .heartOutline
         playerFavoriteButton?.setImage(icon.image(size: 24), for: .normal)
         playerFavoriteButton?.isEnabled = track != nil
@@ -431,70 +432,10 @@ extension ViewController {
 
     // MARK: - Library Logic & Secure Import
 
-    var songsDirectoryURL: URL {
-        let fileManager = FileManager.default
-        let allFolder = metalRootDirectoryURL.appendingPathComponent("All", isDirectory: true)
-        if !fileManager.fileExists(atPath: allFolder.path) {
-            try? fileManager.createDirectory(at: allFolder, withIntermediateDirectories: true, attributes: nil)
-        }
-        return allFolder
-    }
-
-    var metalRootDirectoryURL: URL {
-        let fileManager = FileManager.default
-        guard let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            fatalError("Documents directory not available")
-        }
-        return documentsURL
-    }
-
-    var settingsFileURL: URL {
-        metalRootDirectoryURL.appendingPathComponent("settings.json")
-    }
-
-    var playlistsFileURL: URL {
-        metalRootDirectoryURL.appendingPathComponent("playlists.json")
-    }
-
-    var trackMetadataCacheFileURL: URL {
-        metalRootDirectoryURL.appendingPathComponent("track-metadata.json")
-    }
-
-    func loadTrackMetadataCache() {
-        guard let data = try? Data(contentsOf: trackMetadataCacheFileURL),
-              let cache = try? JSONDecoder().decode([String: TrackMetadataSnapshot].self, from: data) else {
-            trackMetadataCache = [:]
-            return
-        }
-        trackMetadataCache = cache
-    }
-
-    func saveTrackMetadataCache() {
-        writeJSON(trackMetadataCache, to: trackMetadataCacheFileURL)
-    }
-
-    private func migrateNestedMetalLayoutIfNeeded() {
-        let fileManager = FileManager.default
-        let nestedRoot = metalRootDirectoryURL.appendingPathComponent("Metal", isDirectory: true)
-        let nestedAll = nestedRoot.appendingPathComponent("All", isDirectory: true)
-        let audioExtensions = ["mp3", "m4a", "wav", "aac", "flac", "ogg", "wma", "aiff", "alac"]
-
-        migrateAudioFiles(from: nestedAll, to: songsDirectoryURL, extensions: audioExtensions)
-
-        for filename in ["settings.json", "playlists.json", "telemetry.json", "daily-mix-vibes.json", "track-metadata.json"] {
-            let sourceURL = nestedRoot.appendingPathComponent(filename)
-            let destinationURL = metalRootDirectoryURL.appendingPathComponent(filename)
-            if fileManager.fileExists(atPath: sourceURL.path),
-               !fileManager.fileExists(atPath: destinationURL.path) {
-                try? fileManager.moveItem(at: sourceURL, to: destinationURL)
-            }
-        }
-    }
-
     func discoverExternalAudioChanges() {
-        let folder = songsDirectoryURL
-        let documents = metalRootDirectoryURL
-        let old = observedAudioFiles
+        let folder = library.songsDirectoryURL
+        let documents = library.metalRootDirectoryURL
+        let old = library.observedAudioFiles
         let generation = libraryLoadGeneration
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let files = try? LocalAudioFiles.urls(in: folder) else { return }
@@ -510,79 +451,20 @@ extension ViewController {
     }
 
     func loadLocalTracks() {
-        let fileManager = FileManager.default
-        let songsDir = songsDirectoryURL
-        let audioExtensions = LocalAudioFiles.extensions
-
-        // Documents is shown as the Metal app folder in Files, so this becomes Metal/All.
-        if let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first {
-            let legacyDirectories = [
-                documentsURL.appendingPathComponent("Songs", isDirectory: true),
-                documentsURL.appendingPathComponent("MetalSongs", isDirectory: true),
-                documentsURL.appendingPathComponent("Metal/All", isDirectory: true)
-            ]
-
-            for directory in legacyDirectories {
-                migrateAudioFiles(from: directory, to: songsDir, extensions: audioExtensions)
-            }
-
-            if let rootFiles = try? fileManager.contentsOfDirectory(at: documentsURL, includingPropertiesForKeys: nil) {
-                for fileURL in rootFiles {
-                    if audioExtensions.contains(fileURL.pathExtension.lowercased()) {
-                        let targetURL = songsDir.appendingPathComponent(fileURL.lastPathComponent)
-                        if !fileManager.fileExists(atPath: targetURL.path) {
-                            try? fileManager.moveItem(at: fileURL, to: targetURL)
-                        }
-                    }
-                }
-            }
-        }
-
         do {
-            let audioFiles = try LocalAudioFiles.urls(in: songsDir)
-            let signatures = LocalAudioFiles.signatures(audioFiles)
-            let invalidated = Set(audioFiles.compactMap { url -> String? in
-                let id = url.lastPathComponent
-                return observedAudioFiles[id] != signatures[id] ? id : nil
-            })
-            for url in audioFiles where observedAudioFiles[url.lastPathComponent] != signatures[url.lastPathComponent] {
-                Track.invalidateArtwork(for: url)
-            }
-            observedAudioFiles = signatures
-            let liveIDs = Set(audioFiles.map(\.lastPathComponent))
-            trackImportedAt = trackImportedAt.filter { liveIDs.contains($0.key) }
-            for url in audioFiles where trackImportedAt[url.lastPathComponent] == nil {
-                // Legacy Files imports predate the explicit import journal.
-                let created = try? url.resourceValues(forKeys: [.creationDateKey]).creationDate
-                trackImportedAt[url.lastPathComponent] = min(Date().timeIntervalSince1970,
-                    created?.timeIntervalSince1970 ?? Date().timeIntervalSince1970)
-            }
-
+            let (audioFiles, invalidated, uncachedURLs) = try library.scan()
             libraryLoadGeneration += 1
             let generation = libraryLoadGeneration
             libraryMetadataTask?.cancel()
-            var uncachedURLs: [URL] = []
-            tracks = audioFiles.map { url in
-                let filename = url.lastPathComponent
-                let signature = signatures[filename].map { ($0.size, $0.modified.timeIntervalSince1970) }
-                    ?? Track.fileSignature(for: url)
-                if let cached = trackMetadataCache[filename], cached.matches(signature),
-                   cached.explicitMoodLabels != nil || url.pathExtension.lowercased() != "mp3" {
-                    return Track(url: url, metadata: cached)
-                }
-                uncachedURLs.append(url)
-                return Track(url: url)
-            }
-            tracks.sort { $0.title.localizedCompare($1.title) == .orderedAscending }
             refreshIntelligenceIndex(files: audioFiles, invalidated: invalidated)
 
             filterTracks()
             if playbackQueue.isEmpty {
                 playbackSource = .library
-                playbackQueue = tracks
+                playbackQueue = library.tracks
             }
             prepareAudioVibes()
-            for track in tracks { Track.prepareThumbnail(for: track.url, visible: false) }
+            for track in library.tracks { Track.prepareThumbnail(for: track.url, visible: false) }
             rebuildFiltersRow()
             saveSettings()
 
@@ -591,7 +473,7 @@ extension ViewController {
                     var loaded: [String: TrackMetadataSnapshot] = [:]
                     for url in uncachedURLs {
                         guard !Task.isCancelled else { return }
-                        loaded[url.lastPathComponent] = await Track.loadMetadata(for: url)
+                        loaded[url.lastPathComponent] = await Track.loadMetadata(for: url, parseMood: PulseMood.explicitLabels)
                     }
                     await MainActor.run {
                         guard let self, generation == self.libraryLoadGeneration else { return }
@@ -616,16 +498,8 @@ extension ViewController {
             currentQueue.indices.contains(index) ? currentQueue[index].url.lastPathComponent : nil
         }
 
-        trackMetadataCache.merge(loaded) { _, new in new }
-        let liveFilenames = Set(tracks.map { $0.url.lastPathComponent })
-        trackMetadataCache = trackMetadataCache.filter { liveFilenames.contains($0.key) }
-        saveTrackMetadataCache()
-
-        tracks = tracks.map { track in
-            Track(url: track.url, metadata: trackMetadataCache[track.url.lastPathComponent])
-        }
-        tracks.sort { $0.title.localizedCompare($1.title) == .orderedAscending }
-        let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+        library.mergeMetadata(loaded)
+        let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         playbackQueue = playbackQueue.compactMap { byID[$0.url.lastPathComponent] }
         filterTracks()
 
@@ -681,7 +555,7 @@ extension ViewController {
         let seed = UInt64(max(0, now.timeIntervalSince1970 / MetalWidgetBridge.recommendationInterval))
         let work = intelligenceRankingWork(from: vibeCandidates(now: now), previousTrackID: playing,
             recentTrackIDs: recent, reservedTrackIDs: [], previousUpcoming: [], seed: seed, mode: vibe, date: now)
-        let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         let pipeline = widgetPublicationQueue
         pipeline.async { [weak self] in
             let previous = MetalWidgetBridge.load()?.tracks.map(\.id) ?? []
@@ -729,20 +603,6 @@ extension ViewController {
         }
     }
 
-    private func migrateAudioFiles(from sourceDirectory: URL, to destinationDirectory: URL, extensions: [String]) {
-        let fileManager = FileManager.default
-        guard sourceDirectory.standardizedFileURL != destinationDirectory.standardizedFileURL,
-              let files = try? fileManager.contentsOfDirectory(at: sourceDirectory, includingPropertiesForKeys: nil) else {
-            return
-        }
-
-        for fileURL in files where extensions.contains(fileURL.pathExtension.lowercased()) {
-            let targetURL = destinationDirectory.appendingPathComponent(fileURL.lastPathComponent)
-            guard !fileManager.fileExists(atPath: targetURL.path) else { continue }
-            try? fileManager.moveItem(at: fileURL, to: targetURL)
-        }
-    }
-
     @objc func importMusicButtonTapped() {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item, .data, .audio], asCopy: true)
         picker.delegate = self
@@ -764,42 +624,26 @@ extension ViewController {
             } else { showToast(message: "Unable to read lyrics file", success: false) }
             return
         }
-        let songsDir = songsDirectoryURL
-
-        libraryImportQueue.async { [weak self] in
-            var imported = Set<String>()
-            for url in urls {
-                let shouldAccess = url.startAccessingSecurityScopedResource()
-                defer { if shouldAccess { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let destination = try LocalAudioFiles.copy(url, into: songsDir)
-                    imported.insert(destination.lastPathComponent)
-                } catch {
-                    print("Failed to import audio: \(error)")
-                }
+        library.importFiles(urls) { [weak self] completed in
+            guard let self else { return }
+            guard !completed.isEmpty else {
+                self.showToast(message: "Could not import music", success: false)
+                return
             }
-            let completed = imported
-            DispatchQueue.main.async {
-                guard let self else { return }
-                guard !completed.isEmpty else {
-                    self.showToast(message: "Could not import music", success: false)
-                    return
-                }
-                let now = Date().timeIntervalSince1970
-                for id in completed where self.trackImportedAt[id] == nil { self.trackImportedAt[id] = now }
-                self.loadLocalTracks()
-                IntelligenceBackgroundAnalysis.shared.didImport(completed)
-                self.showToast(message: "Imported \(completed.count) song(s)", success: true)
-            }
+            let now = Date().timeIntervalSince1970
+            for id in completed where self.library.importedAt[id] == nil { self.library.importedAt[id] = now }
+            self.loadLocalTracks()
+            IntelligenceBackgroundAnalysis.shared.didImport(completed)
+            self.showToast(message: "Imported \(completed.count) song(s)", success: true)
         }
     }
 
     func removeFromPlaylist(track: Track, name: String) {
-        var list = playlists[name] ?? []
+        var list = library.playlists[name] ?? []
         let filename = track.url.lastPathComponent
         if let idx = list.firstIndex(of: filename) {
             list.remove(at: idx)
-            playlists[name] = list
+            library.playlists[name] = list
             savePlaylists()
             filterTracks()
             showToast(message: "Removed from \(name)", success: true)
@@ -844,10 +688,10 @@ extension ViewController {
             return playing
         } else if let index = currentTrackIndex, currentQueue.indices.contains(index) {
             return currentQueue[index]
-        } else if let lastFile = persistedSettings.lastTrackFile, let saved = tracks.first(where: { $0.url.lastPathComponent == lastFile }) {
+        } else if let lastFile = persistedSettings.lastTrackFile, let saved = library.tracks.first(where: { $0.url.lastPathComponent == lastFile }) {
             return saved
         } else {
-            return filteredTracks.first ?? tracks.first
+            return filteredTracks.first ?? library.tracks.first
         }
     }
 
@@ -864,7 +708,7 @@ extension ViewController {
     }
 
     private func updateMiniFavoriteButton(for track: Track?) {
-        let isFavorite = track.map { favoriteTracks.contains($0.url.lastPathComponent) } ?? false
+        let isFavorite = track.map { library.favorites.contains($0.url.lastPathComponent) } ?? false
         let icon: PlaybackIcon = isFavorite ? .heartFilled : .heartOutline
         miniFavoriteButton?.setImage(icon.image(size: 22), for: .normal)
         miniFavoriteButton?.isEnabled = track != nil
@@ -883,7 +727,7 @@ extension ViewController {
 
     func updateMiniPlayerUI() {
         updatePulsePlayButton()
-        guard !tracks.isEmpty else {
+        guard !library.tracks.isEmpty else {
             miniTitleLabel?.text = "No Tracks Loaded"
             miniArtistLabel?.text = "Import music files to begin"
             miniPlayPauseButton?.isEnabled = false
@@ -955,7 +799,7 @@ extension ViewController {
             : secondaryTextColor()
         let controlsColor = useArtworkBackground ? UIColor.white : primaryTextColor()
         miniPlayPauseButton?.tintColor = controlsColor
-        let isFavorite = miniPlayerTrack().map { favoriteTracks.contains($0.url.lastPathComponent) } ?? false
+        let isFavorite = miniPlayerTrack().map { library.favorites.contains($0.url.lastPathComponent) } ?? false
         miniFavoriteButton?.tintColor = isFavorite ? primaryButtonColor() : controlsColor
     }
 

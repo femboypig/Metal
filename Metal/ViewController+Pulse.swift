@@ -1,3 +1,4 @@
+import Library
 import UIKit
 import AVFoundation
 import SwiftUI
@@ -100,7 +101,7 @@ extension ViewController {
     private func applyVibeCustomization(_ vibe: PulseVibe, draft: PulseCustomization) async {
         if draft.language != nil {
             do {
-                let evidence = try await VibeLanguageIndex.shared.catalog(tracks.map(\.url))
+                let evidence = try await VibeLanguageIndex.shared.catalog(library.tracks.map(\.url))
                 try Task.checkCancellation()
                 pulseLyricEvidence.merge(evidence) { current, scanned in
                     current.containsLyrics || current.language != nil ? current : scanned
@@ -166,7 +167,7 @@ extension ViewController {
             queue.indices.contains($0) && queue[$0].url.lastPathComponent == persistedSettings.lastTrackFile
         } ?? false
         return PulseHeroState(hasPlayer: audioPlayer != nil || restorableTrack, isVibe: playbackSource == .pulseVibe,
-            isPlaying: audioPlayer?.isPlaying == true, hasTracks: !tracks.isEmpty)
+            isPlaying: audioPlayer?.isPlaying == true, hasTracks: !library.tracks.isEmpty)
     }
 
     func updatePulsePlayButton() {
@@ -337,12 +338,12 @@ extension ViewController {
                 weight: aidj.isTransitioning ? player.volume * player.volume : 1, bpm: bpm)
         }
         if players.count == 2, let aURL = players[0].url, let bURL = players[1].url,
-           let a = tracks.first(where: { $0.url == aURL }), let b = tracks.first(where: { $0.url == bURL }) {
+           let a = library.tracks.first(where: { $0.url == aURL }), let b = library.tracks.first(where: { $0.url == bURL }) {
             let sum = sources.reduce(Float(0)) { $0 + $1.weight }
             let fraction = sum > 0 ? CGFloat(sources.last!.weight / sum) : 0
             myWaveView.setThemeColor(interpolateColor(from: pulseColor(for: a), to: pulseColor(for: b), progress: fraction))
         }
-        if players.count == 1, let url = players[0].url, let track = tracks.first(where: { $0.url == url }) {
+        if players.count == 1, let url = players[0].url, let track = library.tracks.first(where: { $0.url == url }) {
             myWaveView.setThemeColor(pulseColor(for: track))
         }
         pulseSamplePending = true
@@ -447,13 +448,13 @@ extension ViewController {
         setPlayerPresented(false, animated: false)
         setLibraryCollapsed(true, animated: false)
         if autoplay {
-            if tracks.isEmpty { showToast(message: "Import music to play Your Vibe", success: false) }
+            if library.tracks.isEmpty { showToast(message: "Import music to play Your Vibe", success: false) }
             else { activatePulseVibe() }
         }
     }
 
     func activatePulseVibe(preferredTrack: Track? = nil, onStarted: (() -> Void)? = nil) {
-        guard !tracks.isEmpty else { return }
+        guard !library.tracks.isEmpty else { return }
         updateIntelligenceActivity()
         let current = currentPlaybackTrack()
         let snapshot = playbackQueueSnapshot()
@@ -462,7 +463,7 @@ extension ViewController {
             : Array(snapshot.trackIDs.dropFirst((snapshot.currentIndex ?? -1) + 1))
         let recent = wasPulse ? mixSessionRecentIDs : []
         let seedTrack = preferredTrack ?? current
-        let reserved = tracks.count > 1 || preferredTrack != nil
+        let reserved = library.tracks.count > 1 || preferredTrack != nil
             ? Set(seedTrack.map { [$0.url.lastPathComponent] } ?? []) : []
         let request = UUID()
         pulseActivationRequest = request
@@ -476,7 +477,7 @@ extension ViewController {
                 guard let self, self.pulseActivationRequest == request else { return }
                 self.pulseActivationRequest = nil
                 guard self.pulseVibe == context.vibe, self.pulseCustomization == context.customization else { return }
-                let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
+                let byID = Dictionary(self.library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
                 let first = preferredTrack.flatMap { track -> [Track]? in
                     let id = track.url.lastPathComponent
                     guard let playable = byID[id],
@@ -485,7 +486,7 @@ extension ViewController {
                 } ?? []
                 let selection = first + ids.compactMap { byID[$0] }
                 guard !selection.isEmpty else {
-                    if !self.tracks.isEmpty { self.showToast(message: "No matching tracks for this vibe yet", success: false) }
+                    if !self.library.tracks.isEmpty { self.showToast(message: "No matching tracks for this vibe yet", success: false) }
                     return
                 }
                 self.publishPulseRanking(context, selected: ids)
@@ -534,7 +535,7 @@ extension ViewController {
         guard UIApplication.shared.applicationState == .active,
               presentedViewController == nil, activeSheetView == nil,
               !searchBar.searchTextField.isFirstResponder, !isCarouselAnimating,
-              tracks.count > 1 else { return true }
+              library.tracks.count > 1 else { return true }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastMixShakeTime > 1.6 else { return true }
         lastMixShakeTime = now

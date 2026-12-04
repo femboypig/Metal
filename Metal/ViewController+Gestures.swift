@@ -1,3 +1,4 @@
+import Library
 #if canImport(Core)
 import Core
 #endif
@@ -15,7 +16,7 @@ extension ViewController {
     
     @objc func handleSwipe(_ gesture: UISwipeGestureRecognizer) {
         let categories: [FilterCategory] = [.all, .favorites]
-            + playlists.keys.sorted().map { .playlist($0) }
+            + library.playlists.keys.sorted().map { .playlist($0) }
         guard let currentIndex = categories.firstIndex(of: activeFilter) else { return }
         
         if gesture.direction == .left {
@@ -344,10 +345,10 @@ extension ViewController {
     func loadPlaybackState() {
         isRestoringPersistentState = true
         if let savedQueue = persistedSettings.queue {
-            let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+            let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
             let restored = savedQueue.restored(availableIDs: Set(byID.keys), currentTrackID: persistedSettings.lastTrackFile)
             playbackQueue = restored.ids.compactMap { byID[$0] }
-            if playbackQueue.isEmpty { playbackQueue = tracks }
+            if playbackQueue.isEmpty { playbackQueue = library.tracks }
             let savedSource = ListeningSource(rawValue: savedQueue.source) ?? .library
             playbackSource = savedSource.restoredPlaybackSource
             vibeSeedFilename = savedQueue.seedTrackID.flatMap { byID[$0] == nil ? nil : $0 }

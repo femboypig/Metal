@@ -71,7 +71,7 @@ jobs:
           "$RUNNER_TEMP/daily-mix-checks"
           xcrun swiftc -package-name modules Metal/DailyMixEngine.swift Metal/Modules/Core/QueueSnapshot.swift Metal/MixSessionEngine.swift Tests/MixSessionChecks.swift -o "$RUNNER_TEMP/mix-session-checks"
           "$RUNNER_TEMP/mix-session-checks"
-          xcrun swiftc -package-name modules Metal/Modules/Core/ListeningEvent.swift Metal/LibraryCollectionEngine.swift Metal/DailyMixEngine.swift Metal/Modules/Core/QueueSnapshot.swift Metal/MixSessionEngine.swift Tests/LegacyDailyMixRanking.swift Tests/LibraryCollectionChecks.swift -o "$RUNNER_TEMP/library-collection-checks"
+          xcrun swiftc -package-name modules Metal/Modules/Core/ListeningEvent.swift Metal/Modules/Library/Collections.swift Metal/DailyMixEngine.swift Metal/Modules/Core/QueueSnapshot.swift Metal/MixSessionEngine.swift Tests/LegacyDailyMixRanking.swift Tests/LibraryCollectionChecks.swift -o "$RUNNER_TEMP/library-collection-checks"
           "$RUNNER_TEMP/library-collection-checks"
           xcrun swiftc -package-name modules Metal/Modules/Core/Files.swift Metal/Modules/Core/ListeningEvent.swift Tests/ListeningHistoryChecks.swift -o "$RUNNER_TEMP/listening-history-checks"
           "$RUNNER_TEMP/listening-history-checks"

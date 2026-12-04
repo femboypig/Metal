@@ -9,28 +9,28 @@ import CryptoKit
 import ImageIO
 
 extension Notification.Name {
-    static let metalTrackArtworkDidLoad = Notification.Name("MetalTrackArtworkDidLoad")
+    package static let metalTrackArtworkDidLoad = Notification.Name("MetalTrackArtworkDidLoad")
 }
 
-struct TrackMetadataSnapshot: Codable, Equatable {
-    let fileSize: Int
-    let modificationDate: TimeInterval
-    let title: String
-    let artist: String
-    let duration: TimeInterval
-    var explicitMoodLabels: [String]?
+package struct TrackMetadataSnapshot: Codable, Equatable {
+    package let fileSize: Int
+    package let modificationDate: TimeInterval
+    package let title: String
+    package let artist: String
+    package let duration: TimeInterval
+    package var explicitMoodLabels: [String]?
 
-    func matches(_ signature: (fileSize: Int, modificationDate: TimeInterval)) -> Bool {
+    package func matches(_ signature: (fileSize: Int, modificationDate: TimeInterval)) -> Bool {
         fileSize == signature.fileSize && modificationDate == signature.modificationDate
     }
 }
 
-struct Track {
-    let url: URL
-    var title: String
-    var artist: String
-    var duration: TimeInterval
-    let explicitMoodLabels: [String]
+package struct Track {
+    package let url: URL
+    package var title: String
+    package var artist: String
+    package var duration: TimeInterval
+    package let explicitMoodLabels: [String]
 
     private static let artworkCache: NSCache<NSURL, UIImage> = {
         let cache = NSCache<NSURL, UIImage>()
@@ -77,21 +77,21 @@ struct Track {
         return directory
     }()
 
-    var cachedArtwork: UIImage? { Self.artworkCache.object(forKey: url as NSURL) }
-    var cachedThumbnail: UIImage? { Self.thumbnailCache.object(forKey: url as NSURL) }
+    package var cachedArtwork: UIImage? { Self.artworkCache.object(forKey: url as NSURL) }
+    package var cachedThumbnail: UIImage? { Self.thumbnailCache.object(forKey: url as NSURL) }
 
-    var presentationArtwork: UIImage? {
+    package var presentationArtwork: UIImage? {
         if let cachedArtwork { return cachedArtwork }
         Self.prepareArtwork(for: url)
         return cachedThumbnail
     }
 
     // Widget generation runs on its own utility queue.
-    var artwork: UIImage? {
+    package var artwork: UIImage? {
         cachedArtwork ?? Self.extractArtwork(from: url)
     }
 
-    init(url: URL, metadata: TrackMetadataSnapshot? = nil) {
+    package init(url: URL, metadata: TrackMetadataSnapshot? = nil) {
         self.url = url
         self.title = metadata?.title ?? url.deletingPathExtension().lastPathComponent
         self.artist = metadata?.artist ?? "Unknown Artist"
@@ -99,7 +99,7 @@ struct Track {
         self.explicitMoodLabels = metadata?.explicitMoodLabels ?? []
     }
 
-    static func fileSignature(for url: URL) -> (fileSize: Int, modificationDate: TimeInterval) {
+    package static func fileSignature(for url: URL) -> (fileSize: Int, modificationDate: TimeInterval) {
         let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         return (
             values?.fileSize ?? -1,
@@ -107,7 +107,7 @@ struct Track {
         )
     }
 
-    static func loadMetadata(for url: URL) async -> TrackMetadataSnapshot {
+    package static func loadMetadata(for url: URL, parseMood: (String) -> [String]) async -> TrackMetadataSnapshot {
         let signature = fileSignature(for: url)
         let asset = AVURLAsset(url: url)
         var title = url.deletingPathExtension().lastPathComponent
@@ -125,7 +125,7 @@ struct Track {
             if url.pathExtension.lowercased() == "mp3" {
                 for item in ((try? await asset.load(.metadata)) ?? []) where isID3Mood(item) {
                     if let text = try? await item.load(.stringValue) {
-                        moodLabels.formUnion(PulseMood.explicitLabels(text))
+                        moodLabels.formUnion(parseMood(text))
                     }
                 }
             }
@@ -148,7 +148,7 @@ struct Track {
             let metadata = asset.commonMetadata
             if url.pathExtension.lowercased() == "mp3" {
                 for item in asset.metadata where isID3Mood(item) {
-                    if let text = item.stringValue { moodLabels.formUnion(PulseMood.explicitLabels(text)) }
+                    if let text = item.stringValue { moodLabels.formUnion(parseMood(text)) }
                 }
             }
             for item in metadata {
@@ -180,7 +180,7 @@ struct Track {
         )
     }
 
-    static func prepareArtwork(for url: URL) {
+    package static func prepareArtwork(for url: URL) {
         let nsURL = url as NSURL
         artworkLock.lock()
         defer { artworkLock.unlock() }
@@ -204,11 +204,11 @@ struct Track {
         }
     }
 
-    static func preheatArtwork(for urls: [URL]) {
+    package static func preheatArtwork(for urls: [URL]) {
         urls.forEach(prepareArtwork(for:))
     }
 
-    static func prepareThumbnail(for url: URL, visible: Bool = true) {
+    package static func prepareThumbnail(for url: URL, visible: Bool = true) {
         let key = url as NSURL
         artworkLock.lock()
         defer { artworkLock.unlock() }
@@ -266,7 +266,7 @@ struct Track {
         }
     }
 
-    static func invalidateArtwork(for url: URL) {
+    package static func invalidateArtwork(for url: URL) {
         artworkLock.lock()
         defer { artworkLock.unlock() }
         artworkRequests[url] = nil

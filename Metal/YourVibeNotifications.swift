@@ -1,3 +1,4 @@
+import Library
 import Foundation
 import UIKit
 import UserNotifications
@@ -38,7 +39,7 @@ final class YourVibeNotifications {
     }
 
     func update(for owner: ViewController) {
-        guard !owner.tracks.isEmpty else {
+        guard !owner.library.tracks.isEmpty else {
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
             return
         }
@@ -58,7 +59,7 @@ final class YourVibeNotifications {
             @unknown default:
                 return
             }
-            guard let owner, !owner.tracks.isEmpty,
+            guard let owner, !owner.library.tracks.isEmpty,
                   !(await center.pendingNotificationRequests()).contains(where: { $0.identifier == identifier }) else { return }
 
             let defaults = UserDefaults.standard
@@ -88,7 +89,7 @@ final class YourVibeNotifications {
                     continuation.resume(returning: match)
                 }
             }
-            guard let mode, owner.libraryLoadGeneration == revision, !owner.tracks.isEmpty else { return }
+            guard let mode, owner.libraryLoadGeneration == revision, !owner.library.tracks.isEmpty else { return }
             let content = UNMutableNotificationContent()
             let copy = mode.invitationCopy
             content.title = copy.title

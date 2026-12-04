@@ -1,3 +1,4 @@
+import Library
 #if canImport(Core)
 import Core
 #endif
@@ -158,7 +159,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var playerDislikeButton: UIButton!
     
     // Playback State & Audio Player
-    var tracks: [Track] = []
+    let library = Library.Store()
     var filteredTracks: [Track] = []
     var playbackQueue: [Track] = []
     var currentPlaybackContext: String = "ALL SONGS"
@@ -195,7 +196,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pendingPlaybackLoad: DispatchWorkItem?
     let playbackLoadQueue = DispatchQueue(label: "metal.playback.load", qos: .userInitiated)
     var libraryMetadataTask: Task<Void, Never>?
-    let libraryImportQueue = DispatchQueue(label: "metal.library.import", qos: .userInitiated)
     var lastMixExtensionAttempt: String?
     weak var queueSheetTable: UITableView?
     weak var queueSheetCountLabel: UILabel?
@@ -232,9 +232,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var telemetrySessionListeningSeconds: TimeInterval = 0
     var audioVibeCache: [String: CachedAudioVibe] = [:]
     let audioVibeAnalyzer = AudioVibeAnalyzer()
-    var trackMetadataCache: [String: TrackMetadataSnapshot] = [:]
     var libraryLoadGeneration = 0
-    var observedAudioFiles: [String: LocalAudioFiles.Signature] = [:]
     var widgetPublishWorkItem: DispatchWorkItem?
     var preparedPlayer: AVAudioPlayer?
     var preparedPlayerURL: URL?
@@ -252,8 +250,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     let aidj = AIDJTransitionCoordinator()
     
     // Favorites & Playlists Local Data Store
-    var favoriteTracks: Set<String> = []
-    var playlists: [String: [String]] = [:] // mapping Playlist Name -> Track Filenames
     
     enum FilterCategory: Equatable {
         case all
@@ -261,8 +257,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         case playlist(String)
     }
     var activeFilter: FilterCategory = .all
-    var libraryCollection: LibraryCollection = .all
-    var trackImportedAt: [String: TimeInterval] = [:]
     
     var isShuffleEnabled = false {
         didSet {

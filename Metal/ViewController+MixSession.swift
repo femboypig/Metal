@@ -1,3 +1,4 @@
+import Library
 #if canImport(Core)
 import Core
 #endif
@@ -40,7 +41,7 @@ extension ViewController {
     }
 
     func shakeTrackVibeIfVisible() {
-        guard isPlayerPageVisible, playbackSource == .trackVibe, tracks.count > 1,
+        guard isPlayerPageVisible, playbackSource == .trackVibe, library.tracks.count > 1,
               UIApplication.shared.applicationState == .active, presentedViewController == nil,
               activeSheetView == nil, !isCarouselAnimating,
               ProcessInfo.processInfo.systemUptime - lastMixShakeTime > 1.6 else { return }
@@ -107,13 +108,13 @@ extension ViewController {
                 previousUpcoming: pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max), limit: 3,
                 personalization: adjustments, useModeAudioTarget: options.activity == nil,
                 allowUnfamiliarCandidates: pulseVibe == .discover || options.language != nil)
-            let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
+            let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
             return ids.compactMap { byID[$0] }
         }
         let ids = MixSessionEngine.nextTracks(from: candidates, seedTrackID: seedID,
             previousTrackID: previousID, recentTrackIDs: mixSessionRecentIDs,
             reservedTrackIDs: reserved.union(seedID.map { [$0] } ?? []), randomSeed: UInt64.random(in: .min ... .max))
-        let byID = Dictionary(tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byID[$0] }
     }
 
@@ -128,7 +129,7 @@ extension ViewController {
         guard remaining.count <= minimumUpcoming else { return }
         let reserved = Set(remaining.map { playbackQueue[$0].url.lastPathComponent } + [current.url.lastPathComponent])
         let lastEvent = listeningTelemetry.sessions?.last?.timestamp ?? 0
-        let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(tracks.count)|\(audioVibeCache.count)|\(lastEvent)|\(intelligenceAnalyses.count)|\(pulseVibe.rawValue)"
+        let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(library.tracks.count)|\(audioVibeCache.count)|\(lastEvent)|\(intelligenceAnalyses.count)|\(pulseVibe.rawValue)"
         guard lastMixExtensionAttempt != attempt else { return }
         if !remaining.isEmpty {
             guard pulseContinuationRequest == nil else { return }
@@ -168,7 +169,7 @@ extension ViewController {
         let source = current.url.lastPathComponent
         let historyEnd = listeningTelemetry.sessions?.last?.timestamp
         let favoriteVersion = listeningTelemetry.favoriteChanges?.last?.timestamp
-        let libraryCount = tracks.count
+        let libraryCount = library.tracks.count
         let shuffle = isShuffleEnabled
         let playbackSource = self.playbackSource
         let work = continuousRankingWork(current: source, reserved: reserved)
@@ -181,7 +182,7 @@ extension ViewController {
                       self.currentPlaybackTrack()?.url == current.url,
                       self.playbackQueue.map(\.url) == queue, self.mixPlaybackOrder == order,
                       self.isShuffleEnabled == shuffle, self.mixPosition(in: order) == position,
-                      self.tracks.count == libraryCount, self.sleepFadeTimer == nil,
+                      self.library.tracks.count == libraryCount, self.sleepFadeTimer == nil,
                       !self.isRepeatEnabled, !self.isUpdatingMixQueue, !self.aidj.isTransitioning,
                       !self.isCarouselAnimating, !self.isCoverDragging,
                       self.listeningTelemetry.sessions?.last?.timestamp == historyEnd,
@@ -189,7 +190,7 @@ extension ViewController {
                     self.lastMixExtensionAttempt = nil
                     return
                 }
-                let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+                let byID = Dictionary(self.library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
                 self.publishPulseRanking(context, selected: ids)
                 self.isUpdatingMixQueue = true
                 self.appendMixTracks(ids.compactMap { byID[$0] }, order: order, position: position)
@@ -228,7 +229,7 @@ extension ViewController {
                 self.pulseContinuationRequest = nil
                 guard self.stillMatchesMix(source, context: context),
                       self.currentPlaybackTrack()?.url == current.url else { return }
-                let byID = Dictionary(self.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+                let byID = Dictionary(self.library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
                 let additions = ids.compactMap { byID[$0] }.filter { $0.url != current.url }
                 self.publishPulseRanking(context, selected: additions.map { $0.url.lastPathComponent })
                 self.installMixUpcoming(additions, current: current)

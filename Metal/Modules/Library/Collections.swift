@@ -3,10 +3,10 @@ import Core
 #endif
 import Foundation
 
-enum LibraryCollection: String, CaseIterable {
+package enum LibraryCollection: String, CaseIterable {
     case all, recentlyAdded, unheard, rediscover
 
-    var title: String {
+    package var title: String {
         switch self {
         case .all: return "All Songs"
         case .recentlyAdded: return "Recently Added"
@@ -15,7 +15,7 @@ enum LibraryCollection: String, CaseIterable {
         }
     }
 
-    var symbol: String {
+    package var symbol: String {
         switch self {
         case .all: return "music.note.list"
         case .recentlyAdded: return "clock"
@@ -25,22 +25,32 @@ enum LibraryCollection: String, CaseIterable {
     }
 }
 
-struct LibraryCollectionItem {
-    let id: String
-    let title: String
-    let duration: TimeInterval
-    let importedAt: TimeInterval
-    let isFavorite: Bool
-    let listening: TrackListeningTelemetry
+package struct LibraryCollectionItem {
+    package let id: String
+    package let title: String
+    package let duration: TimeInterval
+    package let importedAt: TimeInterval
+    package let isFavorite: Bool
+    package let listening: TrackListeningTelemetry
+
+    package init(id: String, title: String, duration: TimeInterval, importedAt: TimeInterval,
+                 isFavorite: Bool, listening: TrackListeningTelemetry) {
+        self.id = id
+        self.title = title
+        self.duration = duration
+        self.importedAt = importedAt
+        self.isFavorite = isFavorite
+        self.listening = listening
+    }
 }
 
-enum LibraryCollectionEngine {
-    static func hasMeaningfulListen(_ stats: TrackListeningTelemetry, duration: TimeInterval) -> Bool {
+package enum LibraryCollectionEngine {
+    package static func hasMeaningfulListen(_ stats: TrackListeningTelemetry, duration: TimeInterval) -> Bool {
         let threshold = duration > 0 ? min(30, duration * 0.5) : 30
         return stats.completedPlays > 0 || stats.totalListeningSeconds >= threshold
     }
 
-    static func isRediscovery(_ stats: TrackListeningTelemetry, duration: TimeInterval,
+    package static func isRediscovery(_ stats: TrackListeningTelemetry, duration: TimeInterval,
                               isFavorite: Bool, now: TimeInterval) -> Bool {
         guard hasMeaningfulListen(stats, duration: duration), let lastPlayed = stats.lastPlayedAt,
               now - lastPlayed >= 14 * 86_400 else { return false }
@@ -50,7 +60,7 @@ enum LibraryCollectionEngine {
         return isFavorite || (stats.completedPlays >= 2 && completionRate >= 0.5) || stats.manualSelections >= 3
     }
 
-    static func select(from items: [LibraryCollectionItem], collection: LibraryCollection,
+    package static func select(from items: [LibraryCollectionItem], collection: LibraryCollection,
                        now: TimeInterval) -> [String] {
         let selected: [LibraryCollectionItem]
         switch collection {

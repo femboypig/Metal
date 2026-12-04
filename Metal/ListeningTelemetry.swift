@@ -1,3 +1,4 @@
+import Library
 import Core
 //
 //  ListeningTelemetry.swift
@@ -9,7 +10,7 @@ import AVFoundation
 
 extension ViewController {
     var telemetryFileURL: URL {
-        metalRootDirectoryURL.appendingPathComponent("telemetry.json")
+        library.metalRootDirectoryURL.appendingPathComponent("telemetry.json")
     }
 
     func loadListeningTelemetry() {
@@ -64,7 +65,7 @@ extension ViewController {
         intelligenceReplayTarget = nil
         intelligenceSessionVibe = playbackSource == .pulseVibe ? pulseVibe.rawValue : nil
         telemetrySessionWasManual = pendingManualSelection == filename
-        telemetrySessionFavoriteAtStart = favoriteTracks.contains(filename)
+        telemetrySessionFavoriteAtStart = library.favorites.contains(filename)
         pendingManualSelection = nil
         telemetrySessionMixID = isContinuousMix ? mixSessionID : nil
         pendingListeningEndReason = .selection
@@ -147,7 +148,7 @@ extension ViewController {
             source: telemetrySessionSource, reason: endReason, duration: telemetrySessionDuration,
             startedAt: started.timeIntervalSince1970, mixID: telemetrySessionMixID,
             manuallySelected: telemetrySessionWasManual,
-            favorited: favoriteTracks.contains(filename) && !telemetrySessionFavoriteAtStart
+            favorited: library.favorites.contains(filename) && !telemetrySessionFavoriteAtStart
         )
         event.uniqueListenedSeconds = intelligenceCoverage.uniqueSeconds
         event.seeks = intelligenceSeeks.isEmpty ? nil : intelligenceSeeks
@@ -168,7 +169,7 @@ extension ViewController {
         saveListeningTelemetry()
         updateIntelligenceDetailTargets()
         publishWidgetRecommendations()
-        if activeFilter == .all, libraryCollection != .all { filterTracks() }
+        if activeFilter == .all, library.collection != .all { filterTracks() }
         refreshCollectionMenus()
     }
 

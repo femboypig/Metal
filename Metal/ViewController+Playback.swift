@@ -1,3 +1,4 @@
+import Library
 #if canImport(Core)
 import Core
 #endif
@@ -116,12 +117,12 @@ extension ViewController {
         if !playbackQueue.isEmpty {
             return playbackQueue
         }
-        return !filteredTracks.isEmpty ? filteredTracks : tracks
+        return !filteredTracks.isEmpty ? filteredTracks : library.tracks
     }
 
     func currentPlaybackTrack() -> Track? {
         guard let url = audioPlayer?.url else { return nil }
-        return tracks.first { $0.url == url }
+        return library.tracks.first { $0.url == url }
     }
 
     func updateRemoteFavoriteCommand() {
@@ -132,14 +133,14 @@ extension ViewController {
             return
         }
         command.isEnabled = true
-        command.isActive = favoriteTracks.contains(track.url.lastPathComponent)
+        command.isActive = library.favorites.contains(track.url.lastPathComponent)
     }
 
     // MARK: - Playback Core Engine
 
     func playTrackFromWidget(_ request: MetalWidgetPlaybackRequest) {
         let vibe = request.vibe.flatMap(PulseVibe.init(rawValue:)) ?? .forYou
-        let track = tracks.first { $0.url.lastPathComponent == request.filename }
+        let track = library.tracks.first { $0.url.lastPathComponent == request.filename }
         if let track {
             let signature = Track.fileSignature(for: track.url)
             if request.matches(fileSize: signature.fileSize, modificationDate: signature.modificationDate) {

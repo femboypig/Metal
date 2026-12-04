@@ -6,10 +6,12 @@ let package = Package(
     platforms: [.iOS(.v15), .macOS(.v14)],
     products: [
         .library(name: "Core", targets: ["Core"]),
+        .library(name: "Library", targets: ["Library"]),
         .library(name: "Bridge", targets: ["Bridge"])
     ],
     targets: [
         .target(name: "Core", path: "Core"),
+        .target(name: "Library", dependencies: ["Core"], path: "Library"),
         .target(name: "Bridge", path: "Bridge")
     ]
 )

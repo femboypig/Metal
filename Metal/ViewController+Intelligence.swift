@@ -1,3 +1,4 @@
+import Library
 #if canImport(Core)
 import Core
 #endif
@@ -7,7 +8,7 @@ import BackgroundTasks
 
 extension ViewController {
     func ensureIntelligenceLibrarySubmitted() {
-        guard !tracks.isEmpty, intelligenceIndexer.snapshot().submittedFiles == 0 else { return }
+        guard !library.tracks.isEmpty, intelligenceIndexer.snapshot().submittedFiles == 0 else { return }
         refreshIntelligenceIndex()
     }
 
@@ -15,7 +16,7 @@ extension ViewController {
         intelligenceLibraryError = nil
         intelligenceIndexGeneration += 1
         let generation = intelligenceIndexGeneration
-        let library = files ?? tracks.map(\.url)
+        let library = files ?? self.library.tracks.map(\.url)
         let byID = Dictionary(library.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         let retained = Set(byID.keys).subtracting(invalidated)
         intelligenceAnalyses = intelligenceAnalyses.filter { retained.contains($0.key) }
@@ -24,7 +25,7 @@ extension ViewController {
         var seen = Set<String>()
         let engaged = (listeningTelemetry.sessions ?? []).reversed().lazy
             .filter { MetalIntelligence.reward($0) != 0 }.map(\.filename).prefix(120)
-        let ordered = favoriteTracks.sorted() + Array(engaged)
+        let ordered = library.favorites.sorted() + Array(engaged)
         let urls = (ordered + library.map(\.lastPathComponent)).compactMap { id in
             seen.insert(id).inserted ? byID[id] : nil
         }
@@ -55,7 +56,7 @@ extension ViewController {
 
     func updateIntelligenceDetailTargets(library: Set<String>? = nil) {
         let targets = IntelligenceDetailTargets.select(
-            library: library ?? Set(tracks.map { $0.url.lastPathComponent }), favorites: favoriteTracks,
+            library: library ?? Set(self.library.tracks.map { $0.url.lastPathComponent }), favorites: library.favorites,
             events: listeningTelemetry.sessions ?? [])
         let defaults = UserDefaults.standard
         let previous = defaults.data(forKey: IntelligenceDetailTargets.storageKey)
@@ -71,7 +72,7 @@ extension ViewController {
         if let document {
             Task(priority: .utility) { [weak self] in
                 let evidence = await VibeLanguageIndex.shared.record(document, at: track.url)
-                guard let self, self.tracks.contains(where: { $0.url == track.url }) else { return }
+                guard let self, self.library.tracks.contains(where: { $0.url == track.url }) else { return }
                 self.pulseLyricEvidence[id] = evidence
                 if self.pulseCustomization.language != nil {
                     self.lastMixExtensionAttempt = nil
@@ -104,7 +105,7 @@ extension ViewController {
             do {
                 let result = try await LyricSemanticsIndex.shared.analyze(lines, track: track.url)
                 guard !Task.isCancelled, let self, let result,
-                      self.tracks.contains(where: { $0.url == track.url }) else { return }
+                      self.library.tracks.contains(where: { $0.url == track.url }) else { return }
                 self.intelligenceLyricProfiles[id] = result.compact
                 self.lastMixExtensionAttempt = nil
             } catch {
@@ -184,7 +185,7 @@ extension ViewController {
         let calendar = Calendar.current
         let history = listeningTelemetry.sessions ?? []
         let analyses = intelligenceLearningCatalog()
-        let favorites = favoriteTracks
+        let favorites = library.favorites
         let changes = listeningTelemetry.favoriteChanges ?? []
         let vibe = mode ?? pulseVibe
         let options = referenceTrackID == nil ? pulseCustomization : PulseCustomization()

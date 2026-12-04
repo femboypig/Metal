@@ -1,3 +1,4 @@
+import Library
 //
 //  ViewController+BottomSheet.swift
 //  Metal
@@ -283,9 +284,9 @@ extension ViewController {
         
         // 2. Add to Playlist Submenu
         var playlistElements: [UIMenuElement] = []
-        let sortedPlaylists = playlists.keys.sorted()
+        let sortedPlaylists = library.playlists.keys.sorted()
         for name in sortedPlaylists {
-            let inPlaylist = playlists[name]?.contains(track.url.lastPathComponent) == true
+            let inPlaylist = library.playlists[name]?.contains(track.url.lastPathComponent) == true
             let icon = inPlaylist ? "checkmark" : "music.note.list"
             let item = UIAction(title: name, image: UIImage(systemName: icon)) { [weak self] _ in
                 self?.addTrackToPlaylist(track: track, playlistName: name)
@@ -354,11 +355,11 @@ extension ViewController {
     }
     
     func addTrackToPlaylist(track: Track, playlistName name: String) {
-        var list = playlists[name] ?? []
+        var list = library.playlists[name] ?? []
         let filename = track.url.lastPathComponent
         if !list.contains(filename) {
             list.append(filename)
-            playlists[name] = list
+            library.playlists[name] = list
             savePlaylists()
             showToast(message: "Added to \(name)", success: true)
         } else {
