@@ -9,8 +9,8 @@ Metal/
     Audio/              DSP/, Models/, Analysis, Decode, Features, Fragments
     Bridge/             Widget snapshots and playback requests
     Core/               AudioFiles, DetailTargets, Files, ListeningEvent, QueueSnapshot
-    Design/             Artwork, Burst, Icons, Shaders
-    Index/              Background, Catalog, Checkpoint, MERT, Progress, Stages, Worker
+    Design/             Artwork, Burst, Icons, Palette, Shaders
+    Index/              Background, Catalog, Checkpoint, MERT, Policy, Progress, Stages, Worker
     Library/            Collections, Store, Track, UI/Cell
     Lyrics/             Align, Document, Formats/, Providers/, Recognition, Service, Session, Store, UI/
     Match/              Candidate, Engine, Flow, Notification, Ranking, Session, Settings, Taste
@@ -56,4 +56,4 @@ Bundle resource names and their lookup locations are preserved. Existing file na
 
 App.Container creates the feature owners. The storyboard root connects them to UIKit. Player owns audio and queue storage. UIKit still sequences some player actions, including next-track policy and sleep fade presentation. Match owns ranking inputs and session state. The app still decides when to request a continuation and how to apply the returned track IDs. Library owns playlists and inventory. App-wide settings still use their shared document, including the favorites and queue snapshot entries.
 
-Index has a single serial worker and a separate background lifecycle. Its worker still contains queue selection, scheduling policy and large parts of orchestration. Library filters, most player presentation, and Lyrics options remain in UIKit adapters. Those areas still have further source separation work.
+Index has a single serial worker and a separate background lifecycle. Its worker still contains queue selection, scheduling mechanics and several analysis operations. Library filters, most player presentation, and Lyrics options remain in UIKit adapters. Those areas still have further source separation work.

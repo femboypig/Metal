@@ -388,8 +388,8 @@ package final class Worker {
 
     var canAnalyze: Bool {
         let (thermal, lowPower) = environment()
-        return hasExecutionPermission && !lowPower && thermal.rawValue < ProcessInfo.ThermalState.critical.rawValue
-            && ProcessInfo.processInfo.systemUptime >= memoryResumeAt
+        return Policy.canAnalyze(permission: hasExecutionPermission, thermal: thermal, lowPower: lowPower,
+            memoryCooldown: ProcessInfo.processInfo.systemUptime < memoryResumeAt)
     }
 
     package func prioritizeReplay(id: String, range: ListeningRange) {
@@ -683,14 +683,7 @@ package final class Worker {
     }
 
     func continueAfterBatch(seconds: Double = 0) {
-        let thermal = environment().0
-        if thermal == .serious {
-            schedule(delay: max(3, min(45, seconds * (playbackID == nil ? 9 : 17))))
-            return
-        }
-        let fair = thermal == .fair
-        let costMultiplier: Double = playbackID == nil ? (fair ? 3 : 1) : (fair ? 6 : 3)
-        schedule(delay: max(fair ? 0.6 : 0.18, min(20, seconds * costMultiplier)))
+        schedule(delay: Policy.delay(after: seconds, thermal: environment().0, playing: playbackID != nil))
     }
 
     var nextDetailJob: Job? {

@@ -24,6 +24,12 @@ enum IntelligencePipelineChecks {
     }
 
     static func main() throws {
+        precondition(Policy.canAnalyze(permission: true, thermal: .serious, lowPower: false, memoryCooldown: false))
+        precondition(!Policy.canAnalyze(permission: true, thermal: .critical, lowPower: false, memoryCooldown: false))
+        precondition(!Policy.canAnalyze(permission: true, thermal: .nominal, lowPower: false, memoryCooldown: true))
+        precondition(Policy.delay(after: 1, thermal: .serious, playing: true) >
+            Policy.delay(after: 1, thermal: .serious, playing: false))
+
         var unhydrated = IntelligenceIndexStats()
         unhydrated.submittedFiles = 400
         precondition(!LibraryIndexBackgroundWork.shouldRequest(unhydrated, retryOpeningLibrary: false, leavingForeground: false))
