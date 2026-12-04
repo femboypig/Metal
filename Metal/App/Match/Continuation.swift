@@ -244,6 +244,7 @@ extension ViewController {
                     if needsRefresh { self?.refreshCustomizedQueue() }
                 }
             }
+            try? await Task.sleep(nanoseconds: 100_000_000)
             while !Task.isCancelled {
                 guard let self, self.playback.source == source,
                       self.match.mode == mode, self.match.settings == settings,
@@ -266,9 +267,11 @@ extension ViewController {
                       self.match.mode == mode, self.match.settings == settings else { return }
                 guard self.canUpdateCustomizedQueue, self.currentPlaybackTrack()?.url == current.url else { continue }
                 let tracks = self.resolveUpcoming(ids, excluding: current)
+                let newerEvidence = self.customizationEvidenceRevision != evidence
+                if tracks.isEmpty && newerEvidence { continue }
                 self.publishPulseRanking(context, selected: tracks.map { $0.url.lastPathComponent })
                 self.installMixUpcoming(tracks, current: current, customizing: true)
-                needsRefresh = self.customizationEvidenceRevision != evidence
+                needsRefresh = newerEvidence
                 return
             }
         }
@@ -326,7 +329,6 @@ extension ViewController {
             playback.context = pulsePlaybackContext
             playerHeaderLabel?.text = playback.context
         }
-        if customizing && playback.repeats { playback.repeats = false }
         playback.items = previous + added
         if playback.shuffle {
             let tail = Array(previous.count..<playback.items.count)

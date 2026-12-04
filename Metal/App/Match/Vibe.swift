@@ -109,6 +109,7 @@ extension ViewController {
         match.configure(settings)
         match.startCustomizedVibe = playback.audio == nil
         selectPulseVibe(vibe)
+        updatePulsePlayButton()
         if playback.source == .pulseVibe {
             playback.context = pulsePlaybackContext
             playerHeaderLabel?.text = playback.context
@@ -165,16 +166,16 @@ extension ViewController {
     }
 
     @objc func pulsePlayTapped() {
-        if pulseHeroState.resumesPlayback && !match.startCustomizedVibe { playOrPause() }
+        if pulseHeroState.resumesPlayback { playOrPause() }
         else { activatePulseVibe() }
         becomeFirstResponder()
     }
 
     var pulseHeroState: MatchUI.Status {
         let queue = currentQueue
-        let restorableTrack = playback.index.map {
+        let restorableTrack = !match.startCustomizedVibe && (playback.index.map {
             queue.indices.contains($0) && queue[$0].url.lastPathComponent == persistedSettings.lastTrackFile
-        } ?? false
+        } ?? false)
         return MatchUI.Status(hasPlayer: playback.audio != nil || restorableTrack, isVibe: playback.source == .pulseVibe,
             isPlaying: playback.audio?.isPlaying == true, hasTracks: !library.tracks.isEmpty)
     }

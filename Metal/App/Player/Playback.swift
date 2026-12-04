@@ -94,6 +94,7 @@ extension ViewController {
             showToast(message: "Playback failed", success: false)
             return
         }
+        match.startCustomizedVibe = false
         if lyricsVisible { loadLyrics(track: track) }
         startListeningTelemetry(for: track, resumed: (playback.audio?.currentTime ?? 0) > 1)
         playback.transition.prepare(track: track.url, knownBPM: audioVibeCache[track.url.lastPathComponent]?.profile.bpm)
