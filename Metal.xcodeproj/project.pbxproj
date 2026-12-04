@@ -32,7 +32,6 @@
 		04C7492F2FEFF60E00B62262 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 04C7492D2FEFF60E00B62262 /* LaunchScreen.storyboard */; };
 		F10000000000000000000001 /* DrukWideBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* DrukWideBold.ttf */; };
 		A1B2C3D4E5F6000000000001 /* ListeningTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */; };
-		D10000000000000000000002 /* YourVibeNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000012 /* YourVibeNotifications.swift */; };
 		D10000000000000000000003 /* ViewController+VibeCandidates.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000013 /* ViewController+VibeCandidates.swift */; };
 		04C788C49DE35B4C95A22DD0 /* ViewController+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C756E07FB9583797B0D91A /* ViewController+Library.swift */; };
 		04C7BB17A1955B41AEF2413C /* ViewController+Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */; };
@@ -71,6 +70,7 @@
 		A5DBB87918C9F4317021BC69 /* Lyrics in Frameworks */ = {isa = PBXBuildFile; productRef = 5380B744CB6F52EA2D6125B2 /* Lyrics */; };
 		AD09FD7A199887A64E777525 /* Design in Frameworks */ = {isa = PBXBuildFile; productRef = 1AA8898A9A9BC8CF5E43DA3C /* Design */; };
 		42B0D6148091B75C646DE1A5 /* MatchUI in Frameworks */ = {isa = PBXBuildFile; productRef = 9BAD6B8A74984C3B4289AF4B /* MatchUI */; };
+		ECF491B9DFB9E52FE2DC919F /* Route.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71426DBA8B8CA97C76D12C3E /* Route.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -116,8 +116,8 @@
 		04C7198F9E735671A38FC88E /* ViewController+UI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+UI.swift"; sourceTree = "<group>"; };
 		04C7248444DF5125817B6D4B /* ViewController+TableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+TableView.swift"; sourceTree = "<group>"; };
 		04C7491C2FEFF60C00B62262 /* Metal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Metal.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		04C7491F2FEFF60C00B62262 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		04C749212FEFF60C00B62262 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
+		04C7491F2FEFF60C00B62262 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/AppDelegate.swift"; sourceTree = "<group>"; };
+		04C749212FEFF60C00B62262 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/SceneDelegate.swift"; sourceTree = "<group>"; };
 		04C749232FEFF60C00B62262 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		04C749262FEFF60C00B62262 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		04C7492B2FEFF60E00B62262 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -125,7 +125,6 @@
 		04C749302FEFF60E00B62262 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		04C756E07FB9583797B0D91A /* ViewController+Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Library.swift"; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningTelemetry.swift; sourceTree = "<group>"; };
-		D10000000000000000000012 /* YourVibeNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YourVibeNotifications.swift; sourceTree = "<group>"; };
 		D10000000000000000000013 /* ViewController+VibeCandidates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+VibeCandidates.swift"; sourceTree = "<group>"; };
 		04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Playback.swift"; sourceTree = "<group>"; };
 		04C791FFC8FB56E8AEAB06A7 /* InputSubmitWrapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSubmitWrapper.swift; sourceTree = "<group>"; };
@@ -156,6 +155,7 @@
 		CA1600000000000000000103 /* OpenUnmix-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OpenUnmix-LICENSE.txt; sourceTree = "<group>"; };
 		CA1600000000000000000104 /* OpenUnmix-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OpenUnmix-NOTICE.txt; sourceTree = "<group>"; };
 		CA1600000000000000000105 /* VocalBenchmark.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = VocalBenchmark.json; sourceTree = "<group>"; };
+		71426DBA8B8CA97C76D12C3E /* Route.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Route.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -240,7 +240,6 @@
 				F70000000000000000000011 /* Fonts */,
 				F40000000000000000000012 /* ViewController+Collections.swift */,
 				F30000000000000000000012 /* ViewController+MixSession.swift */,
-				D10000000000000000000012 /* YourVibeNotifications.swift */,
 				D10000000000000000000013 /* ViewController+VibeCandidates.swift */,
 				04C7B9DF903C58FF8783CA0D /* BottomSheetItem.swift */,
 				04C791FFC8FB56E8AEAB06A7 /* InputSubmitWrapper.swift */,
@@ -252,6 +251,7 @@
 				04C7248444DF5125817B6D4B /* ViewController+TableView.swift */,
 				04C7D54A69FA52439A4CCBC3 /* ViewController+Gestures.swift */,
 				04C7491F2FEFF60C00B62262 /* AppDelegate.swift */,
+				71426DBA8B8CA97C76D12C3E /* Route.swift */,
 				04C749212FEFF60C00B62262 /* SceneDelegate.swift */,
 				04C749232FEFF60C00B62262 /* ViewController.swift */,
 				04C749252FEFF60C00B62262 /* Main.storyboard */,
@@ -450,7 +450,6 @@
 				CA1600000000000000000002 /* OpenUnmixVocals.mlpackage in Sources */,
 				F40000000000000000000002 /* ViewController+Collections.swift in Sources */,
 				F30000000000000000000002 /* ViewController+MixSession.swift in Sources */,
-				D10000000000000000000002 /* YourVibeNotifications.swift in Sources */,
 				D10000000000000000000003 /* ViewController+VibeCandidates.swift in Sources */,
 				04C7421C08465A9FA4875C44 /* BottomSheetItem.swift in Sources */,
 				04C72DF3F9A85B2BB4D4A129 /* InputSubmitWrapper.swift in Sources */,
@@ -463,6 +462,7 @@
 				04C73A70623B584C9196D8A9 /* ViewController+Gestures.swift in Sources */,
 				04C749242FEFF60C00B62262 /* ViewController.swift in Sources */,
 				04C749202FEFF60C00B62262 /* AppDelegate.swift in Sources */,
+				ECF491B9DFB9E52FE2DC919F /* Route.swift in Sources */,
 				04C749222FEFF60C00B62262 /* SceneDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

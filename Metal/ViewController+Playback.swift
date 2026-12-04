@@ -134,7 +134,7 @@ extension ViewController {
     }
 
     func playCurrentTrack(onStarted: (() -> Void)? = nil) {
-        pulseActivationRequest = nil
+        match.activation = nil
         playback.cancelLoad()
         cancelSleepFade()
         let queue = currentQueue
@@ -232,7 +232,7 @@ extension ViewController {
     }
 
     func playOrPause() {
-        pulseActivationRequest = nil
+        match.activation = nil
         if playback.isLoading {
             playback.cancelLoad()
             guard let playing = playback.audio?.url else { return }
@@ -258,7 +258,7 @@ extension ViewController {
         if player.isPlaying {
             updateListeningTelemetry(with: player)
             player.pause()
-            intelligenceIndexer.setPlaybackTrack(nil)
+            indexCatalog.worker.setPlaybackTrack(nil)
             playback.progressTimer?.invalidate()
             savePlaybackState()
             stopArtworkAnimation()
@@ -273,7 +273,7 @@ extension ViewController {
             telemetryLastPlaybackTime = player.currentTime
             telemetryLastUptime = ProcessInfo.processInfo.systemUptime
             player.play()
-            intelligenceIndexer.setPlaybackTrack(player.url?.lastPathComponent)
+            indexCatalog.worker.setPlaybackTrack(player.url?.lastPathComponent)
             startTimer()
             startArtworkAnimation()
             playPauseButton.setImage(PlaybackIcon.pause.image(size: 24), for: .normal)

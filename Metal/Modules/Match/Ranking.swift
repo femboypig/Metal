@@ -160,7 +160,7 @@ package struct Ranking {
         now: Double, previous: String? = nil, recent: [String], reserved: Set<String>,
         upcoming: [String], seed: UInt64, events: [ListeningSessionEvent] = [],
         favoriteChanges: [ListeningFavoriteChange] = [], mood: PulseMood? = nil,
-        moodThresholds: [String: Double] = [:], languages: [String: Language] = [:],
+        moodThresholds: [String: Double] = [:], customization: Settings = Settings(), languages: [String: Language] = [:],
         referenceTrackID: String? = nil
     ) {
         self.candidates = candidates
@@ -177,6 +177,7 @@ package struct Ranking {
         self.favoriteChanges = favoriteChanges
         self.mood = mood
         self.moodThresholds = moodThresholds
+        self.customization = customization
         self.languages = languages
         self.referenceTrackID = referenceTrackID
     }

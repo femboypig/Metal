@@ -82,15 +82,15 @@ extension ViewController {
         searchBar.searchTextField.accessibilityCustomActions = [UIAccessibilityCustomAction(
             name: "Expand or hide library", target: self, selector: #selector(toggleLibraryAccessibility))]
         myWaveView.onAudioFrame = { [weak self] in self?.samplePulseAudio() }
-        myWaveView.setVibe(pulseVibe)
+        myWaveView.setVibe(match.mode)
         updatePulseCustomizeAccessibility()
         updatePulsePlayButton()
         libraryCollapse = UserDefaults.standard.bool(forKey: "Metal_LibraryCollapsed") ? 1 : 0
     }
 
     @objc private func showVibeCustomization() {
-        let options = pulseCustomization
-        let screen = VibeCustomizationScreen(activity: options.activity, character: pulseVibe, language: options.language,
+        let options = match.settings
+        let screen = VibeCustomizationScreen(activity: options.activity, character: match.mode, language: options.language,
             close: { [weak self] in self?.dismiss(animated: true) },
             apply: { [weak self] vibe, draft in await self?.applyVibeCustomization(vibe, draft: draft) })
         let controller = UIHostingController(rootView: screen)
@@ -114,13 +114,10 @@ extension ViewController {
             } catch { return }
         }
         guard !Task.isCancelled else { return }
-        pulseCustomization = draft
-        if let data = try? JSONEncoder().encode(draft) {
-            UserDefaults.standard.set(data, forKey: Settings.storageKey)
-        }
+        match.configure(draft)
         selectPulseVibe(vibe)
-        pulseContinuationRequest = nil
-        lastMixExtensionAttempt = nil
+        match.continuation = nil
+        match.lastExtension = nil
         lastWidgetSelection = nil
         widgetPublicationGeneration += 1
         scheduleWidgetRecommendationsPublish()
@@ -134,14 +131,14 @@ extension ViewController {
     func refreshVibeLanguages(_ urls: [URL], retaining ids: Set<String>) {
         pulseLanguageTask?.cancel()
         pulseLyricEvidence = pulseLyricEvidence.filter { ids.contains($0.key) }
-        guard pulseCustomization.language != nil else { return }
+        guard match.settings.language != nil else { return }
         pulseLanguageTask = Task(priority: .utility) { [weak self] in
             guard let evidence = try? await VibeLanguageIndex.shared.catalog(urls),
                   !Task.isCancelled, let self else { return }
             self.pulseLyricEvidence.merge(evidence) { current, scanned in
                 current.containsLyrics || current.language != nil ? current : scanned
             }
-            self.lastMixExtensionAttempt = nil
+            self.match.lastExtension = nil
             self.ensureMixContinuation()
             self.lastWidgetSelection = nil
             self.scheduleWidgetRecommendationsPublish()
@@ -152,12 +149,12 @@ extension ViewController {
         let evidence = pulseLyricEvidence[id]
         if let identified = evidence?.language { return identified }
         guard evidence?.containsLyrics != true else { return nil }
-        return intelligenceAnalyses[id]?.suggestsWordlessAudio == true ? .wordless : nil
+        return indexCatalog.summaries[id]?.suggestsWordlessAudio == true ? .wordless : nil
     }
 
     func updatePulseCustomizeAccessibility() {
-        pulseCustomizeButton.accessibilityValue = [pulseVibe.title, pulseCustomization.activity?.rawValue,
-            pulseCustomization.language?.rawValue].compactMap { $0 }.joined(separator: ", ")
+        pulseCustomizeButton.accessibilityValue = [match.mode.title, match.settings.activity?.rawValue,
+            match.settings.language?.rawValue].compactMap { $0 }.joined(separator: ", ")
     }
 
     @objc func pulsePlayTapped() {
@@ -439,9 +436,7 @@ private enum PulseControlArtwork {
 
 extension ViewController {
     func selectPulseVibe(_ vibe: Mode) {
-        if pulseVibe != vibe { pulseActivationRequest = nil }
-        pulseVibe = vibe
-        UserDefaults.standard.set(vibe.rawValue, forKey: "Metal_PulseVibe")
+        match.select(vibe)
         myWaveView.setVibe(vibe)
         updatePulseCustomizeAccessibility()
     }
@@ -466,12 +461,12 @@ extension ViewController {
         let wasPulse = playback.source == .pulseVibe
         let oldUpcoming = current == nil ? snapshot.trackIDs
             : Array(snapshot.trackIDs.dropFirst((snapshot.currentIndex ?? -1) + 1))
-        let recent = wasPulse ? mixSessionRecentIDs : []
+        let recent = wasPulse ? match.recent : []
         let seedTrack = preferredTrack ?? current
         let reserved = library.tracks.count > 1 || preferredTrack != nil
             ? Set(seedTrack.map { [$0.url.lastPathComponent] } ?? []) : []
         let request = UUID()
-        pulseActivationRequest = request
+        match.activation = request
         let work = pulseRankingWork(from: vibeCandidates(),
             previousTrackID: seedTrack?.url.lastPathComponent, recentTrackIDs: pulseRecentListeningIDs,
             reservedTrackIDs: reserved,
@@ -479,9 +474,9 @@ extension ViewController {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let (context, ids) = work()
             DispatchQueue.main.async {
-                guard let self, self.pulseActivationRequest == request else { return }
-                self.pulseActivationRequest = nil
-                guard self.pulseVibe == context.vibe, self.pulseCustomization == context.customization else { return }
+                guard let self, self.match.activation == request else { return }
+                self.match.activation = nil
+                guard self.match.mode == context.vibe, self.match.settings == context.customization else { return }
                 let byID = Dictionary(self.library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
                 let first = preferredTrack.flatMap { track -> [Track]? in
                     let id = track.url.lastPathComponent
@@ -502,23 +497,23 @@ extension ViewController {
 
     private func installPulseQueue(_ selection: [Track], oldUpcoming: [String], recent: [String],
                                    onStarted: (() -> Void)?) {
-        pulseContinuationRequest = nil
+        match.continuation = nil
         if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
         playback.observe()
         isUpdatingMixQueue = true
         defer { isUpdatingMixQueue = false }
-        pulsePreviousUpcoming = Array(oldUpcoming.prefix(24))
+        match.previousUpcoming = Array(oldUpcoming.prefix(24))
         playback.source = .pulseVibe
-        mixSessionRecentIDs = recent
+        match.recent = recent
         playback.items = selection
-        mixSessionID = UUID().uuidString
+        match.sessionID = UUID().uuidString
         playback.index = 0
         playback.context = pulsePlaybackContext
         playback.shuffle = false
         playback.repeats = false
         playback.shuffleOrder = []
         playback.shufflePosition = 0
-        lastMixExtensionAttempt = nil
+        match.lastExtension = nil
         playback.discardPreparation()
         playerHeaderLabel?.text = playback.context
         queueSheetTable?.reloadData()

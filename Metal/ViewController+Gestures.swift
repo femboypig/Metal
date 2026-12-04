@@ -354,13 +354,13 @@ extension ViewController {
             if playback.items.isEmpty { playback.items = library.tracks }
             let savedSource = ListeningSource(rawValue: savedQueue.source) ?? .library
             playback.source = savedSource.restoredPlaybackSource
-            vibeSeedFilename = savedQueue.seedTrackID.flatMap { byID[$0] == nil ? nil : $0 }
-            if playback.source == .trackVibe && vibeSeedFilename == nil { playback.source = .library }
+            match.referenceID = savedQueue.seedTrackID.flatMap { byID[$0] == nil ? nil : $0 }
+            if playback.source == .trackVibe && match.referenceID == nil { playback.source = .library }
             if savedSource == .dailyMix { selectPulseVibe(.forYou) }
             playback.context = playback.source == .pulseVibe ? pulsePlaybackContext
                 : playback.source == .library ? "ALL SONGS" : savedQueue.context
             playback.index = restored.index
-            mixSessionRecentIDs = Array((listeningTelemetry.sessions ?? [])
+            match.recent = Array((listeningTelemetry.sessions ?? [])
                 .filter { $0.source?.restoredPlaybackSource == playback.source }.suffix(Session.retainedHistoryCount).map(\.filename))
         }
         playback.shuffle = persistedSettings.shuffleEnabled

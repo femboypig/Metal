@@ -58,6 +58,22 @@ jobs:
           xcodebuild -version | grep -E '^Xcode 27([.[:space:]]|$)'
           xcrun --sdk iphoneos --show-sdk-version | grep -E '^27([.]|$)'
 
+      - name: Build unsigned app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Metal.xcodeproj \
+            -scheme Metal \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}.${{ github.run_attempt }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY= \
+            clean build
+
       - name: Verify widget communication and SideStore group resolution
         run: |
           set -euo pipefail
@@ -174,22 +190,6 @@ jobs:
           name: Metal-icon-previews-${{ github.sha }}
           path: ${{ runner.temp }}/MetalIconPreviews/*.png
           if-no-files-found: error
-
-      - name: Build unsigned app
-        run: |
-          set -euo pipefail
-          xcodebuild \
-            -project Metal.xcodeproj \
-            -scheme Metal \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}.${{ github.run_attempt }}" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY= \
-            clean build
 
       - name: Verify packaged icon identity and build version
         env:

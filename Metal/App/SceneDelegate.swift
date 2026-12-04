@@ -41,7 +41,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let controller = window?.rootViewController as? ViewController {
             controller.loadViewIfNeeded()
             controller.updateIntelligenceActivity(sceneActive: true)
-            YourVibeNotifications.shared.update(for: controller)
+            controller.updateInvitations()
         }
         schedulePendingWidgetURLHandling()
         DispatchQueue.main.async {
@@ -71,26 +71,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         viewController.loadViewIfNeeded()
         viewController.view.layoutIfNeeded()
 
-        switch url.host?.lowercased() {
-        case "play":
-            pendingWidgetURL = nil
-            guard let request = MetalWidgetBridge.request(from: url) else { return }
-            viewController.playTrackFromWidget(request)
-        case "library":
-            pendingWidgetURL = nil
-            viewController.libraryCollection = .all; viewController.activeFilter = .all
-            viewController.searchBar.text = ""; viewController.filterTracks(); viewController.rebuildFiltersRow()
-            viewController.setPlayerPresented(false)
-            viewController.scheduleWidgetRecommendationsPublish()
-        case "your-vibe", "daily-mix":
-            pendingWidgetURL = nil
-            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            let mode = query.first(where: { $0.name == "mode" })?.value.flatMap(Mode.init(rawValue:)) ?? .forYou
-            let autoplay = query.contains { $0.name == "autoplay" && $0.value == "1" }
-            viewController.openYourVibe(mode, autoplay: autoplay)
-        default:
-            pendingWidgetURL = nil
-        }
+        pendingWidgetURL = nil
+        guard let route = Route(url) else { return }
+        viewController.open(route)
     }
 
     func sceneWillResignActive(_ scene: UIScene) {

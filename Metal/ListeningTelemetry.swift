@@ -55,8 +55,8 @@ extension ViewController {
 
         listeningTelemetry.tracks[filename] = stats
         if isContinuousMix {
-            mixSessionRecentIDs.append(filename)
-            mixSessionRecentIDs = Array(mixSessionRecentIDs.suffix(Session.retainedHistoryCount))
+            match.recent.append(filename)
+            match.recent = Array(match.recent.suffix(Session.retainedHistoryCount))
         }
         telemetrySessionSource = playback.source
         telemetrySessionStartedAt = Date()
@@ -65,16 +65,16 @@ extension ViewController {
         intelligenceSeeks.removeAll()
         intelligenceReplayedRanges.removeAll()
         intelligenceReplayTarget = nil
-        intelligenceSessionVibe = playback.source == .pulseVibe ? pulseVibe.rawValue : nil
+        intelligenceSessionVibe = playback.source == .pulseVibe ? match.mode.rawValue : nil
         telemetrySessionWasManual = pendingManualSelection == filename
         telemetrySessionFavoriteAtStart = library.favorites.contains(filename)
         pendingManualSelection = nil
-        telemetrySessionMixID = isContinuousMix ? mixSessionID : nil
+        telemetrySessionMixID = isContinuousMix ? match.sessionID : nil
         pendingListeningEndReason = .selection
         telemetryLastUptime = ProcessInfo.processInfo.systemUptime
         telemetrySessionFilename = filename
         ensureIntelligenceLibrarySubmitted()
-        intelligenceIndexer.setPlaybackTrack(filename)
+        indexCatalog.worker.setPlaybackTrack(filename)
         telemetryLastPlaybackTime = playback.audio?.currentTime ?? 0
         intelligenceContinuousPlaybackStart = telemetryLastPlaybackTime
         indexIntelligenceLyrics(track: track)
@@ -156,7 +156,7 @@ extension ViewController {
         event.seeks = intelligenceSeeks.isEmpty ? nil : intelligenceSeeks
         event.replayedRanges = intelligenceReplayedRanges.isEmpty ? nil : intelligenceReplayedRanges
         for range in intelligenceReplayedRanges.suffix(6) where range.end - range.start >= 1.5 {
-            intelligenceIndexer.prioritizeReplay(id: filename, range: range)
+            indexCatalog.worker.prioritizeReplay(id: filename, range: range)
         }
         event.vibe = intelligenceSessionVibe
         var sessions = listeningTelemetry.sessions ?? []
@@ -165,7 +165,7 @@ extension ViewController {
             date.timeIntervalSince1970 - $0.timestamp < 90 * 86_400
         }.suffix(1000))
         telemetrySessionFilename = nil
-        intelligenceIndexer.setPlaybackTrack(nil)
+        indexCatalog.worker.setPlaybackTrack(nil)
         telemetryLastPlaybackTime = 0
         telemetrySessionListeningSeconds = 0
         saveListeningTelemetry()

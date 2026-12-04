@@ -19,7 +19,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         Background.shared.register()
         UNUserNotificationCenter.current().delegate = self
-        YourVibeNotifications.shared.register()
+        InvitationNotice.shared.register()
         return true
     }
 
@@ -32,7 +32,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler(notification.request.content.categoryIdentifier == YourVibeNotifications.category
+        completionHandler(notification.request.content.categoryIdentifier == InvitationNotice.category
             ? [.banner, .list, .sound] : [])
     }
 
@@ -49,7 +49,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
 
     func receiveVibeInvitation(_ response: UNNotificationResponse) {
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let vibe = YourVibeNotifications.mode(for: response.notification.request.content) else { return }
+              let vibe = InvitationNotice.mode(for: response.notification.request.content) else { return }
         let key = response.notification.request.identifier + "|" + String(response.notification.date.timeIntervalSince1970)
         guard lastNotificationDelivery != key else { return }
         lastNotificationDelivery = key

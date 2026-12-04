@@ -12,20 +12,16 @@ import AVFoundation
 
 extension ViewController {
     func ensureIntelligenceLibrarySubmitted() {
-        guard !library.tracks.isEmpty, intelligenceIndexer.snapshot().submittedFiles == 0 else { return }
+        guard !library.tracks.isEmpty, indexCatalog.worker.snapshot().submittedFiles == 0 else { return }
         refreshIntelligenceIndex()
     }
 
     func refreshIntelligenceIndex(files: [URL]? = nil, invalidated: Set<String> = []) {
         intelligenceLibraryError = nil
-        intelligenceIndexGeneration += 1
-        let generation = intelligenceIndexGeneration
         let library = files ?? self.library.tracks.map(\.url)
         let byID = Dictionary(library.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         let retained = Set(byID.keys).subtracting(invalidated)
-        intelligenceAnalyses = intelligenceAnalyses.filter { retained.contains($0.key) }
-        intelligenceDetails = intelligenceDetails.filter { retained.contains($0.key) }
-        intelligenceDetailOrder.removeAll { !retained.contains($0) }
+        let generation = indexCatalog.retain(retained)
         var seen = Set<String>()
         let engaged = (listeningTelemetry.sessions ?? []).reversed().lazy
             .filter { Taste.reward($0) != 0 }.map(\.filename).prefix(120)
@@ -33,10 +29,10 @@ extension ViewController {
         let urls = (ordered + library.map(\.lastPathComponent)).compactMap { id in
             seen.insert(id).inserted ? byID[id] : nil
         }
-        intelligenceIndexer.update(urls: urls, root: Background.indexDirectory) { [weak self] id, analysis in
-            guard let self, self.intelligenceIndexGeneration == generation else { return }
-            self.intelligenceAnalyses[id] = analysis
-            self.lastMixExtensionAttempt = nil
+        indexCatalog.worker.update(urls: urls, root: Background.indexDirectory) { [weak self] id, analysis in
+            guard let self, self.indexCatalog.generation == generation else { return }
+            self.indexCatalog.remember(analysis, for: id)
+            self.match.lastExtension = nil
             self.scheduleWidgetRecommendationsPublish(delay: 3)
             if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
@@ -45,14 +41,14 @@ extension ViewController {
         let replayIDs = intelligenceReplayIDs
         for event in (listeningTelemetry.sessions ?? []).suffix(150) where replayIDs.contains(event.filename) {
             for range in (event.replayedRanges ?? []).suffix(3) {
-                intelligenceIndexer.prioritizeReplay(id: event.filename, range: range)
+                indexCatalog.worker.prioritizeReplay(id: event.filename, range: range)
             }
         }
         intelligenceLyricRestore?.cancel()
         intelligenceLyricProfiles = intelligenceLyricProfiles.filter { retained.contains($0.key) }
         intelligenceLyricRestore = Task { [weak self] in
             let restored = await LyricSemanticsIndex.shared.cached(urls)
-            guard !Task.isCancelled, let self, self.intelligenceIndexGeneration == generation else { return }
+            guard !Task.isCancelled, let self, self.indexCatalog.generation == generation else { return }
             self.intelligenceLyricProfiles = restored.merging(self.intelligenceLyricProfiles) { _, current in current }
         }
         updateIntelligenceActivity()
@@ -68,7 +64,7 @@ extension ViewController {
         if targets != previous, let data = try? JSONEncoder().encode(targets) {
             defaults.set(data, forKey: IntelligenceDetailTargets.storageKey)
         }
-        intelligenceIndexer.setDetailTargets(enriched: targets.enriched, full: targets.full)
+        indexCatalog.worker.setDetailTargets(enriched: targets.enriched, full: targets.full)
     }
 
     func indexIntelligenceLyrics(track: Track, document: LyricsDocument? = nil) {
@@ -78,8 +74,8 @@ extension ViewController {
                 let evidence = await VibeLanguageIndex.shared.record(document, at: track.url)
                 guard let self, self.library.tracks.contains(where: { $0.url == track.url }) else { return }
                 self.pulseLyricEvidence[id] = evidence
-                if self.pulseCustomization.language != nil {
-                    self.lastMixExtensionAttempt = nil
+                if self.match.settings.language != nil {
+                    self.match.lastExtension = nil
                     self.lastWidgetSelection = nil
                     self.scheduleWidgetRecommendationsPublish()
                 }
@@ -111,7 +107,7 @@ extension ViewController {
                 guard !Task.isCancelled, let self, let result,
                       self.library.tracks.contains(where: { $0.url == track.url }) else { return }
                 self.intelligenceLyricProfiles[id] = result.compact
-                self.lastMixExtensionAttempt = nil
+                self.match.lastExtension = nil
             } catch {
                 print("Lyric analysis failed: \(error.localizedDescription)")
             }
@@ -119,7 +115,7 @@ extension ViewController {
     }
 
     func intelligenceLearningCatalog() -> [String: Analysis] {
-        var catalog = intelligenceAnalyses.merging(intelligenceDetails) { _, details in details }
+        var catalog = indexCatalog.analyses
         for (id, text) in intelligenceLyricProfiles where catalog[id] != nil {
             catalog[id]?.lyricEmbedding = text.embedding
         }
@@ -143,7 +139,7 @@ extension ViewController {
         let active = sceneActive ?? viewScene.map { $0.activationState == .foregroundActive }
             ?? (UIApplication.shared.applicationState == .active)
         if active, intelligenceLibraryError != nil { loadLocalTracks() }
-        intelligenceIndexer.setEnabled(active)
+        indexCatalog.worker.setEnabled(active)
         Background.shared.setForeground(active)
     }
 
@@ -154,22 +150,15 @@ extension ViewController {
     }
 
     func loadIntelligenceDetails(_ id: String) {
-        let generation = intelligenceIndexGeneration
-        intelligenceIndexer.loadDetails(id: id) { [weak self] result in
-            guard let self, self.intelligenceIndexGeneration == generation, let result else { return }
-            self.intelligenceDetails[id] = result
-            self.intelligenceDetailOrder.removeAll { $0 == id }
-            self.intelligenceDetailOrder.append(id)
-            if self.intelligenceDetailOrder.count > 20 {
-                let replay = self.intelligenceReplayIDs
-                let index = self.intelligenceDetailOrder.firstIndex { !replay.contains($0) } ?? 0
-                self.intelligenceDetails.removeValue(forKey: self.intelligenceDetailOrder.remove(at: index))
-            }
+        let generation = indexCatalog.generation
+        indexCatalog.worker.loadDetails(id: id) { [weak self] result in
+            guard let self, self.indexCatalog.generation == generation, let result else { return }
+            self.indexCatalog.rememberDetails(result, for: id, retaining: self.intelligenceReplayIDs)
         }
     }
 
     var pulsePlaybackContext: String {
-        "YOUR VIBE · " + pulseVibe.title.uppercased()
+        "YOUR VIBE · " + match.mode.title.uppercased()
     }
 
     func pulseRankingWork(from candidates: [Candidate], previousTrackID: String?,
@@ -186,30 +175,19 @@ extension ViewController {
     func intelligenceRankingWork(from candidates: [Candidate], previousTrackID: String?,
         recentTrackIDs: [String], reservedTrackIDs: Set<String>, previousUpcoming: [String],
         seed: UInt64, mode: Mode? = nil, referenceTrackID: String? = nil, date: Date = Date()) -> () -> Ranking {
-        let calendar = Calendar.current
-        let history = listeningTelemetry.sessions ?? []
-        let analyses = intelligenceLearningCatalog()
-        let favorites = library.favorites
-        let changes = listeningTelemetry.favoriteChanges ?? []
-        let vibe = mode ?? pulseVibe
-        let options = referenceTrackID == nil ? pulseCustomization : Settings()
-        let languages = options.language == nil ? [:] : Dictionary(uniqueKeysWithValues:
+        let filters = referenceTrackID == nil ? match.settings : Settings()
+        let languages = filters.language == nil ? [:] : Dictionary(uniqueKeysWithValues:
             candidates.compactMap { candidate in vibeLanguage(for: candidate.id).map { (candidate.id, $0) } })
-        return {
-            let profile = Taste.fit(events: history, analyses: analyses,
-                favorites: favorites, previous: previousTrackID, now: date.timeIntervalSince1970,
-                hour: calendar.component(.hour, from: date), weekday: calendar.component(.weekday, from: date),
-                favoriteChanges: changes)
-            return Ranking(candidates: candidates, profile: profile,
-                analyses: analyses, vibe: vibe, now: date.timeIntervalSince1970, previous: previousTrackID,
-                recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed, events: history,
-                favoriteChanges: changes, customization: options, languages: languages, referenceTrackID: referenceTrackID)
-        }
+        return match.prepare(candidates: candidates, analyses: intelligenceLearningCatalog(),
+            history: listeningTelemetry.sessions ?? [], favorites: library.favorites,
+            favoriteChanges: listeningTelemetry.favoriteChanges ?? [], previous: previousTrackID,
+            recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed,
+            mode: mode, reference: referenceTrackID, languages: languages, date: date)
     }
 
     func publishPulseRanking(_ context: Ranking, selected: [String]) {
         if !context.profile.fragments.isEmpty {
-            for id in selected.prefix(6) where intelligenceDetails[id] == nil { loadIntelligenceDetails(id) }
+            for id in selected.prefix(6) where indexCatalog.details[id] == nil { loadIntelligenceDetails(id) }
         }
     }
 }

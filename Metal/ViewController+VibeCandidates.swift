@@ -26,7 +26,7 @@ extension ViewController {
     func prepareAudioVibes() {
         let current = currentPlaybackTrack()?.url
         let urls = (current.map { [$0] } ?? []) + library.tracks.map(\.url).filter { $0 != current }
-        let covered = Set(intelligenceAnalyses.compactMap { id, analysis in
+        let covered = Set(indexCatalog.summaries.compactMap { id, analysis in
             analysis.survey?.dspComplete == true ? id : nil
         })
         audioVibeAnalyzer.analyze(urls: urls, cached: audioVibeCache, coveredBySurvey: covered) { [weak self] result in
@@ -130,7 +130,7 @@ extension ViewController {
 
     private func vibeProfile(for id: String) -> Features? {
         if let quick = audioVibeCache[id]?.profile { return quick }
-        guard let survey = intelligenceAnalyses[id]?.survey, survey.dspComplete == true,
+        guard let survey = indexCatalog.summaries[id]?.survey, survey.dspComplete == true,
               let rms = survey.descriptors.first(where: { $0.id == "rms_dbfs" })?.value,
               let crossings = survey.descriptors.first(where: { $0.id == "zero_crossing_fraction" })?.value,
               let range = survey.descriptors.first(where: { $0.id == "rms_range_p90_p10_db" })?.value,

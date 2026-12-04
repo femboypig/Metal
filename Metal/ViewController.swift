@@ -59,10 +59,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var isLayingOutLibrary = false
     var pulseTitleLabel: UILabel!
     var pulseReadabilityView: UIView!
-    var pulsePreviousUpcoming: [String] = []
-    var pulseVibe: Mode = Mode(rawValue: UserDefaults.standard.string(forKey: "Metal_PulseVibe") ?? "") ?? .forYou
-    var pulseCustomization = UserDefaults.standard.data(forKey: Settings.storageKey)
-        .flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? Settings()
+    let match = Match.Engine()
     var pulseLyricEvidence: [String: VibeLanguageEvidence] = [:]
     var pulseLanguageTask: Task<Void, Never>?
     let pulseAudioSampler = PulseAudioSampler()
@@ -173,25 +170,16 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var isRestoringPersistentState = false
     var listeningTelemetry = ListeningTelemetryDocument()
     var isUpdatingMixQueue = false
-    var pulseContinuationRequest: UUID?
-    var pulseActivationRequest: UUID?
     var libraryMetadataTask: Task<Void, Never>?
-    var lastMixExtensionAttempt: String?
     weak var queueSheetTable: UITableView?
     weak var queueSheetCountLabel: UILabel?
-    var vibeSeedFilename: String?
-    var mixSessionRecentIDs: [String] = []
     var pendingListeningEndReason: ListeningEndReason = .selection
     var pendingManualSelection: String?
     var telemetrySessionSource: ListeningSource = .library
-    let intelligenceIndexer = Worker.shared
+    let indexCatalog = Index.Catalog()
     var intelligenceLyricProfiles: [String: LyricSemanticProfile] = [:]
     var intelligenceLyricTask: Task<Void, Never>?
     var intelligenceLyricRestore: Task<Void, Never>?
-    var intelligenceDetails: [String: Analysis] = [:]
-    var intelligenceDetailOrder: [String] = []
-    var intelligenceAnalyses: [String: Analysis] = [:]
-    var intelligenceIndexGeneration = 0
     var intelligenceLibraryError: String?
     var intelligenceCoverage = ListeningCoverage()
     var intelligenceSeeks: [ListeningSeek] = []
@@ -205,7 +193,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var telemetrySessionFavoriteAtStart = false
     var telemetrySessionMixID: String?
     var telemetryLastUptime: TimeInterval = 0
-    var mixSessionID = UUID().uuidString
     var lastMixShakeTime: TimeInterval = 0
     var telemetrySessionFilename: String?
     var telemetryLastPlaybackTime: TimeInterval = 0
@@ -248,8 +235,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         super.didReceiveMemoryWarning()
         intelligenceLyricTask?.cancel()
         // Drop the largest transient buffers. Global vectors still rank tracks.
-        intelligenceDetails.removeAll()
-        intelligenceDetailOrder.removeAll()
+        indexCatalog.clearDetails()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -273,10 +259,10 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         playback.sourceChanged = { [weak self] previous in
             guard let self else { return }
             if self.playback.source != previous {
-                self.mixSessionRecentIDs = []
-                self.lastMixExtensionAttempt = nil
+                self.match.recent = []
+                self.match.lastExtension = nil
             }
-            if self.playback.source != .trackVibe { self.vibeSeedFilename = nil }
+            if self.playback.source != .trackVibe { self.match.referenceID = nil }
             self.updatePulsePlayButton()
         }
         playback.shuffleChanged = { [weak self] in
@@ -375,7 +361,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     }
 
     @objc func appWillResignActive() {
-        intelligenceIndexer.setEnabled(false)
+        indexCatalog.worker.setEnabled(false)
         audioVibeAnalyzer.cancel()
         intelligenceLyricTask?.cancel()
         if libraryDisplayLink != nil { setLibraryCollapsed(libraryMotionTarget > 0.5, animated: false) }

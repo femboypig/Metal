@@ -1,13 +1,11 @@
-import Match
-import Library
+#if os(iOS)
 import Foundation
-import UIKit
 import UserNotifications
 
 @MainActor
-final class YourVibeNotifications {
-    static let shared = YourVibeNotifications()
-    static let category = "METAL_YOUR_VIBE"
+package final class InvitationNotice {
+    package static let shared = InvitationNotice()
+    package static let category = "METAL_YOUR_VIBE"
     private static let legacyCategory = "METAL_DAILY_MIX"
     private static let destinationKey = "metal.destination"
     private static let modeKey = "metal.vibe"
@@ -19,7 +17,7 @@ final class YourVibeNotifications {
     private let lastModesKey = "Metal_YourVibeNotificationModes"
     private var scheduling = false
 
-    static func mode(for content: UNNotificationContent) -> Mode? {
+    package static func mode(for content: UNNotificationContent) -> Mode? {
         if content.categoryIdentifier == category,
            let name = content.userInfo[modeKey] as? String { return Mode(rawValue: name) }
         if content.categoryIdentifier == legacyCategory || content.userInfo[destinationKey] as? String == "daily-mix" {
@@ -28,7 +26,7 @@ final class YourVibeNotifications {
         return nil
     }
 
-    func register() {
+    package func register() {
         let categories: Set<UNNotificationCategory> = [
             UNNotificationCategory(identifier: Self.category, actions: [], intentIdentifiers: [], options: [])
         ]
@@ -39,14 +37,16 @@ final class YourVibeNotifications {
         center.removeDeliveredNotifications(withIdentifiers: legacy)
     }
 
-    func update(for owner: ViewController) {
-        guard !owner.library.tracks.isEmpty else {
+    package func update(hasTracks: Bool, hours: @escaping () -> [Int],
+                        prepare: @escaping (Date) -> (() -> Ranking)?,
+                        isCurrent: @escaping () -> Bool) {
+        guard hasTracks else {
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
             return
         }
         guard !scheduling else { return }
         scheduling = true
-        Task { [weak owner] in
+        Task {
             defer { scheduling = false }
             let settings = await center.notificationSettings()
             switch settings.authorizationStatus {
@@ -60,27 +60,21 @@ final class YourVibeNotifications {
             @unknown default:
                 return
             }
-            guard let owner, !owner.library.tracks.isEmpty,
+            guard isCurrent(),
                   !(await center.pendingNotificationRequests()).contains(where: { $0.identifier == identifier }) else { return }
 
             let defaults = UserDefaults.standard
             let now = Date()
-            let events = owner.listeningTelemetry.sessions ?? []
             let date = PulseInvitation.nextDate(after: now, lastScheduled: defaults.object(forKey: lastDateKey) as? Date,
-                listeningHours: events.suffix(80).filter { $0.engagement >= 0.3 }.map(\.hour))
+                listeningHours: hours())
             let recentModes = (defaults.stringArray(forKey: lastModesKey) ?? []).compactMap(Mode.init(rawValue:))
-            let revision = owner.libraryLoadGeneration
-            let candidates = owner.vibeCandidates(now: date)
-            let recent = owner.pulseRecentListeningIDs
-            let work = owner.intelligenceRankingWork(from: candidates, previousTrackID: recent.last,
-                recentTrackIDs: recent, reservedTrackIDs: [], previousUpcoming: [],
-                seed: UInt64(max(0, date.timeIntervalSince1970)), date: date)
+            guard let work = prepare(date) else { return }
             let mode: Mode? = await withCheckedContinuation { continuation in
                 rankingQueue.async {
                     var context = work()
                     let modes = PulseInvitation.modes(hour: Calendar.current.component(.hour, from: date),
                         recent: recentModes)
-                    let byID = Dictionary(candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    let byID = Dictionary(context.candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                     let match = modes.first { mode in
                         context.vibe = mode
                         return context.rank(.expanded).contains { item in
@@ -90,7 +84,7 @@ final class YourVibeNotifications {
                     continuation.resume(returning: match)
                 }
             }
-            guard let mode, owner.libraryLoadGeneration == revision, !owner.library.tracks.isEmpty else { return }
+            guard let mode, isCurrent() else { return }
             let content = UNMutableNotificationContent()
             let copy = mode.invitationCopy
             content.title = copy.title
@@ -134,3 +128,4 @@ private extension Mode {
         }
     }
 }
+#endif

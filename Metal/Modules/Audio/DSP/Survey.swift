@@ -699,7 +699,7 @@ package struct MusicTagManifest: Codable {
         package var scoreSource: String?
     }
     package struct Emotion: Codable {
-        struct Metric: Codable {
+        package struct Metric: Codable {
             let label: String
             let mae: Double
             let baselineMAE: Double

@@ -492,7 +492,7 @@ extension ViewController {
         }
 
         scheduleWidgetRecommendationsPublish()
-        if UIApplication.shared.applicationState == .active { YourVibeNotifications.shared.update(for: self) }
+        if UIApplication.shared.applicationState == .active { updateInvitations() }
     }
 
     func applyLoadedTrackMetadata(_ loaded: [String: TrackMetadataSnapshot]) {
@@ -540,7 +540,7 @@ extension ViewController {
         let bits = listeningTelemetry.sessions?.last?.timestamp ?? 0
         let changedFavorites = listeningTelemetry.favoriteChanges?.last?.timestamp ?? 0
         let preferenceRevision = max(bits, changedFavorites)
-        let featureCount = intelligenceAnalyses.values.filter { !$0.embedding.isEmpty }.count
+        let featureCount = indexCatalog.summaries.values.filter { !$0.embedding.isEmpty }.count
         let elapsed = lastWidgetSelection.map { now.timeIntervalSince($0) } ?? .infinity
         let libraryChanged = widgetLibraryRevision != libraryLoadGeneration
         let preferencesChanged = widgetPreferenceRevision != preferenceRevision || featureCount != widgetFeatureCount
@@ -555,7 +555,7 @@ extension ViewController {
         let generation = widgetPublicationGeneration
         let playing = currentPlaybackTrack()?.url.lastPathComponent
         let recent = pulseRecentListeningIDs
-        let vibe = pulseVibe
+        let vibe = match.mode
         let seed = UInt64(max(0, now.timeIntervalSince1970 / MetalWidgetBridge.recommendationInterval))
         let work = intelligenceRankingWork(from: vibeCandidates(now: now), previousTrackID: playing,
             recentTrackIDs: recent, reservedTrackIDs: [], previousUpcoming: [], seed: seed, mode: vibe, date: now)
