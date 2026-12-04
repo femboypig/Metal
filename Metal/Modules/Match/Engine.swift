@@ -41,7 +41,7 @@ package final class Engine {
     package func prepare(candidates: [Candidate], analyses: [String: Analysis], history: [ListeningSessionEvent],
                          favorites: Set<String>, favoriteChanges: [ListeningFavoriteChange], previous: String?,
                          recent: [String], reserved: Set<String>, upcoming: [String], seed: UInt64,
-                         mode: Mode?, reference: String?, languages: [String: Language], date: Date) -> () -> Ranking {
+                         mode: Mode?, reference: String?, languages: [String: TrackLanguage], date: Date) -> () -> Ranking {
         let selected = mode ?? self.mode
         let filters = reference == nil ? settings : Settings()
         let calendar = Calendar.current

@@ -39,8 +39,6 @@
 		CA1200000000000000000003 /* ViewController+Intelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000103; };
 		CA1200000000000000000004 /* MERT95M.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000104; };
 		CA1200000000000000000005 /* MERT-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000105; };
-		CA1200000000000000000007 /* VibeCustomization.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000107; };
-		CA1200000000000000000017 /* VibeLanguageEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000117; };
 		CA1200000000000000000008 /* MusicTags.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000108; };
 		CA1200000000000000000009 /* MusicTags.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000109; };
 		CA120000000000000000000B /* LyricEncoder.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA120000000000000000010B; };
@@ -135,8 +133,6 @@
 		CA1200000000000000000103 /* ViewController+Intelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Intelligence.swift"; sourceTree = "<group>"; };
 		CA1200000000000000000104 /* MERT95M.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = "Resources/Models/MERT95M.mlpackage"; sourceTree = "<group>"; };
 		CA1200000000000000000105 /* MERT-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Resources/Licenses/MERT-NOTICE.txt"; sourceTree = "<group>"; };
-		CA1200000000000000000107 /* VibeCustomization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VibeCustomization.swift; sourceTree = "<group>"; };
-		CA1200000000000000000117 /* VibeLanguageEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VibeLanguageEvidence.swift; sourceTree = "<group>"; };
 		CA1200000000000000000108 /* MusicTags.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = "Resources/Models/MusicTags.mlpackage"; sourceTree = "<group>"; };
 		CA1200000000000000000109 /* MusicTags.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Resources/Data/MusicTags.json"; sourceTree = "<group>"; };
 		CA120000000000000000010B /* LyricEncoder.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = "Resources/Models/LyricEncoder.mlpackage"; sourceTree = "<group>"; };
@@ -216,8 +212,6 @@
 				FA0000000000000000000014 /* ViewController+Lyrics.swift */,
 				F60000000000000000000011 /* PulseExperience.swift */,
 				CA1200000000000000000103 /* ViewController+Intelligence.swift */,
-				CA1200000000000000000107 /* VibeCustomization.swift */,
-				CA1200000000000000000117 /* VibeLanguageEvidence.swift */,
 				CA1200000000000000000109 /* MusicTags.json */,
 				CA120000000000000000010C /* LyricVocabulary.txt */,
 				CA120000000000000000010B /* LyricEncoder.mlpackage */,
@@ -440,8 +434,6 @@
 				FA0000000000000000000004 /* ViewController+Lyrics.swift in Sources */,
 				F60000000000000000000001 /* PulseExperience.swift in Sources */,
 				CA1200000000000000000003 /* ViewController+Intelligence.swift in Sources */,
-				CA1200000000000000000007 /* VibeCustomization.swift in Sources */,
-				CA1200000000000000000017 /* VibeLanguageEvidence.swift in Sources */,
 				CA1200000000000000000004 /* MERT95M.mlpackage in Sources */,
 				CA1200000000000000000008 /* MusicTags.mlpackage in Sources */,
 				CA120000000000000000000B /* LyricEncoder.mlpackage in Sources */,

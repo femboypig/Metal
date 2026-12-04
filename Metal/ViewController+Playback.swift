@@ -743,7 +743,7 @@ extension ViewController {
         let nextIndex: Int
         if isContinuousMix {
             guard let next = continuousNextIndex() else {
-                player.discardPreparation()
+                playback.discardPreparation()
                 return
             }
             nextIndex = next
@@ -755,7 +755,7 @@ extension ViewController {
         guard nextIndex < queue.count else { return }
         let url = queue[nextIndex].url
         Track.preheatArtwork(for: [url])
-        player.prepare(url)
+        playback.prepare(url)
     }
 
     @objc func trackArtworkDidLoad(_ notification: Notification) {

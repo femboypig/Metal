@@ -160,7 +160,7 @@ package struct Ranking {
         now: Double, previous: String? = nil, recent: [String], reserved: Set<String>,
         upcoming: [String], seed: UInt64, events: [ListeningSessionEvent] = [],
         favoriteChanges: [ListeningFavoriteChange] = [], mood: Mood? = nil,
-        moodThresholds: [String: Double] = [:], customization: Settings = Settings(), languages: [String: Language] = [:],
+        moodThresholds: [String: Double] = [:], customization: Settings = Settings(), languages: [String: TrackLanguage] = [:],
         referenceTrackID: String? = nil
     ) {
         self.candidates = candidates
@@ -199,7 +199,7 @@ package struct Ranking {
 
     package var moodThresholds: [String: Double] = [:]
     package var customization = Settings()
-    package var languages: [String: Language] = [:]
+    package var languages: [String: TrackLanguage] = [:]
     package var referenceTrackID: String?
 
     package func admits(_ candidate: Candidate) -> Bool {

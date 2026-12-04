@@ -12,7 +12,7 @@ Metal/
     Design/             Artwork, Burst, Icons, Palette, Shaders
     Index/              Background, Catalog, Checkpoint, MERT, Policy, Progress, Stages, Worker
     Library/            Collections, Store, Track, UI/Cell
-    Lyrics/             Align, Document, Formats/, Providers/, Recognition, Service, Session, Store, UI/
+    Lyrics/             Align, Document, Language, Formats/, Providers/, Recognition, Service, Session, Store, UI/
     Match/              Candidate, Engine, Flow, Notification, Ranking, Session, Settings, Taste
     MatchUI/            Customize, Wave
   Resources/            Assets, Data, Fonts, Licenses, Models
@@ -33,8 +33,8 @@ Metal.xcodeproj/         Native target wiring
 | Player | Core | Active audio player, preparation, session, queue and DJ transition |
 | Match | Core, Audio | Settings, recommendation session, ranking, taste and invitations |
 | Index | Core, Audio | Single analysis worker, cached analyses, stages, checkpoints and background grants |
-| Lyrics | Audio | Lookup, parsing, cache, on-device alignment and lookup session |
-| MatchUI | Design, Match, Audio | Customize and the Your Vibe wave |
+| Lyrics | Audio, Core | Lookup, parsing, cache, on-device alignment and lookup session |
+| MatchUI | Core, Design, Match, Audio | Customize and the Your Vibe wave |
 
 ## Source moves
 

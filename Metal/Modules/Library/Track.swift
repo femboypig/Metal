@@ -1,3 +1,6 @@
+#if SWIFT_PACKAGE
+import Core
+#endif
 //
 //  Track.swift
 //  Metal
@@ -100,11 +103,7 @@ package struct Track {
     }
 
     package static func fileSignature(for url: URL) -> (fileSize: Int, modificationDate: TimeInterval) {
-        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        return (
-            values?.fileSize ?? -1,
-            values?.contentModificationDate?.timeIntervalSince1970 ?? 0
-        )
+        LocalAudioFiles.signature(for: url)
     }
 
     package static func loadMetadata(for url: URL, parseMood: (String) -> [String]) async -> TrackMetadataSnapshot {

@@ -298,7 +298,7 @@ extension ViewController {
         
         let newPlaylistAction = UIAction(title: "New Playlist...", image: PlaybackIcon.plus.image(size: 20)) { [weak self] _ in
             self?.presentCustomInputSheet(title: "New Playlist", placeholder: "Playlist Name", submitTitle: "Create") { [weak self] name in
-                self?.playlists[name] = [track.url.lastPathComponent]
+                self?.library.playlists[name] = [track.url.lastPathComponent]
                 self?.savePlaylists()
                 self?.rebuildFiltersRow()
                 self?.showToast(message: "Created and added to \(name)", success: true)

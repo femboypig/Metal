@@ -1,4 +1,7 @@
 import Foundation
+#if SWIFT_PACKAGE
+import Core
+#endif
 
 package enum Mode: String, CaseIterable {
     case forYou, favorites, discover, rediscover
@@ -51,19 +54,15 @@ package enum Activity: String, CaseIterable, Codable {
     }
 }
 
-package enum Language: String, CaseIterable, Codable {
-    case russian = "Russian", foreign = "Foreign", wordless = "Wordless"
-}
-
 package struct Settings: Codable, Equatable {
     package init(
-        activity: Activity? = nil, language: Language? = nil
+        activity: Activity? = nil, language: TrackLanguage? = nil
     ) {
         self.activity = activity
         self.language = language
     }
 
     package var activity: Activity?
-    package var language: Language?
+    package var language: TrackLanguage?
     package static let storageKey = "Metal_VibeCustomization"
 }

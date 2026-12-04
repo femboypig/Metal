@@ -71,7 +71,7 @@ extension ViewController {
         let id = track.url.lastPathComponent
         if let document {
             Task(priority: .utility) { [weak self] in
-                let evidence = await VibeLanguageIndex.shared.record(document, at: track.url)
+                let evidence = await LanguageIndex.shared.record(document, at: track.url)
                 guard let self, self.library.tracks.contains(where: { $0.url == track.url }) else { return }
                 self.pulseLyricEvidence[id] = evidence
                 if self.match.settings.language != nil {

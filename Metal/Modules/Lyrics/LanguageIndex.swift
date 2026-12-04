@@ -1,17 +1,14 @@
-import Lyrics
-import Match
-import Library
 import Core
-import SwiftUI
+import Foundation
 
 /// A local cache keyed by file signature. Opening or importing Lyrics updates it
 /// independently of audio indexing and of the lyric embedding model.
-actor VibeLanguageIndex {
-    static let shared = VibeLanguageIndex()
+package actor LanguageIndex {
+    package static let shared = LanguageIndex()
     private struct Entry: Codable {
         let bytes: Int
         let date: Double
-        let evidence: VibeLanguageEvidence
+        let evidence: LanguageEvidence
         func matches(_ signature: (fileSize: Int, modificationDate: Double)) -> Bool {
             bytes == signature.fileSize && date == signature.modificationDate
         }
@@ -23,9 +20,9 @@ actor VibeLanguageIndex {
         return [:]
     }()
 
-    func record(_ document: LyricsDocument, at url: URL) -> VibeLanguageEvidence {
-        let evidence = VibeLanguageEvidence.classify(document)
-        let signature = Track.fileSignature(for: url)
+    package func record(_ document: LyricsDocument, at url: URL) -> LanguageEvidence {
+        let evidence = LanguageEvidence.classify(document)
+        let signature = LocalAudioFiles.signature(for: url)
         if signature.fileSize >= 0 {
             entries[url.lastPathComponent] = Entry(bytes: signature.fileSize, date: signature.modificationDate, evidence: evidence)
             LocalStateFiles.save(entries, at: file)
@@ -33,16 +30,16 @@ actor VibeLanguageIndex {
         return evidence
     }
 
-    func catalog(_ urls: [URL]) async throws -> [String: VibeLanguageEvidence] {
+    package func catalog(_ urls: [URL]) async throws -> [String: LanguageEvidence] {
         let store = LyricsService.shared.store
         let hasSavedLyrics = (try? FileManager.default.contentsOfDirectory(atPath: store.directory.path))?
             .contains { $0.count == 69 && $0.hasSuffix(".json") } == true
-        var results: [String: VibeLanguageEvidence] = [:]
+        var results: [String: LanguageEvidence] = [:]
         var changed = false
         defer { if changed { LocalStateFiles.save(entries, at: file) } }
         for url in urls {
             try Task.checkCancellation()
-            let signature = Track.fileSignature(for: url)
+            let signature = LocalAudioFiles.signature(for: url)
             guard signature.fileSize >= 0 else { continue }
             let name = url.lastPathComponent
             if let cached = entries[name], cached.matches(signature) {
@@ -58,7 +55,7 @@ actor VibeLanguageIndex {
             }
             try Task.checkCancellation()
             let evidence = entries[name].flatMap { $0.matches(signature) ? $0.evidence : nil }
-                ?? VibeLanguageEvidence.classify(document)
+                ?? LanguageEvidence.classify(document)
             entries[name] = Entry(bytes: signature.fileSize, date: signature.modificationDate, evidence: evidence)
             results[name] = evidence
             changed = true

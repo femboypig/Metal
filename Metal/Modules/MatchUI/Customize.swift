@@ -1,11 +1,12 @@
 #if os(iOS)
 import SwiftUI
 import Match
+import Core
 
 package struct Customize: View {
     @State var activity: Activity?
     @State var character: Mode
-    @State var language: Language?
+    @State var language: TrackLanguage?
     let close: () -> Void
     let apply: (Mode, Settings) async -> Void
     @State private var applyTask: Task<Void, Never>?
@@ -15,7 +16,7 @@ package struct Customize: View {
     private let ink = Color(red: 0.065, green: 0.051, blue: 0.072)
     private let pink = Color(red: 0.93, green: 0.76, blue: 0.96)
 
-    package init(activity: Activity?, character: Mode, language: Language?,
+    package init(activity: Activity?, character: Mode, language: TrackLanguage?,
          close: @escaping () -> Void, apply: @escaping (Mode, Settings) async -> Void) {
         _activity = State(initialValue: activity)
         _character = State(initialValue: character)
@@ -48,7 +49,7 @@ package struct Customize: View {
                         }
                         section("Language") {
                             HStack(spacing: 9) {
-                                ForEach(Language.allCases, id: \.self) { value in
+                                ForEach(TrackLanguage.allCases, id: \.self) { value in
                                     pill(value.rawValue, selected: language == value) {
                                         language = language == value ? nil : value
                                     }

@@ -13,6 +13,14 @@ package enum LocalAudioFiles {
         package let modified: Date
     }
 
+    package static func signature(for url: URL) -> (fileSize: Int, modificationDate: TimeInterval) {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        return (
+            values?.fileSize ?? -1,
+            values?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        )
+    }
+
     package static func signatures(_ urls: [URL]) -> [String: Signature] {
         Dictionary(urls.compactMap { url -> (String, Signature)? in
             guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),

@@ -1,17 +1,14 @@
-#if canImport(Lyrics)
-import Lyrics
-#endif
-#if canImport(Match)
-import Match
+#if SWIFT_PACKAGE
+import Core
 #endif
 import Foundation
 import NaturalLanguage
 
-struct VibeLanguageEvidence: Codable {
-    let language: Language?
-    let containsLyrics: Bool
+package struct LanguageEvidence: Codable {
+    package let language: TrackLanguage?
+    package let containsLyrics: Bool
 
-    static func classify(_ document: LyricsDocument?) -> Self {
+    package static func classify(_ document: LyricsDocument?) -> Self {
         guard let document else { return Self(language: nil, containsLyrics: false) }
         if document.instrumental { return Self(language: .wordless, containsLyrics: false) }
         var unique = Set<String>()

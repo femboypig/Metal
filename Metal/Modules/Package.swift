@@ -18,9 +18,9 @@ let package = Package(
     ],
     targets: [
         .target(name: "Core", path: "Core"),
-        .target(name: "MatchUI", dependencies: ["Design", "Match", "Audio"], path: "MatchUI"),
+        .target(name: "MatchUI", dependencies: ["Core", "Design", "Match", "Audio"], path: "MatchUI"),
         .target(name: "Design", dependencies: [], path: "Design"),
-        .target(name: "Lyrics", dependencies: ["Audio"], path: "Lyrics"),
+        .target(name: "Lyrics", dependencies: ["Audio", "Core"], path: "Lyrics"),
         .target(name: "Index", dependencies: ["Core", "Audio"], path: "Index"),
         .target(name: "Match", dependencies: ["Core", "Audio"], path: "Match"),
         .target(name: "Audio", dependencies: ["Core"], path: "Audio"),

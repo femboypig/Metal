@@ -1,3 +1,5 @@
+import Lyrics
+import Core
 import MatchUI
 import Design
 import Audio
@@ -106,7 +108,7 @@ extension ViewController {
     private func applyVibeCustomization(_ vibe: Mode, draft: Settings) async {
         if draft.language != nil {
             do {
-                let evidence = try await VibeLanguageIndex.shared.catalog(library.tracks.map(\.url))
+                let evidence = try await LanguageIndex.shared.catalog(library.tracks.map(\.url))
                 try Task.checkCancellation()
                 pulseLyricEvidence.merge(evidence) { current, scanned in
                     current.containsLyrics || current.language != nil ? current : scanned
@@ -133,7 +135,7 @@ extension ViewController {
         pulseLyricEvidence = pulseLyricEvidence.filter { ids.contains($0.key) }
         guard match.settings.language != nil else { return }
         pulseLanguageTask = Task(priority: .utility) { [weak self] in
-            guard let evidence = try? await VibeLanguageIndex.shared.catalog(urls),
+            guard let evidence = try? await LanguageIndex.shared.catalog(urls),
                   !Task.isCancelled, let self else { return }
             self.pulseLyricEvidence.merge(evidence) { current, scanned in
                 current.containsLyrics || current.language != nil ? current : scanned
@@ -145,7 +147,7 @@ extension ViewController {
         }
     }
 
-    func vibeLanguage(for id: String) -> Language? {
+    func vibeLanguage(for id: String) -> TrackLanguage? {
         let evidence = pulseLyricEvidence[id]
         if let identified = evidence?.language { return identified }
         guard evidence?.containsLyrics != true else { return nil }

@@ -61,7 +61,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseReadabilityView: UIView!
     private let app = Container()
     var match: Match.Engine { app.match }
-    var pulseLyricEvidence: [String: VibeLanguageEvidence] = [:]
+    var pulseLyricEvidence: [String: LanguageEvidence] = [:]
     var pulseLanguageTask: Task<Void, Never>?
     let pulseAudioSampler = PulseAudioSampler()
     var pulseSamplePending = false

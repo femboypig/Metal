@@ -268,7 +268,7 @@ extension ViewController {
 
     @objc func createNewPlaylistTapped() {
         presentCustomInputSheet(title: "New Playlist", placeholder: "Playlist Name", submitTitle: "Create") { [weak self] name in
-            self?.playlists[name] = []
+            self?.library.playlists[name] = []
             self?.savePlaylists()
             self?.rebuildFiltersRow()
             self?.showToast(message: "Created playlist \(name)", success: true)
@@ -663,7 +663,7 @@ extension ViewController {
                     progress: player.duration > 0 ? player.currentTime / player.duration : 0, reason: .selection)
             }
             cancelSleepFade()
-            player.stop()
+            playback.stop()
             playback.index = nil
         }
 
