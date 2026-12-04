@@ -30,12 +30,13 @@ package actor LanguageIndex {
         return evidence
     }
 
-    package func scan(_ urls: [URL], receive: @MainActor @Sendable ([String: LanguageEvidence]) -> Void) async throws {
+    package func scan(_ urls: [URL], matching language: TrackLanguage, receive: @MainActor @Sendable ([String: LanguageEvidence]) -> Void) async throws {
         let store = LyricsService.shared.store
         let hasSavedLyrics = (try? FileManager.default.contentsOfDirectory(atPath: store.directory.path))?
             .contains { $0.count == 69 && $0.hasSuffix(".json") } == true
         var batch: [String: LanguageEvidence] = [:]
         var changed = false
+        var reportedMatch = false
         defer { if changed { LocalStateFiles.save(entries, at: file) } }
         for url in urls {
             try Task.checkCancellation()
@@ -59,7 +60,9 @@ package actor LanguageIndex {
                 batch[name] = evidence
                 changed = true
             }
-            if batch.count >= 12 {
+            let firstMatch = !reportedMatch && batch[name]?.language == language
+            if firstMatch || batch.count >= 12 {
+                reportedMatch = reportedMatch || firstMatch
                 await receive(batch)
                 batch.removeAll(keepingCapacity: true)
             }

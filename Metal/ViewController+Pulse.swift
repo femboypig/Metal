@@ -116,7 +116,7 @@ extension ViewController {
             let urls = library.tracks.map(\.url)
             refreshVibeLanguages(urls, retaining: Set(urls.map(\.lastPathComponent)))
         }
-        refreshCustomizedQueue()
+        refreshCustomizedQueue(replacingRequest: true)
         lastWidgetSelection = nil
         widgetPublicationGeneration += 1
         scheduleWidgetRecommendationsPublish()
@@ -132,15 +132,16 @@ extension ViewController {
         let prioritySet = Set(priority)
         let ordered = priority + urls.filter { !prioritySet.contains($0) }
         pulseLanguageTask = Task(priority: .utility) { [weak self] in
-            try? await LanguageIndex.shared.scan(ordered) { [weak self] batch in
+            try? await LanguageIndex.shared.scan(ordered, matching: language) { [weak self] batch in
                 guard !Task.isCancelled, let self, self.match.settings.language == language else { return }
-                let changes = batch.contains { id, evidence in
-                    evidence.language == language && self.pulseLyricEvidence[id]?.language != language
+                var addedMatch = false
+                for (id, scanned) in batch {
+                    let current = self.pulseLyricEvidence[id]
+                    if current?.language != nil || (current?.containsLyrics == true && !scanned.containsLyrics) { continue }
+                    self.pulseLyricEvidence[id] = scanned
+                    addedMatch = addedMatch || (scanned.language == language && current?.language != language)
                 }
-                self.pulseLyricEvidence.merge(batch) { current, scanned in
-                    current.containsLyrics || current.language != nil ? current : scanned
-                }
-                guard changes else { return }
+                guard addedMatch else { return }
                 self.match.lastExtension = nil
                 self.refreshCustomizedQueue()
                 self.lastWidgetSelection = nil

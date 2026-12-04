@@ -226,15 +226,24 @@ extension ViewController {
         updateCarouselArtworks()
     }
 
-    func refreshCustomizedQueue() {
-        guard playback.source == .pulseVibe else { return }
-        customizeQueueTask?.cancel()
+    func refreshCustomizedQueue(replacingRequest: Bool = false) {
+        if replacingRequest {
+            customizeQueueTask?.cancel()
+            customizeQueueTask = nil
+        }
+        guard playback.source == .pulseVibe, customizeQueueTask == nil else { return }
         customizeQueueTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 300_000_000)
             while !Task.isCancelled {
-                guard let self, self.playback.source == .pulseVibe else { return }
+                guard let self else { return }
+                guard self.playback.source == .pulseVibe else {
+                    self.customizeQueueTask = nil
+                    return
+                }
                 if !self.isCarouselAnimating, !self.isCoverDragging, !self.playback.transition.isTransitioning,
-                   !self.playback.isLoading, !self.isUpdatingMixQueue, !self.playback.sleep.isFading {
+                   !self.playback.isLoading, !self.isUpdatingMixQueue, !self.playback.sleep.isFading,
+                   self.match.continuation == nil {
+                    self.customizeQueueTask = nil
                     self.replaceMixUpcoming(preservingNext: true)
                     return
                 }

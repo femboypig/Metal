@@ -73,9 +73,11 @@ extension ViewController {
             Task(priority: .utility) { [weak self] in
                 let evidence = await LanguageIndex.shared.record(document, at: track.url)
                 guard let self, self.library.tracks.contains(where: { $0.url == track.url }) else { return }
+                let changed = self.pulseLyricEvidence[id]?.language != evidence.language
                 self.pulseLyricEvidence[id] = evidence
                 if self.match.settings.language != nil {
                     self.match.lastExtension = nil
+                    if changed { self.refreshCustomizedQueue() }
                     self.lastWidgetSelection = nil
                     self.scheduleWidgetRecommendationsPublish()
                 }

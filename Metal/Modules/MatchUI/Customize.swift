@@ -205,42 +205,89 @@ private struct VibeEmblem: View {
 
     var body: some View {
         Canvas { context, size in
-            let scale = min(size.width, size.height) / 50
             var context = context
+            let scale = min(size.width, size.height) / 50
             context.scaleBy(x: scale, y: scale)
-            let colors: [Color]
-            let points: [(CGFloat, CGFloat)]
-            let facets: [[(CGFloat, CGFloat)]]
             switch kind {
-            case .heart:
-                colors = [Color(red: 1, green: 0.42, blue: 0.32), .red, Color(red: 0.45, green: 0.015, blue: 0.08)]
-                points = [(4, 25), (5, 17), (8, 10), (13, 6), (19, 5), (24, 9), (26, 13), (30, 7), (35, 4), (42, 5), (47, 10), (48, 16), (46, 22), (40, 29), (30, 35), (24, 47), (21, 36), (14, 30)]
-                facets = [[(7, 11), (21, 5), (26, 13), (24, 30)], [(26, 13), (41, 5), (39, 20), (24, 30)], [(7, 11), (11, 28), (24, 30)]]
-            case .star:
-                colors = [Color(red: 1, green: 0.90, blue: 0.46), Color(red: 1, green: 0.66, blue: 0.12), Color(red: 0.61, green: 0.28, blue: 0.02)]
-                points = [(24, 1), (28, 12), (31, 17), (36, 20), (48, 24), (36, 28), (32, 31), (28, 37), (24, 49), (20, 37), (17, 32), (11, 28), (1, 24), (12, 21), (17, 17), (20, 11)]
-                facets = [[(24, 2), (24, 24), (2, 24), (17, 18)], [(47, 24), (24, 24), (24, 48), (31, 29)]]
-            case .bolt:
-                colors = [Color(red: 0.79, green: 1, blue: 0.63), Color(red: 0.21, green: 0.92, blue: 0.42), Color(red: 0, green: 0.38, blue: 0.25)]
-                points = [(4, 11), (47, 5), (43, 13), (31, 21), (43, 20), (8, 47), (19, 31), (12, 31), (27, 16), (5, 18)]
-                facets = [[(8, 8), (46, 5), (23, 16), (4, 17)], [(25, 20), (42, 19), (20, 27), (10, 26)], [(20, 27), (42, 19), (7, 46)]]
+            case .heart: heart(in: context)
+            case .star: star(in: context)
+            case .bolt: bolt(in: context)
             }
-            func path(_ vertices: [(CGFloat, CGFloat)]) -> Path {
-                Path { path in
-                    path.addLines(vertices.map { CGPoint(x: $0.0, y: $0.1) })
-                    path.closeSubpath()
-                }
-            }
-            let outline = path(points)
-            context.fill(outline, with: .linearGradient(Gradient(colors: colors),
-                startPoint: CGPoint(x: 10, y: 4), endPoint: CGPoint(x: 40, y: 45)))
-            for (index, vertices) in facets.enumerated() {
-                let light = index.isMultiple(of: 2) ? Color.white.opacity(0.58) : colors[2].opacity(0.75)
-                context.fill(path(vertices), with: .linearGradient(Gradient(colors: [light, .clear]),
-                    startPoint: CGPoint(x: 30, y: 5), endPoint: CGPoint(x: 12, y: 43)))
-            }
-            context.stroke(outline, with: .color(colors[0].opacity(0.72)), lineWidth: 0.6)
         }
+    }
+
+    private func heart(in context: GraphicsContext) {
+        let silhouette = Path { path in
+            path.move(to: CGPoint(x: 24, y: 48))
+            path.addQuadCurve(to: CGPoint(x: 16, y: 34), control: CGPoint(x: 22, y: 38))
+            path.addQuadCurve(to: CGPoint(x: 5, y: 29), control: CGPoint(x: 12, y: 29))
+            path.addCurve(to: CGPoint(x: 17, y: 5), control1: CGPoint(x: 4, y: 16), control2: CGPoint(x: 8, y: 6))
+            path.addQuadCurve(to: CGPoint(x: 25, y: 14), control: CGPoint(x: 22, y: 5))
+            path.addCurve(to: CGPoint(x: 46, y: 8), control1: CGPoint(x: 30, y: 2), control2: CGPoint(x: 41, y: 2))
+            path.addCurve(to: CGPoint(x: 36, y: 33), control1: CGPoint(x: 51, y: 18), control2: CGPoint(x: 45, y: 29))
+            path.addQuadCurve(to: CGPoint(x: 24, y: 48), control: CGPoint(x: 29, y: 37))
+            path.closeSubpath()
+        }
+        let red = Color(red: 0.96, green: 0.12, blue: 0.18)
+        let ruby = Color(red: 0.42, green: 0.013, blue: 0.065)
+        let scarlet = Color(red: 0.98, green: 0.48, blue: 0.36)
+        fill(silhouette, in: context, colors: [scarlet, red, ruby], from: (9, 8), to: (36, 44))
+        var facets = context
+        facets.clip(to: silhouette)
+        fill(polygon([(10, 4), (25, 14), (26, 29), (5, 28)]), in: facets,
+            colors: [scarlet, red, ruby], from: (11, 6), to: (23, 28))
+        fill(polygon([(25, 14), (40, 4), (46, 16), (26, 29)]), in: facets,
+            colors: [scarlet, red, ruby], from: (45, 7), to: (29, 26))
+        fill(polygon([(5, 28), (26, 29), (24, 48)]), in: facets,
+            colors: [ruby, red], from: (5, 29), to: (23, 45))
+        fill(polygon([(26, 29), (48, 23), (36, 33), (24, 48)]), in: facets,
+            colors: [red, ruby], from: (37, 26), to: (31, 40))
+    }
+
+    private func star(in context: GraphicsContext) {
+        let silhouette = Path { path in
+            path.move(to: CGPoint(x: 25, y: 2))
+            path.addQuadCurve(to: CGPoint(x: 48, y: 25), control: CGPoint(x: 30, y: 21))
+            path.addQuadCurve(to: CGPoint(x: 25, y: 48), control: CGPoint(x: 30, y: 29))
+            path.addQuadCurve(to: CGPoint(x: 2, y: 25), control: CGPoint(x: 20, y: 29))
+            path.addQuadCurve(to: CGPoint(x: 25, y: 2), control: CGPoint(x: 20, y: 21))
+            path.closeSubpath()
+        }
+        let pale = Color(red: 1, green: 0.91, blue: 0.52)
+        let gold = Color(red: 1, green: 0.68, blue: 0.13)
+        let amber = Color(red: 0.62, green: 0.33, blue: 0.05)
+        fill(silhouette, in: context, colors: [pale, gold, amber], from: (8, 3), to: (40, 40))
+        var facets = context
+        facets.clip(to: silhouette)
+        fill(polygon([(25, 0), (25, 25), (0, 25)]), in: facets, colors: [pale, gold], from: (12, 9), to: (25, 25))
+        fill(polygon([(25, 0), (50, 25), (25, 25)]), in: facets, colors: [amber, gold, pale], from: (26, 4), to: (40, 25))
+        fill(polygon([(25, 25), (50, 25), (25, 50)]), in: facets, colors: [pale, gold, amber], from: (29, 25), to: (29, 44))
+    }
+
+    private func bolt(in context: GraphicsContext) {
+        let mint = Color(red: 0.67, green: 0.99, blue: 0.64)
+        let green = Color(red: 0.16, green: 0.83, blue: 0.39)
+        let jade = Color(red: 0.012, green: 0.37, blue: 0.24)
+        let silhouette = polygon([(4, 10), (47, 5), (42, 14), (29, 22), (42, 20), (8, 46), (19, 31), (11, 31), (26, 17), (11, 21)])
+        fill(silhouette, in: context, colors: [mint, green, jade], from: (9, 10), to: (41, 38))
+        fill(polygon([(4, 10), (47, 5), (27, 16), (11, 21)]), in: context,
+            colors: [mint, jade, green], from: (24, 8), to: (20, 19))
+        fill(polygon([(27, 16), (47, 5), (42, 14), (29, 22), (11, 31)]), in: context,
+            colors: [mint, green, jade], from: (35, 10), to: (27, 28))
+        fill(polygon([(19, 31), (42, 20), (8, 46)]), in: context, colors: [mint, green], from: (37, 23), to: (16, 43))
+    }
+
+    private func polygon(_ points: [(CGFloat, CGFloat)]) -> Path {
+        Path { path in
+            path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+            path.closeSubpath()
+        }
+    }
+
+    private func fill(_ shape: Path, in context: GraphicsContext, colors: [Color],
+                      from start: (CGFloat, CGFloat), to end: (CGFloat, CGFloat)) {
+        context.fill(shape, with: .linearGradient(Gradient(colors: colors),
+            startPoint: CGPoint(x: start.0, y: start.1), endPoint: CGPoint(x: end.0, y: end.1)))
     }
 }
 #endif
