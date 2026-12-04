@@ -1,3 +1,4 @@
+import Lyrics
 import Player
 import Library
 import UIKit

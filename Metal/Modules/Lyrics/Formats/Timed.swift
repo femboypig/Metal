@@ -1,8 +1,8 @@
 import Foundation
 
-struct LyricWord: Codable, Equatable { var start: Double; var end: Double?; var text: String }
-enum LyricsFormats {
-    static func time(_ value: String) -> Double? {
+package struct LyricWord: Codable, Equatable { var start: Double; var end: Double?; var text: String }
+package enum LyricsFormats {
+    package static func time(_ value: String) -> Double? {
         if value.hasSuffix("ms") { return Double(value.dropLast(2)).flatMap { $0.isFinite && $0 >= 0 ? $0 / 1000 : nil } }
         if value.hasSuffix("s") { return Double(value.dropLast()).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } }
         let parts = value.split(separator: ":").compactMap { Double($0) }
@@ -12,7 +12,7 @@ enum LyricsFormats {
         if parts.count == 3 && parts[1] >= 60 { return nil }
         return parts.reduce(0) { $0 * 60 + $1 }
     }
-    static func parse(_ text: String, format: String, source: String) -> LyricsDocument {
+    package static func parse(_ text: String, format: String, source: String) -> LyricsDocument {
         switch format.lowercased() {
         case "ttml":
             let delegate = TTMLLyricsDelegate()
@@ -63,10 +63,10 @@ enum LyricsFormats {
     }
 }
 private final class TTMLLyricsDelegate: NSObject, XMLParserDelegate {
-    var lines: [LyricLine] = []
-    var current: LyricLine?
-    var stack: [(role: String, start: Double?, end: Double?, text: String)] = []
-    func parser(_ parser: XMLParser, didStartElement element: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
+    package var lines: [LyricLine] = []
+    package var current: LyricLine?
+    package var stack: [(role: String, start: Double?, end: Double?, text: String)] = []
+    package func parser(_ parser: XMLParser, didStartElement element: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String]) {
         let name = element.split(separator: ":").last.map(String.init) ?? element
         if name == "p" {
             let start = attributes["begin"].flatMap(LyricsFormats.time)
@@ -83,12 +83,12 @@ private final class TTMLLyricsDelegate: NSObject, XMLParserDelegate {
         }
         if name == "br", current != nil { current?.text += "\n" }
     }
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
+    package func parser(_ parser: XMLParser, foundCharacters string: String) {
         guard current != nil else { return }
         if !stack.isEmpty { stack[stack.count - 1].text += string }
         if !stack.contains(where: { $0.role == "x-translation" || $0.role == "x-roman" }) { current?.text += string }
     }
-    func parser(_ parser: XMLParser, didEndElement element: String, namespaceURI: String?, qualifiedName: String?) {
+    package func parser(_ parser: XMLParser, didEndElement element: String, namespaceURI: String?, qualifiedName: String?) {
         let name = element.split(separator: ":").last.map(String.init) ?? element
         if name == "span", let span = stack.popLast() {
             if span.role == "x-translation" { current?.translation = span.text }

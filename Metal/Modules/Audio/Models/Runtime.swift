@@ -4,9 +4,9 @@ import os
 /// An unresponsive Core ML call can outlive its deadline. Keep that call
 /// isolated and do not enqueue replacement jobs behind it.
 package final class Runtime {
-    enum Failure: LocalizedError {
+    package enum Failure: LocalizedError {
         case timeout, stalled
-        var errorDescription: String? {
+        package var errorDescription: String? {
             switch self {
             case .timeout: return "Core ML did not return before the analysis deadline"
             case .stalled: return "Core ML worker was unresponsive"

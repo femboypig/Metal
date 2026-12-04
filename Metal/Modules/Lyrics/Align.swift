@@ -1,44 +1,44 @@
 import Foundation
 
-struct LyricsRecognizedWord: Sendable {
-    var text: String
-    var start: Double
-    var end: Double
+package struct LyricsRecognizedWord: Sendable {
+    package var text: String
+    package var start: Double
+    package var end: Double
 }
 
-struct LyricsOnDeviceTiming: Codable {
-    var language: String
-    var date: Date
-    var wordCoverage: Double
-    var lineCoverage: Double
-    var originalLines: [LyricLine]
-    var originalOffset: Double
-    var originalTimingTrusted: Bool?
-    var anchoredLineStarts: [Int]?
+package struct LyricsOnDeviceTiming: Codable {
+    package var language: String
+    package var date: Date
+    package var wordCoverage: Double
+    package var lineCoverage: Double
+    package var originalLines: [LyricLine]
+    package var originalOffset: Double
+    package var originalTimingTrusted: Bool?
+    package var anchoredLineStarts: [Int]?
 }
 
-struct LyricsSyncAttempt: Codable {
-    var fingerprint: String
-    var date: Date
-    var revision: Int?
+package struct LyricsSyncAttempt: Codable {
+    package var fingerprint: String
+    package var date: Date
+    package var revision: Int?
 }
 
-enum LyricsAlignmentError: Error {
+package enum LyricsAlignmentError: Error {
     case tooLong, insufficientMatches
 }
 
-enum LyricsAlignment {
-    struct Token {
+package enum LyricsAlignment {
+    package struct Token {
         var key: String
         var text: String
         var line: Int
     }
 
-    static func fingerprint(_ document: LyricsDocument) -> String {
+    package static func fingerprint(_ document: LyricsDocument) -> String {
         LyricsResultIdentity.digest(document.lines.map(\.text).joined(separator: "\u{001f}"))
     }
 
-    static func words(_ text: String) -> [String] {
+    package static func words(_ text: String) -> [String] {
         var words: [String] = []
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: .byWords) { value, _, _, _ in
             if let value { words.append(value) }
@@ -46,14 +46,14 @@ enum LyricsAlignment {
         return words
     }
 
-    static func normalized(_ text: String) -> String {
+    package static func normalized(_ text: String) -> String {
         text.precomposedStringWithCanonicalMapping.folding(options: [.caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .replacingOccurrences(of: "ё", with: "е")
             .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(String.init).joined()
     }
 
     /// Matches existing text to observed acoustic word windows. No timing is interpolated.
-    static func align(document: LyricsDocument, recognized: [LyricsRecognizedWord], duration: Double,
+    package static func align(document: LyricsDocument, recognized: [LyricsRecognizedWord], duration: Double,
                       language: String) throws -> LyricsDocument {
         try Task.checkCancellation()
         var tokens: [Token] = []

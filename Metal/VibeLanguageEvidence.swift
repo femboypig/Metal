@@ -1,4 +1,9 @@
+#if canImport(Lyrics)
+import Lyrics
+#endif
+#if canImport(Match)
 import Match
+#endif
 import Foundation
 import NaturalLanguage
 

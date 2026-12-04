@@ -4,6 +4,8 @@ import Foundation
 /// Compact logistic probes trained on MTG-Jamendo labels. Input is the exact
 /// normalized MERT vector already used by the recommender.
 package final class Tags {
+    package init() {}
+
     package static let manifest: MusicTagManifest? = {
         guard let url = Bundle.main.url(forResource: "MusicTags", withExtension: "json"),
               let data = try? Data(contentsOf: url) else { return nil }

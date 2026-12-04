@@ -1,3 +1,4 @@
+import Lyrics
 import Audio
 import Match
 import Index

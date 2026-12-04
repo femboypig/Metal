@@ -1,3 +1,6 @@
+import MatchUI
+import Design
+import Lyrics
 import Index
 import Audio
 import Match
@@ -34,7 +37,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     // Page 1 Bottom Underlay Panel, Pure Visual Wave & Floating Filters
     var bottomPanel: UIView!
-    var myWaveView: YandexWaveView!
+    var myWaveView: Wave!
     var floatingFiltersContainer: UIView!
     var currentDominantColor: UIColor?
 

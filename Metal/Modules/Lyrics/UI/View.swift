@@ -1,35 +1,37 @@
+#if os(iOS)
 import UIKit
 
-final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
-    let table = UITableView(frame: .zero, style: .plain)
+package final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
+    package convenience init() { self.init(frame: .zero) }
+    package let table = UITableView(frame: .zero, style: .plain)
     private let resume = LyricsFollowButton(type: .custom)
     private var resumeVisible = false
     private var loadingMessage: DispatchWorkItem?
-    let message = UILabel()
-    let actions = UIStackView()
-    var correctLine: ((Int) -> Void)?
-    var cancelSync: (() -> Void)?
-    var document: LyricsDocument?
-    var syncEngine: LyricsSyncEngine?
-    var active: Int?
-    var manual = false
-    var lastViewportSize = CGSize.zero
+    package let message = UILabel()
+    package let actions = UIStackView()
+    package var correctLine: ((Int) -> Void)?
+    package var cancelSync: (() -> Void)?
+    package var document: LyricsDocument?
+    package var syncEngine: LyricsSyncEngine?
+    package var active: Int?
+    package var manual = false
+    package var lastViewportSize = CGSize.zero
     private var scrollTargetOffset: CGFloat?
     private var scrollIssuedAt: CFTimeInterval = 0
-    var restoring: Bool {
+    package var restoring: Bool {
         guard let target = scrollTargetOffset else { return false }
         // Animation state is bounded; a missed UIKit completion cannot lock following.
         return abs(table.contentOffset.y - target) > 1 && CACurrentMediaTime() - scrollIssuedAt < 0.45
     }
-    private(set) var lastPlaybackTime: Double = 0
-    private(set) var playbackUpdates = 0
+    package private(set) var lastPlaybackTime: Double = 0
+    package private(set) var playbackUpdates = 0
     private var followTarget: Int?
-    var dragStartY: CGFloat = 0
-    var seek: ((Double) -> Void)?
-    var search: (() -> Void)?
-    var imported: (() -> Void)?
-    var paste: (() -> Void)?
-    override init(frame: CGRect) {
+    package var dragStartY: CGFloat = 0
+    package var seek: ((Double) -> Void)?
+    package var search: (() -> Void)?
+    package var imported: (() -> Void)?
+    package var paste: (() -> Void)?
+    package override init(frame: CGRect) {
         super.init(frame: frame)
         table.backgroundColor = .clear; table.separatorStyle = .none
         table.rowHeight = UITableView.automaticDimension; table.estimatedRowHeight = 80
@@ -80,8 +82,8 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         button.addTarget(self, action: action, for: .touchUpInside)
         return button
     }
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func layoutSubviews() {
+    package required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    package override func layoutSubviews() {
         super.layoutSubviews()
         table.frame = CGRect(x: 12, y: 0, width: max(1, bounds.width - 24), height: max(1, bounds.height))
         let changed = lastViewportSize != table.bounds.size
@@ -102,7 +104,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         resume.center = CGPoint(x: bounds.midX, y: table.frame.maxY - 10 - height / 2)
         if changed && !manual && !table.isDragging && !table.isDecelerating { center(animated: false) }
     }
-    func display(_ doc: LyricsDocument?, loading: Bool = false, state: LyricsLookupState = .missing) {
+    package func display(_ doc: LyricsDocument?, loading: Bool = false, state: LyricsLookupState = .missing) {
         loadingMessage?.cancel()
         loadingMessage = nil
         stopCentering()
@@ -127,7 +129,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         setNeedsLayout()
         table.reloadData(); table.setContentOffset(CGPoint(x: 0, y: -table.adjustedContentInset.top), animated: false)
     }
-    func update(time: Double) {
+    package func update(time: Double) {
         lastPlaybackTime = time; playbackUpdates += 1
         let target = syncEngine?.focus(at: time)
         let targetChanged = target != followTarget
@@ -149,7 +151,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         if !manual && !table.isDragging && !table.isDecelerating { center(animated: !UIAccessibility.isReduceMotionEnabled) }
         updateResume()
     }
-    func playbackDiagnostics() -> [String: Any] {
+    package func playbackDiagnostics() -> [String: Any] {
         var state: [String: Any] = [:]
         state["viewPlaybackTime"] = lastPlaybackTime
         state["playbackUpdates"] = playbackUpdates
@@ -176,7 +178,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         scrollTargetOffset = nil
         table.setContentOffset(table.contentOffset, animated: false)
     }
-    func center(animated: Bool) {
+    package func center(animated: Bool) {
         guard let active = followTarget, active < table.numberOfRows(inSection: 0), table.bounds.height > 0 else { return }
         table.layoutIfNeeded()
         let row = table.rectForRow(at: IndexPath(row: active, section: 0))
@@ -189,7 +191,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         table.setContentOffset(CGPoint(x: table.contentOffset.x, y: target), animated: animated)
     }
     @objc func resumeTapped() { manual = false; center(animated: !UIAccessibility.isReduceMotionEnabled); updateResume() }
-    func updateResume() {
+    package func updateResume() {
         if restoring { return }
         let away: Bool
         if let active = followTarget, active < table.numberOfRows(inSection: 0) {
@@ -216,18 +218,18 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         if UIAccessibility.isReduceMotionEnabled { changes(); completion(true) }
         else { UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: changes, completion: completion) }
     }
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { if manual { updateResume() } }
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
+    package func scrollViewDidScroll(_ scrollView: UIScrollView) { if manual { updateResume() } }
+    package func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
         if !willDecelerate { finishBrowsingGesture() }
     }
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { finishBrowsingGesture() }
-    func finishBrowsingGesture() {
+    package func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { finishBrowsingGesture() }
+    package func finishBrowsingGesture() {
         updateResume()
         if !LyricsFollowPolicy.intentionallyMoved(Double(table.contentOffset.y - dragStartY)) || (followTarget != nil && !resumeVisible) { manual = false }
         if !manual { center(animated: !UIAccessibility.isReduceMotionEnabled) }
         updateResume()
     }
-    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+    package func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         scrollTargetOffset = nil
         if !manual { center(animated: false) }
         updateResume()
@@ -235,9 +237,9 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
     @objc func searchTapped() { search?() }
     @objc func importTapped() { imported?() }
     @objc func pasteTapped() { paste?() }
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { stopCentering(); dragStartY = table.contentOffset.y; manual = true }
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { document?.lines.count ?? 0 }
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+    package func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { stopCentering(); dragStartY = table.contentOffset.y; manual = true }
+    package func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { document?.lines.count ?? 0 }
+    package func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "line", for: indexPath)
         cell.backgroundColor = .clear; cell.selectionStyle = .none
         cell.textLabel?.numberOfLines = 0
@@ -248,7 +250,7 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
         cell.accessibilityHint = document?.synchronized == true && document?.lines[indexPath.row].time != nil ? "Double tap to play from this line" : nil
         style(cell, index: indexPath.row); return cell
     }
-    func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+    package func tableView(_ tableView: UITableView, contextMenuConfigurationForRowAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
         guard document?.onDeviceTiming != nil else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             UIMenu(children: [UIAction(title: "Correct Line Timing", image: UIImage(systemName: "clock")) { [weak self] _ in
@@ -256,20 +258,20 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
             }])
         }
     }
-    static func lyricsFont(text: String, size: CGFloat) -> UIFont {
+    package static func lyricsFont(text: String, size: CGFloat) -> UIFont {
         let latin = UIFont(name: "Fraunces72pt-Bold", size: size) ?? UIFont(name: "Georgia-Bold", size: size)!
         let cyrillic = text.unicodeScalars.contains { (0x0400...0x052F).contains($0.value) || (0xA640...0xA69F).contains($0.value) }
         guard cyrillic, let font = UIFont(name: "Literata72pt-ExtraBold", size: size) else { return latin }
         return UIFont(name: "Literata72pt-ExtraBold", size: size * latin.capHeight / max(1, font.capHeight)) ?? font
     }
-    func style(_ cell: UITableViewCell, index: Int) {
+    package func style(_ cell: UITableViewCell, index: Int) {
         let distance = active.map { abs(index - $0) } ?? 1
         let opacity: CGFloat = document?.synchronized != true ? 1 : (distance == 0 ? 1 : (distance < 3 ? 0.42 : 0.30))
         cell.textLabel?.textColor = UIColor.label.withAlphaComponent(opacity)
         let canSeek = document?.synchronized == true && document?.lines.indices.contains(index) == true && document?.lines[index].time != nil
         cell.accessibilityTraits = canSeek ? (index == active ? [.selected, .button] : [.button]) : [.staticText]
     }
-    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+    package func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         guard let doc = document, doc.synchronized, let time = doc.lines[indexPath.row].time else { return }
         seek?(max(0, time + doc.offset)); manual = false
         center(animated: !UIAccessibility.isReduceMotionEnabled); updateResume()
@@ -279,3 +281,4 @@ final class LyricsView: UIView, UITableViewDataSource, UITableViewDelegate {
 private final class LyricsFollowButton: UIButton {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.insetBy(dx: -4, dy: -4).contains(point) }
 }
+#endif

@@ -6,6 +6,9 @@ let package = Package(
     platforms: [.iOS(.v15), .macOS(.v14)],
     products: [
         .library(name: "Core", targets: ["Core"]),
+        .library(name: "MatchUI", targets: ["MatchUI"]),
+        .library(name: "Design", targets: ["Design"]),
+        .library(name: "Lyrics", targets: ["Lyrics"]),
         .library(name: "Index", targets: ["Index"]),
         .library(name: "Match", targets: ["Match"]),
         .library(name: "Audio", targets: ["Audio"]),
@@ -15,6 +18,9 @@ let package = Package(
     ],
     targets: [
         .target(name: "Core", path: "Core"),
+        .target(name: "MatchUI", dependencies: ["Design", "Match", "Audio"], path: "MatchUI"),
+        .target(name: "Design", dependencies: [], path: "Design"),
+        .target(name: "Lyrics", dependencies: ["Audio"], path: "Lyrics"),
         .target(name: "Index", dependencies: ["Core", "Audio"], path: "Index"),
         .target(name: "Match", dependencies: ["Core", "Audio"], path: "Match"),
         .target(name: "Audio", dependencies: ["Core"], path: "Audio"),

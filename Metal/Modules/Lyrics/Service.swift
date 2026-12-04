@@ -2,21 +2,21 @@ import Foundation
 import AVFoundation
 import CryptoKit
 
-enum LyricsLookupState: Equatable { case ready, missing, unavailable, unreadable }
+package enum LyricsLookupState: Equatable { case ready, missing, unavailable, unreadable }
 
-actor LyricsService {
-    static let shared = LyricsService()
-    static var defaultDirectory: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MetalLyrics") }
-    let store: LyricsStore
-    let provider: any LyricsProvider
+package actor LyricsService {
+    package static let shared = LyricsService()
+    package static var defaultDirectory: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("MetalLyrics") }
+    package let store: LyricsStore
+    package let provider: any LyricsProvider
     private let manager: LyricsProviderManager?
-    init(manager: LyricsProviderManager = LyricsProviderManager(), directory: URL = LyricsService.defaultDirectory) {
+    package init(manager: LyricsProviderManager = LyricsProviderManager(), directory: URL = LyricsService.defaultDirectory) {
         self.manager = manager; self.provider = manager; self.store = LyricsStore(directory: directory)
     }
-    init(provider: LyricsProviderManager, directory: URL = LyricsService.defaultDirectory) {
+    package init(provider: LyricsProviderManager, directory: URL = LyricsService.defaultDirectory) {
         self.manager = provider; self.provider = provider; self.store = LyricsStore(directory: directory)
     }
-    init(provider: any LyricsProvider, directory: URL = LyricsService.defaultDirectory) {
+    package init(provider: any LyricsProvider, directory: URL = LyricsService.defaultDirectory) {
         self.manager = nil; self.provider = provider; self.store = LyricsStore(directory: directory)
     }
     private func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {
@@ -31,7 +31,7 @@ actor LyricsService {
     }
     private var identities: [URL: FileIdentity] = [:]
 
-    static func identity(_ url: URL) throws -> String {
+    package static func identity(_ url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hash = SHA256()
@@ -56,8 +56,8 @@ actor LyricsService {
         return value
     }
 
-    func identifier(url: URL) -> String { (try? cachedIdentity(url)) ?? "" }
-    func effectiveQuery(url: URL, fallback: LyricsQuery, id: String) async -> LyricsQuery {
+    package func identifier(url: URL) -> String { (try? cachedIdentity(url)) ?? "" }
+    package func effectiveQuery(url: URL, fallback: LyricsQuery, id: String) async -> LyricsQuery {
         var query = fallback
         let asset = AVURLAsset(url: url)
         for item in asset.commonMetadata {
@@ -74,11 +74,11 @@ actor LyricsService {
         if let override = entry.searchOverride { query.title = override.title; query.artist = override.artist; query.album = "" }
         return query
     }
-    func updateSearch(_ metadata: LyricsSearchMetadata?, id: String) async {
+    package func updateSearch(_ metadata: LyricsSearchMetadata?, id: String) async {
         try? await store.searchMetadata(metadata, id: id)
         await requests.cancel(id)
     }
-    func sourceCatalog(url: URL, query: LyricsQuery) async -> (String, LyricsQuery, [LyricsCandidate], [LyricsProviderAttempt], String?) {
+    package func sourceCatalog(url: URL, query: LyricsQuery) async -> (String, LyricsQuery, [LyricsCandidate], [LyricsProviderAttempt], String?) {
         let id = identifier(url: url)
         guard !id.isEmpty else { return ("", query, [], [], "Audio file unavailable") }
         let effective = await effectiveQuery(url: url, fallback: query, id: id)
@@ -111,7 +111,7 @@ actor LyricsService {
         }
         return (entry.selected, candidates)
     }
-    func alternatives(_ query: LyricsQuery, id: String? = nil) async throws -> [LyricsCandidate] {
+    package func alternatives(_ query: LyricsQuery, id: String? = nil) async throws -> [LyricsCandidate] {
         let (selectedKey, cached) = await cachedCandidates(id: id)
         do {
             let online = try await search(query)
@@ -121,14 +121,14 @@ actor LyricsService {
             if !cached.isEmpty { return cached }; throw error
         }
     }
-    func choose(_ candidate: LyricsCandidate, query: LyricsQuery, id: String) async {
+    package func choose(_ candidate: LyricsCandidate, query: LyricsQuery, id: String) async {
         var document = candidate.document(query)
         // Manual selection is an explicit recording confirmation for metadata-matched, unmodified audio.
         let titleConfirmed = !query.hasArtist && LyricsQuery.normalized(candidate.trackName) == LyricsQuery.normalized(query.searchTitle)
         if !query.altered && (candidate.score(query) > 0 || titleConfirmed) { document.timingTrusted = true }
         try? await store.select(document, id: id)
     }
-    func load(url: URL, query: LyricsQuery, force: Bool = false) async -> (String, LyricsDocument?, LyricsLookupState) {
+    package func load(url: URL, query: LyricsQuery, force: Bool = false) async -> (String, LyricsDocument?, LyricsLookupState) {
         guard let id = try? cachedIdentity(url) else { return ("", nil, .unreadable) }
         let entry = await store.read(id)
         if let doc = await store.resolved(id), (!doc.lines.isEmpty || doc.instrumental), !force || entry.imported != nil {
@@ -160,7 +160,7 @@ actor LyricsService {
             return (id, resolved, resolved == nil ? .unavailable : .ready)
         }
     }
-    static func embeddedDocument(_ url: URL) -> LyricsDocument? {
+    package static func embeddedDocument(_ url: URL) -> LyricsDocument? {
         let asset = AVURLAsset(url: url)
         let metadata = asset.metadata + asset.availableMetadataFormats.flatMap { asset.metadata(forFormat: $0) }
         for item in metadata {
@@ -174,8 +174,8 @@ actor LyricsService {
         return nil
     }
 
-    func automatic(id: String) async { try? await store.select(nil, id: id) }
-    func imported(_ doc: LyricsDocument?, id: String) async { try? await store.install(doc, id: id) }
-    func adjustment(id: String, key: String) async -> Double { let entry = await store.read(id); return entry.offsets?[key] ?? entry.adjustment }
-    func adjust(_ seconds: Double, id: String, key: String? = nil) async { try? await store.adjust(seconds, id: id, sourceKey: key) }
+    package func automatic(id: String) async { try? await store.select(nil, id: id) }
+    package func imported(_ doc: LyricsDocument?, id: String) async { try? await store.install(doc, id: id) }
+    package func adjustment(id: String, key: String) async -> Double { let entry = await store.read(id); return entry.offsets?[key] ?? entry.adjustment }
+    package func adjust(_ seconds: Double, id: String, key: String? = nil) async { try? await store.adjust(seconds, id: id, sourceKey: key) }
 }

@@ -1,13 +1,14 @@
+#if os(iOS)
 import UIKit
 
 /// Shared by the app and widgets so an unknown album has a stable, restrained
 /// color identity instead of changing hue on every launch.
-struct ArtworkPlaceholderPalette {
-    let top: UIColor
-    let bottom: UIColor
-    let accent: UIColor
+package struct ArtworkPlaceholderPalette {
+    package let top: UIColor
+    package let bottom: UIColor
+    package let accent: UIColor
 
-    init(seed: String?, isDark: Bool) {
+    package init(seed: String?, isDark: Bool) {
         var hash: UInt64 = 0xcbf29ce484222325
         for byte in (seed ?? "Metal").utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
         hash ^= hash >> 32
@@ -22,7 +23,7 @@ struct ArtworkPlaceholderPalette {
 
 /// Real backdrop blur in the app. The material stays transparent to its parent;
 /// the small color wash keeps empty covers readable over both player palettes.
-final class GlassArtworkImageView: UIImageView {
+package final class GlassArtworkImageView: UIImageView {
     private let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
     private let wash = CAGradientLayer()
     private let star = UIImageView(image: UIImage(named: "MetalStar")?.withRenderingMode(.alwaysTemplate))
@@ -36,12 +37,12 @@ final class GlassArtworkImageView: UIImageView {
         didSet { if ready { updateMaterial() } }
     }
 
-    override init(frame: CGRect = .zero) {
+    package override init(frame: CGRect = .zero) {
         super.init(frame: frame)
         setup()
     }
 
-    required init?(coder: NSCoder) {
+    package required init?(coder: NSCoder) {
         super.init(coder: coder)
         setup()
     }
@@ -67,7 +68,7 @@ final class GlassArtworkImageView: UIImageView {
         updateMaterial()
     }
 
-    func setArtwork(_ artwork: UIImage?, seed: String?, trackURL: URL? = nil) {
+    package func setArtwork(_ artwork: UIImage?, seed: String?, trackURL: URL? = nil) {
         let sameTrack = trackURL != nil && self.trackURL == trackURL
         self.trackURL = trackURL
         if sameTrack && artwork == nil && image != nil { return }
@@ -114,10 +115,10 @@ final class GlassArtworkImageView: UIImageView {
 
 /// Notification Center / Now Playing artwork requires an image rather than a
 /// view. Render a matching opaque fallback only for those system-owned surfaces.
-enum ArtworkPlaceholderRenderer {
+package enum ArtworkPlaceholderRenderer {
     private static let cache = NSCache<NSString, UIImage>()
 
-    static func image(seed: String?, isDark: Bool, size: CGFloat = 512) -> UIImage {
+    package static func image(seed: String?, isDark: Bool, size: CGFloat = 512) -> UIImage {
         let key = "\(seed ?? "Metal")|\(isDark)|\(size)" as NSString
         if let existing = cache.object(forKey: key) { return existing }
         let palette = ArtworkPlaceholderPalette(seed: seed, isDark: isDark)
@@ -146,3 +147,4 @@ enum ArtworkPlaceholderRenderer {
         return result
     }
 }
+#endif

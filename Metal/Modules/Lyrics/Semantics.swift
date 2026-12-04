@@ -5,39 +5,46 @@ import CoreML
 import CryptoKit
 import Foundation
 
-struct LyricSemanticLine {
-    let text: String
-    let start: Double?
+package struct LyricSemanticLine {
+    package init(
+        text: String, start: Double? = nil
+    ) {
+        self.text = text
+        self.start = start
+    }
+
+    package let text: String
+    package let start: Double?
 }
 
-struct LyricSemanticProfile: Codable {
-    struct Passage: Codable {
+package struct LyricSemanticProfile: Codable {
+    package struct Passage: Codable {
         let firstLine: Int
         let lastLine: Int
         let start: Double?
         let embedding: [Float]
     }
 
-    static let revision = "rubert-tiny-5441c5e-fp16-v1"
-    let revision: String
-    let documentFingerprint: String
-    let fileSize: Int
-    let fileModified: Date
-    let embedding: [Float]
-    var passages: [Passage]
+    package static let revision = "rubert-tiny-5441c5e-fp16-v1"
+    package let revision: String
+    package let documentFingerprint: String
+    package let fileSize: Int
+    package let fileModified: Date
+    package let embedding: [Float]
+    package var passages: [Passage]
 
-    var compact: Self {
+    package var compact: Self {
         var result = self
         result.passages = []
         return result
     }
 }
 
-struct LyricWordPiece {
-    static let capacity = 96
-    let vocabulary: [String: Int32]
+package struct LyricWordPiece {
+    package static let capacity = 96
+    package let vocabulary: [String: Int32]
 
-    init(vocabulary text: String) {
+    package init(vocabulary text: String) {
         var tokens: [String: Int32] = [:]
         for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             if !line.isEmpty { tokens[String(line)] = Int32(index) }
@@ -68,7 +75,7 @@ struct LyricWordPiece {
         return words
     }
 
-    func pieces(_ text: String, limit: Int) -> [Int32] {
+    package func pieces(_ text: String, limit: Int) -> [Int32] {
         let unknown = vocabulary["[UNK]", default: 100]
         var output: [Int32] = []
         for word in basicTokens(text) {
@@ -98,7 +105,7 @@ struct LyricWordPiece {
         return output
     }
 
-    func inputs(_ text: String) -> (tokens: [Int32], attention: [Int32]) {
+    package func inputs(_ text: String) -> (tokens: [Int32], attention: [Int32]) {
         let ids = [vocabulary["[CLS]", default: 101]] + pieces(text, limit: Self.capacity - 2) + [vocabulary["[SEP]", default: 102]]
         let padding = Self.capacity - ids.count
         return (ids + Array(repeating: vocabulary["[PAD]", default: 0], count: padding),
@@ -108,8 +115,8 @@ struct LyricWordPiece {
 
 /// Reads lyrics provided by Metal's existing cache or player. This component
 /// never fetches lyrics, downloads weights, or changes the audio index.
-actor LyricSemanticsIndex {
-    static let shared = LyricSemanticsIndex()
+package actor LyricSemanticsIndex {
+    package static let shared = LyricSemanticsIndex()
     private static var directory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("MetalLyricSemantics", isDirectory: true)
@@ -133,16 +140,16 @@ actor LyricSemanticsIndex {
         return profile
     }
 
-    func details(_ track: URL) -> LyricSemanticProfile? { Self.read(track) }
+    package func details(_ track: URL) -> LyricSemanticProfile? { Self.read(track) }
 
-    func reset() throws {
+    package func reset() throws {
         let directory = Self.directory
         if FileManager.default.fileExists(atPath: directory.path) {
             try FileManager.default.removeItem(at: directory)
         }
     }
 
-    func cached(_ tracks: [URL]) -> [String: LyricSemanticProfile] {
+    package func cached(_ tracks: [URL]) -> [String: LyricSemanticProfile] {
         var result: [String: LyricSemanticProfile] = [:]
         for track in tracks {
             if Task.isCancelled { break }
@@ -151,7 +158,7 @@ actor LyricSemanticsIndex {
         return result
     }
 
-    func analyze(_ lines: [LyricSemanticLine], track: URL) throws -> LyricSemanticProfile? {
+    package func analyze(_ lines: [LyricSemanticLine], track: URL) throws -> LyricSemanticProfile? {
         guard #available(iOS 16, *), !Task.isCancelled, !lines.isEmpty else { return nil }
         let info = ProcessInfo.processInfo
         guard !info.isLowPowerModeEnabled, info.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue else { return nil }
@@ -204,7 +211,7 @@ actor LyricSemanticsIndex {
         return output
     }
 
-    static func predict(_ model: MLModel, tokens: [Int32], attention: [Int32]) throws -> [Float] {
+    package static func predict(_ model: MLModel, tokens: [Int32], attention: [Int32]) throws -> [Float] {
         let count = LyricWordPiece.capacity
         guard tokens.count == count, attention.count == count else { throw CocoaError(.fileReadCorruptFile) }
         func tensor(_ sequence: [Int32]) throws -> MLMultiArray {

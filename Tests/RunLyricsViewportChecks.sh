@@ -20,11 +20,11 @@ check_arch=$(uname -m)
 check_sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 check_app="$check_root/LyricsViewportChecks.app"
 mkdir -p "$check_app/Fonts"
-xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library \
+xcrun --sdk iphonesimulator swiftc -package-name modules -swift-version 5 -parse-as-library \
   -target "$check_arch-apple-ios18.0-simulator" -sdk "$check_sdk" \
-  Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsService.swift \
-  Metal/LyricsAlignment.swift Metal/LyricsView.swift Metal/ArtworkPlaceholder.swift \
-  Metal/PulseExperience.swift Metal/VibeLanguageEvidence.swift Tests/LyricsViewportChecks.swift \
+  Metal/Modules/Lyrics/Document.swift Metal/Modules/Lyrics/Parse.swift Metal/Modules/Lyrics/Query.swift Metal/Modules/Lyrics/Providers/Provider.swift Metal/Modules/Lyrics/Providers/LRCLIB.swift Metal/Modules/Lyrics/Store.swift Metal/Modules/Lyrics/Sync.swift Metal/Modules/Lyrics/Formats/Timed.swift Metal/Modules/Lyrics/Providers/Sources.swift Metal/Modules/Lyrics/Service.swift \
+  Metal/Modules/Lyrics/Align.swift Metal/Modules/Lyrics/UI/View.swift Metal/Modules/Design/Artwork.swift \
+  Metal/Modules/Match/Settings.swift Metal/VibeLanguageEvidence.swift Tests/LyricsViewportChecks.swift \
   -o "$check_app/LyricsViewportChecks"
 cp Metal/Fonts/Fraunces72pt-Bold.ttf Metal/Fonts/Literata72pt-ExtraBold.ttf "$check_app/Fonts/"
 python3 - "$check_app/Info.plist" <<'PY'

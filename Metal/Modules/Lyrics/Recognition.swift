@@ -4,10 +4,10 @@ import AudioToolbox
 import Speech
 import NaturalLanguage
 
-enum OnDeviceLyricsSyncError: LocalizedError {
+package enum OnDeviceLyricsSyncError: LocalizedError {
     case unavailable, permission, declined, noSpeech
     case unsupported(String)
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .unavailable: return "On-device speech is unavailable for this language."
         case .unsupported(let detail): return detail
@@ -18,16 +18,18 @@ enum OnDeviceLyricsSyncError: LocalizedError {
     }
 }
 
-actor OnDeviceLyricsSync {
+package actor OnDeviceLyricsSync {
+    package init() {}
+
     private var diagnostics: [String] = []
     private func record(_ value: String) {
         diagnostics.append(value)
         UserDefaults.standard.set(diagnostics.joined(separator: "\n"), forKey: "MetalLyricsSync.diagnostics")
     }
-    typealias Progress = @Sendable (String) -> Void
-    typealias DownloadConsent = @Sendable (String) async -> Bool
+    package typealias Progress = @Sendable (String) -> Void
+    package typealias DownloadConsent = @Sendable (String) async -> Bool
 
-    func generate(url: URL, document: LyricsDocument, forceModelPrompt: Bool = false, progress: @escaping Progress,
+    package func generate(url: URL, document: LyricsDocument, forceModelPrompt: Bool = false, progress: @escaping Progress,
                   downloadConsent: @escaping DownloadConsent) async throws -> LyricsDocument {
         diagnostics = ["OS: " + ProcessInfo.processInfo.operatingSystemVersionString]
         record("Alignment revision: local-lines-v4-context")
@@ -335,7 +337,7 @@ actor OnDeviceLyricsSync {
         }, onCancel: { gate.cancel() })
     }
 
-    static func prepareAudio(_ source: AVAudioFile, directory: URL, format: AVAudioFormat) throws -> AVAudioFile {
+    package static func prepareAudio(_ source: AVAudioFile, directory: URL, format: AVAudioFormat) throws -> AVAudioFile {
         let url = directory.appendingPathComponent("analysis.caf")
         try convert(source, to: url, format: format)
         // AVAudioFile's default reader converts to Float32. SpeechAnalyzer requires
@@ -344,7 +346,7 @@ actor OnDeviceLyricsSync {
     }
 
     /// Supply vocabulary and short phrases without replacing the source lyrics.
-    static func recognitionHints(_ lines: [String]) -> [String] {
+    package static func recognitionHints(_ lines: [String]) -> [String] {
         var seen = Set<String>(), values: [String] = []
         for line in lines {
             let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -362,7 +364,7 @@ actor OnDeviceLyricsSync {
 
     /// EOF is a normal decoder termination, including reads returning a final
     /// partial buffer with eofErr. Other read errors must still fail the job.
-    static func readAudioFrames(into buffer: AVAudioPCMBuffer, read: () throws -> Void) throws -> Bool {
+    package static func readAudioFrames(into buffer: AVAudioPCMBuffer, read: () throws -> Void) throws -> Bool {
         buffer.frameLength = 0
         do {
             try read()
@@ -415,13 +417,13 @@ actor OnDeviceLyricsSync {
 /// Pull-based input bounds memory to the buffers SpeechAnalyzer is consuming.
 /// Own the decoder EOF handling instead of using its opaque file-input adapter.
 @available(iOS 26.0, macOS 26.0, *)
-struct LyricsAudioInput: AsyncSequence, Sendable {
-    typealias Element = AnalyzerInput
-    let url: URL
-    let commonFormat: AVAudioCommonFormat
-    let interleaved: Bool
-    func makeAsyncIterator() -> Iterator { Iterator(url: url, commonFormat: commonFormat, interleaved: interleaved) }
-    struct Iterator: AsyncIteratorProtocol {
+package struct LyricsAudioInput: AsyncSequence, Sendable {
+    package typealias Element = AnalyzerInput
+    package let url: URL
+    package let commonFormat: AVAudioCommonFormat
+    package let interleaved: Bool
+    package func makeAsyncIterator() -> Iterator { Iterator(url: url, commonFormat: commonFormat, interleaved: interleaved) }
+    package struct Iterator: AsyncIteratorProtocol {
         let url: URL
         let commonFormat: AVAudioCommonFormat
         let interleaved: Bool
@@ -448,27 +450,27 @@ struct LyricsAudioInput: AsyncSequence, Sendable {
 }
 
 /// Callback cancellation can race final recognition results; resume exactly once.
-final class LyricsRecognitionGate: @unchecked Sendable {
+package final class LyricsRecognitionGate: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<[LyricsRecognizedWord], Error>?
     private var task: SFSpeechRecognitionTask?
     private var cancelled = false
     private var completed = false
-    func prepare(_ value: CheckedContinuation<[LyricsRecognizedWord], Error>) -> Bool {
+    package func prepare(_ value: CheckedContinuation<[LyricsRecognizedWord], Error>) -> Bool {
         lock.lock()
         if cancelled { lock.unlock(); value.resume(throwing: CancellationError()); return false }
         continuation = value; lock.unlock(); return true
     }
-    func install(_ value: SFSpeechRecognitionTask) {
+    package func install(_ value: SFSpeechRecognitionTask) {
         lock.lock()
         if cancelled || completed { lock.unlock(); value.cancel(); return }
         task = value; lock.unlock()
     }
-    func finish(_ result: Result<[LyricsRecognizedWord], Error>) {
+    package func finish(_ result: Result<[LyricsRecognizedWord], Error>) {
         lock.lock(); completed = true; let value = continuation; continuation = nil; task = nil; lock.unlock()
         value?.resume(with: result)
     }
-    func cancel() {
+    package func cancel() {
         lock.lock(); cancelled = true; let current = task; task = nil
         let value = continuation; continuation = nil; lock.unlock()
         current?.cancel(); value?.resume(throwing: CancellationError())

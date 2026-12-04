@@ -41,7 +41,7 @@ jobs:
             echo "run=${RUN_MANUALLY:-false}" >> "$GITHUB_OUTPUT"
           elif [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]] &&
                { git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"; } &&
-               git diff --quiet "$BASE_SHA" HEAD -- 'Metal/Lyrics*.swift' Metal/OnDeviceLyricsSync.swift \
+               git diff --quiet "$BASE_SHA" HEAD -- Metal/Modules/Lyrics Metal/VibeLanguageEvidence.swift Metal/Modules/Match/Settings.swift \
                  'Metal/ViewController+Lyrics*.swift' Metal/Fonts Metal/Info.plist Metal.xcodeproj \
                  Tests/LyricsViewportChecks.swift Tests/RunLyricsViewportChecks.sh; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -117,7 +117,7 @@ jobs:
       - name: Verify bilingual lyric semantics and tokenizer parity
         run: |
           set -euo pipefail
-          xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Metal/LyricSemantics.swift Tests/LyricEncoderChecks.swift -o "$RUNNER_TEMP/lyric-encoder-checks"
+          xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Metal/Modules/Lyrics/Semantics.swift Tests/LyricEncoderChecks.swift -o "$RUNNER_TEMP/lyric-encoder-checks"
           "$RUNNER_TEMP/lyric-encoder-checks" Metal/LyricEncoder.mlpackage Metal/LyricVocabulary.txt Tests/LyricEncoderReference.json
 
       - name: Verify Basic Pitch on human vocal recordings
@@ -146,15 +146,15 @@ jobs:
 
       - name: Verify lyrics parsing and synchronization
         run: |
-          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsService.swift Metal/LyricsAlignment.swift Tests/LyricsChecks.swift -o "$RUNNER_TEMP/lyrics-checks"
+          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/Modules/Lyrics/Document.swift Metal/Modules/Lyrics/Parse.swift Metal/Modules/Lyrics/Query.swift Metal/Modules/Lyrics/Providers/Provider.swift Metal/Modules/Lyrics/Providers/LRCLIB.swift Metal/Modules/Lyrics/Store.swift Metal/Modules/Lyrics/Sync.swift Metal/Modules/Lyrics/Formats/Timed.swift Metal/Modules/Lyrics/Providers/Sources.swift Metal/Modules/Lyrics/Service.swift Metal/Modules/Lyrics/Align.swift Tests/LyricsChecks.swift -o "$RUNNER_TEMP/lyrics-checks"
           "$RUNNER_TEMP/lyrics-checks" ${{ inputs.verify_lyrics_network && '--live-lyrics' || '' }}
 
       - name: Verify on-device lyrics alignment and typography
         run: |
           set -euo pipefail
-          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsAlignment.swift Tests/LyricsAlignmentChecks.swift -o "$RUNNER_TEMP/lyrics-alignment-checks"
+          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/Modules/Lyrics/Document.swift Metal/Modules/Lyrics/Parse.swift Metal/Modules/Lyrics/Query.swift Metal/Modules/Lyrics/Providers/Provider.swift Metal/Modules/Lyrics/Providers/LRCLIB.swift Metal/Modules/Lyrics/Store.swift Metal/Modules/Lyrics/Sync.swift Metal/Modules/Lyrics/Formats/Timed.swift Metal/Modules/Lyrics/Providers/Sources.swift Metal/Modules/Lyrics/Align.swift Tests/LyricsAlignmentChecks.swift -o "$RUNNER_TEMP/lyrics-alignment-checks"
           "$RUNNER_TEMP/lyrics-alignment-checks"
-          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsAlignment.swift Metal/OnDeviceLyricsSync.swift Tests/LyricsAudioChecks.swift -o "$RUNNER_TEMP/lyrics-audio-checks"
+          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/Modules/Lyrics/Document.swift Metal/Modules/Lyrics/Parse.swift Metal/Modules/Lyrics/Query.swift Metal/Modules/Lyrics/Providers/Provider.swift Metal/Modules/Lyrics/Providers/LRCLIB.swift Metal/Modules/Lyrics/Store.swift Metal/Modules/Lyrics/Sync.swift Metal/Modules/Lyrics/Formats/Timed.swift Metal/Modules/Lyrics/Providers/Sources.swift Metal/Modules/Lyrics/Align.swift Metal/Modules/Lyrics/Recognition.swift Tests/LyricsAudioChecks.swift -o "$RUNNER_TEMP/lyrics-audio-checks"
           "$RUNNER_TEMP/lyrics-audio-checks"
           xcrun swiftc -package-name modules -parse-as-library -framework CoreText Tests/LyricsFontChecks.swift -o "$RUNNER_TEMP/lyrics-font-checks"
           "$RUNNER_TEMP/lyrics-font-checks"

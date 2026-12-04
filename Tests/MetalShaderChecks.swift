@@ -4,8 +4,8 @@ import Metal
 @main
 enum MetalShaderChecks {
     static func main() throws {
-        let source = try String(contentsOfFile: "Metal/ViewController+UI.swift", encoding: .utf8)
-        let marker = "private let waveMetalShaderSource = \"\"\""
+        let source = try String(contentsOfFile: "Metal/Modules/Design/Shaders.swift", encoding: .utf8)
+        let marker = "package let waveMetalShaderSource = \"\"\""
         guard let start = source.range(of: marker),
               let end = source.range(of: "\"\"\"", range: start.upperBound..<source.endIndex) else {
             fatalError("Embedded Metal shader source is missing")

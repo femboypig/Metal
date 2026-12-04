@@ -1,10 +1,10 @@
 import Foundation
 
-struct AMLLProvider: LyricsProvider {
-    struct Item: Decodable { var id: Int; var musicNames: [String]; var artistNames: [String]; var albumNames: [String]; var lyrics: String? }
-    struct Page: Decodable { struct DataPage: Decodable { var items: [Item] }; var data: DataPage }
-    struct Result: Decodable { var data: Item }
-    func get(_ path: String, query: [URLQueryItem]) async throws -> Data {
+package struct AMLLProvider: LyricsProvider {
+    package struct Item: Decodable { var id: Int; var musicNames: [String]; var artistNames: [String]; var albumNames: [String]; var lyrics: String? }
+    package struct Page: Decodable { struct DataPage: Decodable { var items: [Item] }; var data: DataPage }
+    package struct Result: Decodable { var data: Item }
+    package func get(_ path: String, query: [URLQueryItem]) async throws -> Data {
         var url = URLComponents(string: "https://api.amll.dev/v1/lyrics/" + path)!
         url.queryItems = query
         var request = URLRequest(url: url.url!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
@@ -13,7 +13,7 @@ struct AMLLProvider: LyricsProvider {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw LyricsHTTPError(retryAfter: 60, statusCode: (response as? HTTPURLResponse)?.statusCode) }
         return data
     }
-    func search(_ q: LyricsQuery) async throws -> [LyricsCandidate] {
+    package func search(_ q: LyricsQuery) async throws -> [LyricsCandidate] {
         let page = try JSONDecoder().decode(Page.self, from: await get("search", query: [URLQueryItem(name: "musicName", value: q.lookupTitle), URLQueryItem(name: "artistName", value: q.searchArtist), URLQueryItem(name: "pageSize", value: "8")]))
         var candidates: [LyricsCandidate] = []
         for item in page.data.items.prefix(3) {
@@ -29,10 +29,10 @@ struct AMLLProvider: LyricsProvider {
 }
 // Public cache reads only. Fresh Better Lyrics fetches require a key reserved for
 // their extension; Metal never supplies that key or retries through a private proxy.
-struct BetterLyricsProvider: LyricsProvider {
-    var session: URLSession = .shared
-    struct Response: Decodable { var ttml: String }
-    func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {
+package struct BetterLyricsProvider: LyricsProvider {
+    package var session: URLSession = .shared
+    package struct Response: Decodable { var ttml: String }
+    package func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {
         let exact = try await request(query)
         guard exact.isEmpty, query.lookupTitle != query.searchTitle else { return exact }
         var normalized = query; normalized.title = query.lookupTitle; normalized.artist = query.searchArtist
@@ -46,7 +46,7 @@ struct BetterLyricsProvider: LyricsProvider {
         guard let data else { return [] }
         return try Self.candidates(data, query: query)
     }
-    static func candidates(_ data: Data, query: LyricsQuery) throws -> [LyricsCandidate] {
+    package static func candidates(_ data: Data, query: LyricsQuery) throws -> [LyricsCandidate] {
         let response = try JSONDecoder().decode(Response.self, from: data)
         var doc = LyricsFormats.parse(response.ttml, format: "ttml", source: "Better Lyrics")
         guard !doc.lines.isEmpty else { return [] }
@@ -61,9 +61,9 @@ struct BetterLyricsProvider: LyricsProvider {
     }
 }
 
-struct LiriQoProvider: LyricsProvider {
-    var session: URLSession = .shared
-    struct Duration: Decodable {
+package struct LiriQoProvider: LyricsProvider {
+    package var session: URLSession = .shared
+    package struct Duration: Decodable {
         var seconds: Double?
         init(from decoder: Decoder) throws {
             let value = try decoder.singleValueContainer()
@@ -71,23 +71,23 @@ struct LiriQoProvider: LyricsProvider {
             else if let text = try? value.decode(String.self) { seconds = LyricsFormats.time(text) }
         }
     }
-    struct Metadata: Decodable { var title: String?; var artist: String?; var album: String?; var duration: Duration? }
-    struct Word: Decodable { var text: String; var start: Double; var end: Double? }
-    struct Line: Decodable {
+    package struct Metadata: Decodable { var title: String?; var artist: String?; var album: String?; var duration: Duration? }
+    package struct Word: Decodable { var text: String; var start: Double; var end: Double? }
+    package struct Line: Decodable {
         var text: String; var start: Double?; var end: Double?; var words: [Word]?
         var isInstrumental: Bool?
     }
-    struct Track: Decodable {
+    package struct Track: Decodable {
         var provider: String; var title: String?; var artist: String?; var album: String?; var duration: Duration?
         var upstreamProvider: String?; var lyricsSource: String?; var plain: String?; var timed: [Line]?
         var nativeWordTiming: Bool?; var syncLevel: String?
     }
-    struct TrackEntry: Decodable {
+    package struct TrackEntry: Decodable {
         var track: Track?
         init(from decoder: Decoder) throws { track = try? Track(from: decoder) }
     }
-    struct Response: Decodable { var metadata: Metadata?; var tracks: [TrackEntry]?; var error: String? }
-    func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {
+    package struct Response: Decodable { var metadata: Metadata?; var tracks: [TrackEntry]?; var error: String? }
+    package func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {
         let exact = try await request(query)
         guard exact.isEmpty, query.lookupTitle != query.searchTitle else { return exact }
         var normalized = query; normalized.title = query.lookupTitle; normalized.artist = query.searchArtist
@@ -101,7 +101,7 @@ struct LiriQoProvider: LyricsProvider {
         guard let data else { return [] }
         return try Self.candidates(data, query: query)
     }
-    static func candidates(_ data: Data, query: LyricsQuery) throws -> [LyricsCandidate] {
+    package static func candidates(_ data: Data, query: LyricsQuery) throws -> [LyricsCandidate] {
         let response = try JSONDecoder().decode(Response.self, from: data)
         guard response.error == nil, let tracks = response.tracks else { throw URLError(.badServerResponse) }
         guard tracks.isEmpty || tracks.contains(where: { $0.track != nil }) else { throw URLError(.cannotParseResponse) }
@@ -139,8 +139,8 @@ struct LiriQoProvider: LyricsProvider {
     }
 }
 
-enum LyricsProviderHTTP {
-    static func get(_ base: String, items: [URLQueryItem], session: URLSession, unavailable: Set<Int>) async throws -> Data? {
+package enum LyricsProviderHTTP {
+    package static func get(_ base: String, items: [URLQueryItem], session: URLSession, unavailable: Set<Int>) async throws -> Data? {
         try Task.checkCancellation()
         var url = URLComponents(string: base)!; url.queryItems = items
         var request = URLRequest(url: url.url!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
@@ -163,23 +163,23 @@ private enum LyricsProviderResponse {
     case canceled
 }
 
-actor LyricsProviderManager: LyricsProvider {
-    let providers: [(String, any LyricsProvider)]
-    var blockedUntil: [String: Date] = [:]
-    var blockedStatus: [String: Int] = [:]
-    var reports: [String: [LyricsProviderAttempt]] = [:]
-    func report(_ query: LyricsQuery) async -> [LyricsProviderAttempt] { reports[query.cacheKey] ?? [] }
+package actor LyricsProviderManager: LyricsProvider {
+    package let providers: [(String, any LyricsProvider)]
+    package var blockedUntil: [String: Date] = [:]
+    package var blockedStatus: [String: Int] = [:]
+    package var reports: [String: [LyricsProviderAttempt]] = [:]
+    package func report(_ query: LyricsQuery) async -> [LyricsProviderAttempt] { reports[query.cacheKey] ?? [] }
     private let requests = LyricsInFlight<LyricsSearchOutcome>()
     private var activeProviders = 0
     private var waitingProviders: [CheckedContinuation<Void, Never>] = []
-    init() { providers = [("LRCLIB", LRCLIBProvider()), ("AMLL", AMLLProvider()), ("Better Lyrics", BetterLyricsProvider()), ("LiriQo", LiriQoProvider())] }
-    init(providers: [(String, any LyricsProvider)]) { self.providers = providers }
-    func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {
+    package init() { providers = [("LRCLIB", LRCLIBProvider()), ("AMLL", AMLLProvider()), ("Better Lyrics", BetterLyricsProvider()), ("LiriQo", LiriQoProvider())] }
+    package init(providers: [(String, any LyricsProvider)]) { self.providers = providers }
+    package func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {
         let result = try await searchDetailed(query)
         if result.candidates.isEmpty && result.hasFailures { throw URLError(.resourceUnavailable) }
         return result.candidates
     }
-    func searchDetailed(_ query: LyricsQuery) async throws -> LyricsSearchOutcome {
+    package func searchDetailed(_ query: LyricsQuery) async throws -> LyricsSearchOutcome {
         try Task.checkCancellation()
         guard !providers.isEmpty else { throw LyricsProviderConfigurationError.noProviders }
         return try await requests.run(query.cacheKey) { try await self.performSearch(query) }
@@ -254,8 +254,8 @@ actor LyricsProviderManager: LyricsProvider {
         return LyricsSearchOutcome(candidates: LyricsResultIdentity.deduplicate(sorted, query: query), attempts: orderedAttempts)
     }
 }
-enum LyricsCandidateMatcher {
-    static func best(_ candidates: [LyricsCandidate], query: LyricsQuery) -> LyricsDocument? {
+package enum LyricsCandidateMatcher {
+    package static func best(_ candidates: [LyricsCandidate], query: LyricsQuery) -> LyricsDocument? {
         // Recording confidence controls timing, not whether matched text is visible.
         // Provider completion order and an empty first result must not hide good lyrics.
         let valid = candidates.filter { candidate in
@@ -275,7 +275,7 @@ enum LyricsCandidateMatcher {
         var document = candidate.document(query); document.timingTrusted = false
         return document
     }
-    static func score(_ candidate: LyricsCandidate, _ query: LyricsQuery) -> Double {
+    package static func score(_ candidate: LyricsCandidate, _ query: LyricsQuery) -> Double {
         let base = candidate.score(query)
         guard base > 0 else { return 0 }
         // Unknown recording duration cannot beat a verified recording on word timing alone.
