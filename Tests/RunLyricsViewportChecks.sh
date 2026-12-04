@@ -21,13 +21,14 @@ check_sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 check_app="$check_root/LyricsViewportChecks.app"
 mkdir -p "$check_app/Fonts"
 cp Metal/Modules/Library/Store.swift "$check_root/LibraryStoreSource.swift"
+cp Metal/Modules/Library/Artwork.swift "$check_root/LibraryArtworkSource.swift"
 xcrun --sdk iphonesimulator swiftc -package-name modules -swift-version 5 -parse-as-library \
   -target "$check_arch-apple-ios18.0-simulator" -sdk "$check_sdk" \
   Metal/Modules/Lyrics/Document.swift Metal/Modules/Lyrics/Parse.swift Metal/Modules/Lyrics/Query.swift Metal/Modules/Lyrics/Providers/Provider.swift Metal/Modules/Lyrics/Providers/LRCLIB.swift Metal/Modules/Lyrics/Store.swift Metal/Modules/Lyrics/Sync.swift Metal/Modules/Lyrics/Formats/Timed.swift Metal/Modules/Lyrics/Providers/Sources.swift Metal/Modules/Lyrics/Service.swift \
   Metal/Modules/Lyrics/Align.swift Metal/Modules/Lyrics/UI/View.swift Metal/Modules/Design/Artwork.swift \
   Metal/Modules/Core/TrackLanguage.swift Metal/Modules/Match/Settings.swift Metal/Modules/Lyrics/Language.swift \
   Metal/Modules/Core/Files.swift Metal/Modules/Core/AudioFiles.swift Metal/Modules/Core/ListeningEvent.swift \
-  Metal/Modules/Library/Track.swift Metal/Modules/Library/Collections.swift "$check_root/LibraryStoreSource.swift" \
+  Metal/Modules/Library/Track.swift Metal/Modules/Library/Metadata.swift "$check_root/LibraryArtworkSource.swift" Metal/Modules/Library/Collections.swift "$check_root/LibraryStoreSource.swift" \
   Metal/Modules/Player/Engine.swift Metal/Modules/Player/Transition.swift \
   Tests/Architecture/Playback.swift Tests/LyricsViewportChecks.swift \
   -o "$check_app/LyricsViewportChecks"

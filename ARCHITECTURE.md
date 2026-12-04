@@ -11,7 +11,7 @@ Metal/
     Core/               AudioFiles, DetailTargets, Files, ListeningEvent, QueueSnapshot
     Design/             Artwork, Burst, Icons, Palette, Shaders
     Index/              Background, Catalog, Checkpoint, MERT, Policy, Progress, Stages, Worker
-    Library/            Collections, Store, Track, UI/Cell
+    Library/            Artwork, Collections, Metadata, Store, Track, UI/Cell
     Lyrics/             Align, Document, Language, Formats/, Providers/, Recognition, Service, Session, Store, UI/
     Match/              Candidate, Engine, Flow, History, Notification, Ranking, Session, Settings, Taste
     MatchUI/            Customize, Wave
