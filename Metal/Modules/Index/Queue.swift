@@ -29,6 +29,12 @@ final class Queue {
     var priorityIDs: [String] = []
     private var preferPriority = true
 
+    func nextDetail(where canRun: (String, Set<String>) -> Bool) -> Job? {
+        detailOrder.lazy.first { id in
+            self.pending[id].map { canRun(id, $0.detail) } ?? false
+        }.flatMap { byID[$0] }
+    }
+
     func next(playing: String?, canEncode: Bool, canRunDetail: (String, Set<String>) -> Bool) -> Selection {
         let playingJob = playing.flatMap { pending[$0]?.quick == true ? byID[$0] : nil }
         if preferPriority, canEncode, let playingJob {
@@ -41,9 +47,7 @@ final class Queue {
             return .quick(job)
         }
         let survey = jobs.first { pending[$0.id]?.survey == true }
-        let detail = detailOrder.lazy.first { id in
-            self.pending[id].map { canRunDetail(id, $0.detail) } ?? false
-        }.flatMap { byID[$0] }
+        let detail = nextDetail(where: canRunDetail)
         let replayID = preferPriority && canEncode ? replayWindows.keys.sorted().first : nil
         let replay = replayID.flatMap { byID[$0] }
         let priority = preferredID.flatMap { byID[$0] }

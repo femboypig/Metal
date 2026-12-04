@@ -46,4 +46,10 @@ fixture_scripts.append(root / "Tests/RunLyricsViewportChecks.sh")
 for script in fixture_scripts:
     for source in re.findall(r"\bMetal/Modules/[\w/.-]+\.swift\b", script.read_text()):
         assert (root / source).is_file(), f"Missing source {source} in {script.relative_to(root)}"
+    for line in script.read_text().splitlines():
+        if " swiftc " not in line:
+            continue
+        direct_sources = re.findall(r"\b[\w/.-]+\.swift\b", line)
+        names = [Path(source).name for source in direct_sources]
+        assert len(names) == len(set(names)), f"Conflicting source names in {script.relative_to(root)}"
 print(f"Verified {len(graph)} Swift targets and native linkage")

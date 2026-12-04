@@ -10,7 +10,7 @@ Metal/
     Bridge/             Widget snapshots and playback requests
     Core/               AudioFiles, DetailTargets, Files, ListeningEvent, QueueSnapshot
     Design/             Artwork, Burst, Icons, Palette, Shaders
-    Index/              Background, Catalog, Checkpoint, MERT, Policy, Progress, Queue, Stages, Worker
+    Index/              Background, Catalog, Checkpoint, Encode, Policy, Progress, Queue, Stages, Worker
     Library/            Artwork, Collections, Metadata, Store, Track, UI/Cell
     Lyrics/             Align, Document, Language, Formats/, Providers/, Recognition, Service, Session, Store, UI/
     Match/              Candidate, Engine, Flow, History, Notification, Ranking, Session, Settings, Taste

@@ -515,7 +515,9 @@ package final class Worker {
             result.completedStages = completed
             result.completedTracks = completedTracks
             result.blockedStages = blocked.sorted()
-            let detailTrack = result.activeTrack ?? nextDetailJob?.id
+            let detailTrack = result.activeTrack ?? work.nextDetail { id, stages in
+                !availableDetails(scheduledDetails(stages, for: id)).isEmpty
+            }?.id
             result.detailProgress = detailTrack.flatMap { id in
                 let outstanding = (required[id] ?? []).subtracting(blocked)
                 guard let name = Self.detailStages.first(where: { outstanding.contains($0) }) else { return nil }
