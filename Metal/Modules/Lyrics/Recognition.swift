@@ -417,13 +417,13 @@ package actor OnDeviceLyricsSync {
 /// Pull-based input bounds memory to the buffers SpeechAnalyzer is consuming.
 /// Own the decoder EOF handling instead of using its opaque file-input adapter.
 @available(iOS 26.0, macOS 26.0, *)
-package struct LyricsAudioInput: AsyncSequence, Sendable {
-    package typealias Element = AnalyzerInput
-    package let url: URL
-    package let commonFormat: AVAudioCommonFormat
-    package let interleaved: Bool
-    package func makeAsyncIterator() -> Iterator { Iterator(url: url, commonFormat: commonFormat, interleaved: interleaved) }
-    package struct Iterator: AsyncIteratorProtocol {
+struct LyricsAudioInput: AsyncSequence, Sendable {
+    typealias Element = AnalyzerInput
+    let url: URL
+    let commonFormat: AVAudioCommonFormat
+    let interleaved: Bool
+    func makeAsyncIterator() -> Iterator { Iterator(url: url, commonFormat: commonFormat, interleaved: interleaved) }
+    struct Iterator: AsyncIteratorProtocol {
         let url: URL
         let commonFormat: AVAudioCommonFormat
         let interleaved: Bool
