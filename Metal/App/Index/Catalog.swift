@@ -41,9 +41,8 @@ extension ViewController {
                 let after = analysis.tags?.first { $0.id == mood.descriptorID }?.value
                 return after != nil && before != after
             } ?? false
-            if (wordlessChanged || moodChanged), self.playback.source == .pulseVibe {
-                self.customizationEvidenceRevision += 1
-                self.refreshCustomizedQueue()
+            if (wordlessChanged || moodChanged), self.playback.source == .pulseVibe || self.match.startCustomizedVibe {
+                self.applyNewVibeEvidence()
             }
             self.match.lastExtension = nil
             self.scheduleWidgetRecommendationsPublish(delay: 3)
@@ -91,8 +90,7 @@ extension ViewController {
                 if self.match.settings.language != nil {
                     self.match.lastExtension = nil
                     if changed {
-                        self.customizationEvidenceRevision += 1
-                        self.refreshCustomizedQueue()
+                        self.applyNewVibeEvidence()
                     }
                     self.lastWidgetSelection = nil
                     self.scheduleWidgetRecommendationsPublish()

@@ -95,10 +95,10 @@ extension ViewController {
             // A rapid series of skips can consume the pre-ranked queue before
             // its refill completes. Use the existing taste scores for a short bridge.
             let options = match.settings
-            let eligible = candidates.filter { candidate in
-                Ranking.belongsToMode(candidate, vibe: match.mode)
-                    && (options.language.map { vibeLanguage(for: candidate.id) == $0 } ?? true)
+            let compatible = candidates.filter { candidate in
+                options.language.map { vibeLanguage(for: candidate.id) == $0 } ?? true
             }
+            let eligible = Ranking.select(compatible, mode: match.mode, now: Date().timeIntervalSince1970, reserving: reserved)
             var adjustments: [String: Double] = [:]
             if let activity = options.activity {
                 for candidate in eligible where candidate.hasAnalyzedVibe {
@@ -120,7 +120,7 @@ extension ViewController {
                 recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
                 previousUpcoming: match.previousUpcoming, seed: UInt64.random(in: .min ... .max), limit: 3,
                 personalization: adjustments, useModeAudioTarget: options.activity == nil && adjustments.isEmpty,
-                allowUnfamiliarCandidates: match.mode == .discover || options.language != nil)
+                allowUnfamiliarCandidates: match.mode == .discover || match.mode == .rediscover || options.language != nil)
             let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
             return ids.compactMap { byID[$0] }
         }
@@ -226,12 +226,8 @@ extension ViewController {
         updateCarouselArtworks()
     }
 
-    func refreshCustomizedQueue(replacingRequest: Bool = false) {
-        if replacingRequest {
-            customizeQueueTask?.cancel()
-            customizeQueueTask = nil
-        }
-        guard playback.audio != nil, replacingRequest || playback.source == .pulseVibe,
+    func refreshCustomizedQueue() {
+        guard playback.audio != nil, playback.source == .pulseVibe, !match.startCustomizedVibe,
               customizeQueueTask == nil else { return }
         let source = playback.source
         let mode = match.mode
@@ -302,6 +298,10 @@ extension ViewController {
                 self.installMixUpcoming(tracks, current: current, customizing: false)
             }
         }
+    }
+
+    func keepCurrentVibe(_ track: Track) {
+        installMixUpcoming([], current: track, customizing: true)
     }
 
     private func resolveUpcoming(_ ids: [String], excluding current: Track) -> [Track] {

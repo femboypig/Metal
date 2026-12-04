@@ -236,8 +236,9 @@ extension ViewController {
     
     // MARK: - Toast Notifications
     
-    func showToast(message: String, success: Bool) {
-        if let existing = view.viewWithTag(999) {
+    func showToast(message: String, success: Bool, in surface: UIView? = nil) {
+        let host = surface ?? view!
+        if let existing = host.viewWithTag(999) {
             existing.removeFromSuperview()
         }
         
@@ -256,7 +257,7 @@ extension ViewController {
             }
         }
         
-        view.addSubview(toast)
+        host.addSubview(toast)
         
         let label = UILabel()
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -267,11 +268,11 @@ extension ViewController {
         toast.addSubview(label)
         
         NSLayoutConstraint.activate([
-            toast.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            toast.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+            toast.centerXAnchor.constraint(equalTo: host.centerXAnchor),
+            toast.bottomAnchor.constraint(equalTo: host.safeAreaLayoutGuide.bottomAnchor, constant: -24),
             toast.heightAnchor.constraint(equalToConstant: 40),
-            toast.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
-            toast.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
+            toast.leadingAnchor.constraint(greaterThanOrEqualTo: host.leadingAnchor, constant: 24),
+            toast.trailingAnchor.constraint(lessThanOrEqualTo: host.trailingAnchor, constant: -24),
             
             label.leadingAnchor.constraint(equalTo: toast.leadingAnchor, constant: 20),
             label.trailingAnchor.constraint(equalTo: toast.trailingAnchor, constant: -20),

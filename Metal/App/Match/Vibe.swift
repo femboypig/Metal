@@ -107,7 +107,7 @@ extension ViewController {
         guard previous != settings || match.mode != vibe else { return }
         match.activation = nil
         match.configure(settings)
-        match.startCustomizedVibe = playback.audio == nil
+        match.startCustomizedVibe = true
         selectPulseVibe(vibe)
         updatePulsePlayButton()
         if playback.source == .pulseVibe {
@@ -118,16 +118,37 @@ extension ViewController {
             let urls = library.tracks.map(\.url)
             refreshVibeLanguages(urls, retaining: Set(urls.map(\.lastPathComponent)))
         }
-        refreshCustomizedQueue(replacingRequest: true)
+        startCustomizedVibe()
         lastWidgetSelection = nil
         widgetPublicationGeneration += 1
         scheduleWidgetRecommendationsPublish()
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
+    private func startCustomizedVibe() {
+        customizeQueueTask?.cancel()
+        customizeQueueTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled, let self else { return }
+            self.customizeQueueTask = nil
+            guard self.match.startCustomizedVibe else { return }
+            self.activatePulseVibe(fromCustomization: true)
+        }
+    }
+
+    func applyNewVibeEvidence() {
+        customizationEvidenceRevision += 1
+        if match.startCustomizedVibe {
+            if match.activation == nil && customizeQueueTask == nil { startCustomizedVibe() }
+        } else {
+            refreshCustomizedQueue()
+        }
+    }
+
     func refreshVibeLanguages(_ urls: [URL], retaining ids: Set<String>) {
         pulseLanguageTask?.cancel()
         pulseLyricEvidence = pulseLyricEvidence.filter { ids.contains($0.key) }
+        pulseLanguageTask = nil
         guard let language = match.settings.language else { return }
         let queued = Set(playback.items.map(\.url))
         let priority = urls.filter { queued.contains($0) || library.favorites.contains($0.lastPathComponent) }
@@ -144,11 +165,15 @@ extension ViewController {
                     addedMatch = addedMatch || (scanned.language == language && current?.language != language)
                 }
                 guard addedMatch else { return }
-                self.customizationEvidenceRevision += 1
                 self.match.lastExtension = nil
-                self.refreshCustomizedQueue()
+                self.applyNewVibeEvidence()
                 self.lastWidgetSelection = nil
                 self.scheduleWidgetRecommendationsPublish()
+            }
+            guard !Task.isCancelled, let self, self.match.settings.language == language else { return }
+            self.pulseLanguageTask = nil
+            if self.match.startCustomizedVibe, self.match.activation == nil, self.customizeQueueTask == nil {
+                self.startCustomizedVibe()
             }
         }
     }
@@ -461,8 +486,10 @@ extension ViewController {
         }
     }
 
-    func activatePulseVibe(preferredTrack: Track? = nil, onStarted: (() -> Void)? = nil) {
+    func activatePulseVibe(preferredTrack: Track? = nil, fromCustomization: Bool = false, onStarted: (() -> Void)? = nil) {
         guard !library.tracks.isEmpty else { return }
+        if !fromCustomization { match.startCustomizedVibe = false }
+        let evidenceRevision = customizationEvidenceRevision
         updateIntelligenceActivity()
         let current = currentPlaybackTrack()
         let snapshot = playbackQueueSnapshot()
@@ -494,7 +521,26 @@ extension ViewController {
                 } ?? []
                 let selection = first + ids.compactMap { byID[$0] }
                 guard !selection.isEmpty else {
-                    if !self.library.tracks.isEmpty { self.showToast(message: "No matching tracks for this vibe yet", success: false) }
+                    if fromCustomization {
+                        if self.customizationEvidenceRevision != evidenceRevision {
+                            self.startCustomizedVibe()
+                            return
+                        }
+                        if self.pulseLanguageTask != nil { return }
+                        self.match.startCustomizedVibe = false
+                    }
+                    if let current, self.currentPlaybackTrack()?.url == current.url,
+                       context.eligible(reserving: []).contains(where: { $0.id == current.url.lastPathComponent }) {
+                        if fromCustomization { self.keepCurrentVibe(current) }
+                        return
+                    }
+                    if !self.library.tracks.isEmpty {
+                        let message = context.customization.language == nil
+                            ? "No matching tracks for this vibe yet"
+                            : "No confirmed language matches"
+                        self.showToast(message: message, success: false,
+                            in: fromCustomization ? self.presentedViewController?.viewIfLoaded : nil)
+                    }
                     return
                 }
                 self.publishPulseRanking(context, selected: ids)
