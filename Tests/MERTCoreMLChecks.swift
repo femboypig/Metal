@@ -34,7 +34,7 @@ enum MERTCoreMLChecks {
             try file.write(from: buffer)
         }
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-        let window = try Worker.decode(file, start: 0.5)
+        let window = try Decode.window(file, start: 0.5)
         expect(window.samples.count == IntelligenceAudio.sampleCount)
         expect(window.stereoSideEnergy == 0)
         let spectrum = IntelligenceSpectrum.measure(window.samples)!
@@ -62,7 +62,7 @@ enum MERTCoreMLChecks {
         }
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         expect(file.processingFormat.channelCount == 12)
-        let window = try Worker.decode(file, start: 0)
+        let window = try Decode.window(file, start: 0)
         expect(window.samples.count == 72_000 && window.stereoSideEnergy == nil)
         expect(window.samples.allSatisfy { abs($0 - 0.05) < 0.00001 }, "Samples lost across multichannel chunks")
     }

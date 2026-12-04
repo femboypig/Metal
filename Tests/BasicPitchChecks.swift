@@ -20,7 +20,7 @@ enum BasicPitchChecks {
         for id in ["vocadito_10", "vocadito_14"] {
             let audio = try AVAudioFile(forReading: fixtures.appendingPathComponent(id + ".wav"),
                 commonFormat: .pcmFormatFloat32, interleaved: false)
-            let wave = try Worker.decode(audio, start: 0, sampleRate: MusicNoteDecoder.sampleRate,
+            let wave = try Decode.window(audio, start: 0, sampleRate: MusicNoteDecoder.sampleRate,
                 sampleCount: MusicNoteDecoder.samplesPerWindow)
             let (notes, onsets) = try Worker.pitchActivations(wave.samples, using: model)
             let reference = try JSONDecoder().decode(Fixture.self,

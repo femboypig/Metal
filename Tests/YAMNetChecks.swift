@@ -16,7 +16,7 @@ enum YAMNetChecks {
         for (clip, reference) in references.sorted(by: { $0.key < $1.key }) {
             let file = try AVAudioFile(forReading: root.appendingPathComponent(clip + ".wav"),
                 commonFormat: .pcmFormatFloat32, interleaved: false)
-            let samples = try Worker.decode(file, start: 0, sampleRate: MusicSourceModel.sampleRate,
+            let samples = try Decode.window(file, start: 0, sampleRate: MusicSourceModel.sampleRate,
                 sampleCount: MusicSourceModel.samples).samples
             let available = try MusicSourceModel.activations(samples, model: model)
             let errors = zip(available, reference).map { abs($0 - $1) }
