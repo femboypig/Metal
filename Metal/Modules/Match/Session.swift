@@ -8,6 +8,11 @@ package enum Session {
     package static let batchSize = 10
     package static let retainedHistoryCount = 64
 
+    package static func upcoming(_ ranked: [String], excluding current: String, available: Set<String>) -> [String] {
+        var seen = Set([current])
+        return ranked.filter { available.contains($0) && seen.insert($0).inserted }
+    }
+
     package static func nextTracks(
         from candidates: [Candidate],
         seedTrackID: String?,

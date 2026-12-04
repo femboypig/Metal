@@ -61,6 +61,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     private let app = Container()
     var match: Match.Engine { app.match }
     var pulseLyricEvidence: [String: LanguageEvidence] = [:]
+    var customizationEvidenceRevision = 0
     var customizeQueueTask: Task<Void, Never>?
     var pulseLanguageTask: Task<Void, Never>?
     let pulseAudioSampler = PulseAudioSampler()

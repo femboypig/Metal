@@ -31,7 +31,20 @@ extension ViewController {
         }
         indexCatalog.worker.update(urls: urls, root: Background.indexDirectory) { [weak self] id, analysis in
             guard let self, self.indexCatalog.generation == generation else { return }
+            let previous = self.indexCatalog.summaries[id]
             self.indexCatalog.remember(analysis, for: id)
+            let settings = self.match.settings
+            let wordlessChanged = settings.language == .wordless &&
+                previous?.suggestsWordlessAudio != analysis.suggestsWordlessAudio && analysis.suggestsWordlessAudio
+            let moodChanged = settings.mood.map { mood in
+                let before = previous?.tags?.first { $0.id == mood.descriptorID }?.value
+                let after = analysis.tags?.first { $0.id == mood.descriptorID }?.value
+                return after != nil && before != after
+            } ?? false
+            if (wordlessChanged || moodChanged), self.playback.source == .pulseVibe {
+                self.customizationEvidenceRevision += 1
+                self.refreshCustomizedQueue()
+            }
             self.match.lastExtension = nil
             self.scheduleWidgetRecommendationsPublish(delay: 3)
             if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
@@ -77,7 +90,10 @@ extension ViewController {
                 self.pulseLyricEvidence[id] = evidence
                 if self.match.settings.language != nil {
                     self.match.lastExtension = nil
-                    if changed { self.refreshCustomizedQueue() }
+                    if changed {
+                        self.customizationEvidenceRevision += 1
+                        self.refreshCustomizedQueue()
+                    }
                     self.lastWidgetSelection = nil
                     self.scheduleWidgetRecommendationsPublish()
                 }

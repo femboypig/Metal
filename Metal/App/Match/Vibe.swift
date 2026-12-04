@@ -107,6 +107,7 @@ extension ViewController {
         guard previous != settings || match.mode != vibe else { return }
         match.activation = nil
         match.configure(settings)
+        match.startCustomizedVibe = playback.audio == nil
         selectPulseVibe(vibe)
         if playback.source == .pulseVibe {
             playback.context = pulsePlaybackContext
@@ -142,6 +143,7 @@ extension ViewController {
                     addedMatch = addedMatch || (scanned.language == language && current?.language != language)
                 }
                 guard addedMatch else { return }
+                self.customizationEvidenceRevision += 1
                 self.match.lastExtension = nil
                 self.refreshCustomizedQueue()
                 self.lastWidgetSelection = nil
@@ -163,7 +165,7 @@ extension ViewController {
     }
 
     @objc func pulsePlayTapped() {
-        if pulseHeroState.resumesPlayback { playOrPause() }
+        if pulseHeroState.resumesPlayback && !match.startCustomizedVibe { playOrPause() }
         else { activatePulseVibe() }
         becomeFirstResponder()
     }
@@ -502,6 +504,7 @@ extension ViewController {
 
     private func installPulseQueue(_ selection: [Track], oldUpcoming: [String], recent: [String],
                                    onStarted: (() -> Void)?) {
+        match.startCustomizedVibe = false
         match.continuation = nil
         if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
         playback.observe()

@@ -231,97 +231,117 @@ extension ViewController {
             customizeQueueTask?.cancel()
             customizeQueueTask = nil
         }
-        guard playback.source == .pulseVibe, customizeQueueTask == nil else { return }
+        guard playback.audio != nil, replacingRequest || playback.source == .pulseVibe,
+              customizeQueueTask == nil else { return }
+        let source = playback.source
+        let mode = match.mode
+        let settings = match.settings
         customizeQueueTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            var needsRefresh = false
+            defer {
+                if !Task.isCancelled {
+                    self?.customizeQueueTask = nil
+                    if needsRefresh { self?.refreshCustomizedQueue() }
+                }
+            }
             while !Task.isCancelled {
-                guard let self else { return }
-                guard self.playback.source == .pulseVibe else {
-                    self.customizeQueueTask = nil
-                    return
+                guard let self, self.playback.source == source,
+                      self.match.mode == mode, self.match.settings == settings,
+                      let current = self.currentPlaybackTrack() else { return }
+                guard self.canUpdateCustomizedQueue else {
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    continue
                 }
-                if !self.isCarouselAnimating, !self.isCoverDragging, !self.playback.transition.isTransitioning,
-                   !self.playback.isLoading, !self.isUpdatingMixQueue, !self.playback.sleep.isFading,
-                   self.match.continuation == nil {
-                    self.customizeQueueTask = nil
-                    self.replaceMixUpcoming(preservingNext: true)
-                    return
-                }
-                try? await Task.sleep(nanoseconds: 400_000_000)
+
+                let id = current.url.lastPathComponent
+                let evidence = self.customizationEvidenceRevision
+                let work = self.intelligenceRankingWork(from: self.vibeCandidates(), previousTrackID: id,
+                    recentTrackIDs: self.pulseRecentListeningIDs, reservedTrackIDs: [id],
+                    previousUpcoming: [], seed: UInt64.random(in: .min ... .max))
+                let (context, ids) = await Task.detached(priority: .userInitiated) {
+                    let context = work()
+                    return (context, context.rank(.expanded).map(\.trackID))
+                }.value
+                guard !Task.isCancelled, self.playback.source == source,
+                      self.match.mode == mode, self.match.settings == settings else { return }
+                guard self.canUpdateCustomizedQueue, self.currentPlaybackTrack()?.url == current.url else { continue }
+                let tracks = self.resolveUpcoming(ids, excluding: current)
+                self.publishPulseRanking(context, selected: tracks.map { $0.url.lastPathComponent })
+                self.installMixUpcoming(tracks, current: current, customizing: true)
+                needsRefresh = self.customizationEvidenceRevision != evidence
+                return
             }
         }
     }
 
-    /// Used after explicit negative feedback or a shake in a track-vibe session.
-    /// Preserve a useful Previous history while regenerating only upcoming songs.
-    func replaceMixUpcoming(preservingNext: Bool = false) {
+    private var canUpdateCustomizedQueue: Bool {
+        !isCarouselAnimating && !isCoverDragging && !playback.transition.isTransitioning
+            && !playback.isLoading && !isUpdatingMixQueue && !playback.sleep.isFading
+    }
+
+    /// Rebuild the tail of a track-based session after negative feedback or a shake.
+    func replaceMixUpcoming() {
         guard isContinuousMix, let current = currentPlaybackTrack(), !isUpdatingMixQueue else { return }
-        let id = current.url.lastPathComponent
         let source = playback.source
-        let upcoming = preservingNext ? continuousNextIndex().flatMap { playback.items.indices.contains($0) ? playback.items[$0] : nil } : nil
-        let locked = Set([id] + (upcoming.map { [$0.url.lastPathComponent] } ?? []))
         let request = UUID()
         match.continuation = request
-        let work = continuousRankingWork(current: id, reserved: locked)
+        let work = continuousRankingWork(current: current.url.lastPathComponent, reserved: [current.url.lastPathComponent])
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let (context, ids) = work()
             DispatchQueue.main.async {
                 guard let self, self.match.continuation == request else { return }
                 self.match.continuation = nil
                 guard self.stillMatchesMix(source, context: context),
-                      self.currentPlaybackTrack()?.url == current.url else {
-                    if preservingNext { self.refreshCustomizedQueue() }
-                    return
-                }
-                if preservingNext {
-                    let actualNext = self.continuousNextIndex().map { self.playback.items[$0].url }
-                    guard actualNext == upcoming?.url, !self.playback.transition.isTransitioning,
-                          !self.isCarouselAnimating, !self.isCoverDragging, !self.playback.isLoading,
-                          !self.playback.sleep.isFading else {
-                        self.refreshCustomizedQueue()
-                        return
-                    }
-                }
-                let byID = Dictionary(self.library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
-                let ranked = ids.compactMap { byID[$0] }.filter { !locked.contains($0.url.lastPathComponent) }
-                guard !ranked.isEmpty else { return }
-                let additions = (upcoming.flatMap { byID[$0.url.lastPathComponent] }.map { [$0] } ?? []) + ranked
-                self.publishPulseRanking(context, selected: additions.map { $0.url.lastPathComponent })
-                self.installMixUpcoming(additions, current: current, keepPrepared: upcoming?.url == additions.first?.url,
-                    animated: !preservingNext)
+                      self.currentPlaybackTrack()?.url == current.url else { return }
+                let tracks = self.resolveUpcoming(ids, excluding: current)
+                guard !tracks.isEmpty else { return }
+                self.publishPulseRanking(context, selected: tracks.map { $0.url.lastPathComponent })
+                self.installMixUpcoming(tracks, current: current, customizing: false)
             }
         }
     }
 
-    private func installMixUpcoming(_ added: [Track], current: Track, keepPrepared: Bool, animated: Bool) {
-        guard !added.isEmpty else { return }
+    private func resolveUpcoming(_ ids: [String], excluding current: Track) -> [Track] {
+        let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+        return Session.upcoming(ids, excluding: current.url.lastPathComponent, available: Set(byID.keys)).compactMap { byID[$0] }
+    }
+
+    private func installMixUpcoming(_ added: [Track], current: Track, customizing: Bool) {
         match.continuation = nil
         isUpdatingMixQueue = true
         defer { isUpdatingMixQueue = false }
         if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
         playback.observe()
-        if playback.items.isEmpty { playback.items = [current]; playback.index = 0 }
         match.lastExtension = nil
         let order = mixPlaybackOrder
-        let position = mixPosition(in: order)
-        var history = position.map { p in order.prefix(p + 1).map { playback.items[$0] } } ?? [current]
-        history = Array(history.suffix(21))
-        if history.last?.url != current.url { history.append(current) }
-        playback.items = history + added
-        playback.index = history.count - 1
-        if playback.shuffle {
-            let upcoming = history.count..<playback.items.count
-            let tail = keepPrepared
-                ? [upcoming.lowerBound] + Array(upcoming.dropFirst()).shuffled()
-                : Array(upcoming).shuffled()
-            playback.shuffleOrder = Array(history.indices) + tail
-            playback.shufflePosition = history.count - 1
+        let queue = currentQueue
+        let position = mixPosition(in: order).flatMap { order[$0] < queue.count && queue[order[$0]].url == current.url ? $0 : nil }
+        var previous = position.map { p in order.prefix(p + 1).map { queue[$0] } } ?? [current]
+        previous = Array(previous.suffix(21))
+        let nextBefore = position.flatMap { p in order.indices.contains(p + 1) ? queue[order[p + 1]].url : nil }
+        if customizing, playback.source != .pulseVibe {
+            playback.source = .pulseVibe
+            match.sessionID = UUID().uuidString
+            match.recent = [current.url.lastPathComponent]
+            playback.context = pulsePlaybackContext
+            playerHeaderLabel?.text = playback.context
         }
-        if !keepPrepared { playback.discardPreparation() }
+        if customizing && playback.repeats { playback.repeats = false }
+        playback.items = previous + added
+        if playback.shuffle {
+            let tail = Array(previous.count..<playback.items.count)
+            playback.shuffleOrder = Array(previous.indices) + (customizing ? tail : tail.shuffled())
+            playback.shufflePosition = previous.count - 1
+        }
+        playback.index = previous.count - 1
+        if !customizing || nextBefore != added.first?.url { playback.discardPreparation() }
         publishMixQueueChange()
-        // Suppress recursive extension while preparing the newly chosen next song.
         prepareUpcomingTrack()
-        updateCarouselArtworks(animated: animated)
+        updateCarouselArtworks(animated: !customizing)
+        if customizing {
+            updatePlayerOptionsMenu()
+            updatePulsePlayButton()
+        }
     }
 
     func continuousNextIndex(offset: Int = 1) -> Int? {

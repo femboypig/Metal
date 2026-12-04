@@ -69,6 +69,11 @@ enum MixSessionChecks {
         for index in rejected.indices { rejected[index].recentRejection = 1 }
         precondition(next(pool: rejected).isEmpty, "Do not revive rejected songs to fill a queue")
 
+        precondition(Session.upcoming(["new", "current", "new", "removed", "previous-next"],
+            excluding: "current", available: ["current", "previous-next", "new"]) == ["new", "previous-next"],
+            "A live ranking must replace the next slot, preserve rank order and discard unavailable tracks")
+        precondition(Session.upcoming(["current"], excluding: "current", available: ["current"]).isEmpty)
+
         let snapshot = PlaybackQueueSnapshot(trackIDs: ["a", "b", "a", "c", "d"], source: "trackVibe",
             context: "VIBE · A", seedTrackID: "a", currentIndex: 2)
         let restored = snapshot.restored(availableIDs: ["a", "c", "d"], currentTrackID: "a")

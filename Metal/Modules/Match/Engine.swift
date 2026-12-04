@@ -15,6 +15,7 @@ package final class Engine {
     package var activation: UUID?
     package var continuation: UUID?
     package var lastExtension: String?
+    package var startCustomizedVibe = false
 
     private let defaults: UserDefaults
 

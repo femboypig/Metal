@@ -85,7 +85,7 @@ package struct Customize: View {
                 .frame(maxWidth: .infinity)
             }
             .overlay(alignment: .topTrailing) {
-                closeButton.padding(.top, 4).padding(.trailing, 12)
+                closeButton.padding(.top, 13).padding(.trailing, 17)
             }
         }
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
@@ -179,7 +179,7 @@ package struct Customize: View {
                     .fill(color)
                     .padding(4)
                     .overlay(Circle().strokeBorder(selected ? Color.primary : .clear, lineWidth: 1.5))
-                    .frame(width: 45, height: 45)
+                    .frame(width: 57, height: 57)
                 Text(mood.rawValue)
                     .font(.system(.caption2, design: .rounded).weight(.semibold))
                     .foregroundStyle(Color.primary)

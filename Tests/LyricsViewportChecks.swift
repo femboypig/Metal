@@ -51,7 +51,8 @@ import UIKit
         try require(LanguageEvidence.classify(english).language == .foreign, "English lyrics must match the Foreign filter")
         try require(LanguageEvidence.classify(short).language == nil, "Short ambiguous text must remain unclassified")
         try require(LanguageEvidence.classify(nil).language == nil, "Missing lyrics are not evidence of instrumental audio")
-        let instrumental = LyricsDocument(lines: [], instrumental: true, source: "Fixture")
+        var instrumental = LyricsDocument(lines: [], source: "Fixture")
+        instrumental.instrumental = true
         try require(LanguageEvidence.classify(instrumental).language == .wordless, "Instrumental lyrics metadata must match Wordless")
         let cover = GlassArtworkImageView()
         let firstCover = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { _ in }
