@@ -41,6 +41,14 @@ assert all(p.is_file() for p in (modules / "Player/Engine.swift", modules / "Ind
 project = (root / "Metal.xcodeproj/project.pbxproj").read_text()
 assert project.count("relativePath = Metal/Modules") == 1
 assert all(f"productName = {target};" in project for target in graph)
+app_sources = list((root / "Metal/App").rglob("*.swift"))
+app_names = [source.name for source in app_sources]
+assert len(app_names) == len(set(app_names)), "Conflicting source names in the app target"
+assert not list((root / "Metal").glob("*.swift")), "App Swift files belong under App or Modules"
+for source in app_sources:
+    path = source.relative_to(root / "Metal")
+    assert project.count(f'path = "{path}"') == 1, f"Missing project reference: {path}"
+    assert project.count(f"/* {source.name} in Sources */") == 2, f"Missing build phase entry: {path}"
 fixture_scripts = list((root / ".github/workflows").glob("*.yml"))
 fixture_scripts.append(root / "Tests/RunLyricsViewportChecks.sh")
 for script in fixture_scripts:

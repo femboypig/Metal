@@ -1,7 +1,7 @@
 import UIKit
 
 package enum Theme {
-    package static var background -> UIColor {
+    package static var background: UIColor {
         UIColor { trait in
             trait.userInterfaceStyle == .dark
                 ? UIColor(red: 0.055, green: 0.055, blue: 0.063, alpha: 1.0)
@@ -9,7 +9,7 @@ package enum Theme {
         }
     }
 
-    package static var card -> UIColor {
+    package static var card: UIColor {
         UIColor { trait in
             trait.userInterfaceStyle == .dark
                 ? UIColor(red: 0.095, green: 0.095, blue: 0.108, alpha: 1.0)
@@ -17,7 +17,7 @@ package enum Theme {
         }
     }
 
-    package static var border -> UIColor {
+    package static var border: UIColor {
         UIColor { trait in
             trait.userInterfaceStyle == .dark
                 ? UIColor.white.withAlphaComponent(0.09)
@@ -25,7 +25,7 @@ package enum Theme {
         }
     }
 
-    package static var text -> UIColor {
+    package static var text: UIColor {
         UIColor { trait in
             trait.userInterfaceStyle == .dark
                 ? UIColor(red: 0.957, green: 0.945, blue: 0.914, alpha: 1.0)
@@ -33,7 +33,7 @@ package enum Theme {
         }
     }
 
-    package static var secondaryText -> UIColor {
+    package static var secondaryText: UIColor {
         UIColor { trait in
             trait.userInterfaceStyle == .dark
                 ? UIColor(red: 0.57, green: 0.57, blue: 0.59, alpha: 1.0)
@@ -41,17 +41,15 @@ package enum Theme {
         }
     }
 
-
-    package static var accent -> UIColor {
+    package static var accent: UIColor {
         UIColor(red: 0.85, green: 0.36, blue: 0.22, alpha: 1.0)
     }
 
-    package static var onAccent -> UIColor {
+    package static var onAccent: UIColor {
         .white
     }
 
-
-    package static var miniPlayer -> UIColor {
+    package static var miniPlayer: UIColor {
         UIColor { trait in
             trait.userInterfaceStyle == .dark
                 ? UIColor(red: 0.105, green: 0.105, blue: 0.118, alpha: 0.98)
