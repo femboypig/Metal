@@ -268,11 +268,11 @@ enum IntelligenceChecks {
         expect(taggedRanking.rank(.expanded).first?.contributions["Mood · Calm"] == 1)
         expect(Mood.energetic.boost(score: 0.2, threshold: 0.3, reliability: 0.8) == nil)
         let largeLibrary = Set((0..<30).map { "track-\($0)" })
-        let targets = IntelligenceDetailTargets.select(library: largeLibrary,
+        let targets = DetailTargets.select(library: largeLibrary,
             favorites: largeLibrary.union(["removed"]), events: [])
         expect(targets.enriched.count == 12 && targets.full.count == 3)
         expect(targets.full.isSubset(of: targets.enriched) && targets.enriched.isSubset(of: largeLibrary))
-        let coldStart = IntelligenceDetailTargets.select(library: largeLibrary, favorites: [], events: [])
+        let coldStart = DetailTargets.select(library: largeLibrary, favorites: [], events: [])
         expect(coldStart.enriched.isEmpty && coldStart.full.isEmpty)
         moodRanking.mood = nil
         expect(moodRanking.rank(.expanded).map(\.trackID) == original)

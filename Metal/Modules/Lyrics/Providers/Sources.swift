@@ -65,7 +65,7 @@ package struct LiriQoProvider: LyricsProvider {
     package var session: URLSession = .shared
     package struct Duration: Decodable {
         var seconds: Double?
-        init(from decoder: Decoder) throws {
+        package init(from decoder: Decoder) throws {
             let value = try decoder.singleValueContainer()
             if let number = try? value.decode(Double.self) { seconds = number.isFinite && number > 0 ? number : nil }
             else if let text = try? value.decode(String.self) { seconds = LyricsFormats.time(text) }
@@ -84,7 +84,7 @@ package struct LiriQoProvider: LyricsProvider {
     }
     package struct TrackEntry: Decodable {
         var track: Track?
-        init(from decoder: Decoder) throws { track = try? Track(from: decoder) }
+        package init(from decoder: Decoder) throws { track = try? Track(from: decoder) }
     }
     package struct Response: Decodable { var metadata: Metadata?; var tracks: [TrackEntry]?; var error: String? }
     package func search(_ query: LyricsQuery) async throws -> [LyricsCandidate] {

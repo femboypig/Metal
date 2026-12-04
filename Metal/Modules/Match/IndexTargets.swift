@@ -6,11 +6,7 @@ import Foundation
 import Accelerate
 #endif
 
-package struct IntelligenceDetailTargets: Codable, Equatable {
-    package static let storageKey = "Metal_IndexingLibraryDetailTargets"
-    package let enriched: Set<String>
-    package let full: Set<String>
-
+extension DetailTargets {
     package static func select(library: Set<String>, favorites: Set<String>,
                        events: [ListeningSessionEvent]) -> Self {
         var counts: [String: Int] = [:]

@@ -8,7 +8,7 @@ Metal/
   Modules/
     Audio/              DSP/, Models/, Analysis, Decode, Features, Fragments
     Bridge/             Widget snapshots and playback requests
-    Core/               AudioFiles, Files, ListeningEvent, QueueSnapshot
+    Core/               AudioFiles, DetailTargets, Files, ListeningEvent, QueueSnapshot
     Design/             Artwork, Burst, Icons, Shaders
     Index/              Background, Catalog, Checkpoint, MERT, Progress, Stages, Worker
     Library/            Collections, Store, Track, UI/Cell
@@ -17,7 +17,7 @@ Metal/
     MatchUI/            Customize, Wave
   Resources/            Assets, Data, Fonts, Licenses, Models
   ViewController*.swift UIKit adapters for the storyboard and existing screens
-MetalWidget/            WidgetKit extension
+MetalWidgets/            WidgetKit extension
 Tests/                  Swift fixtures, simulator checks, Architecture/
 Tools/                  Model and dataset tooling
 Metal.xcodeproj/         Native target wiring

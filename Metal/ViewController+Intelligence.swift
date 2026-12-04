@@ -37,7 +37,7 @@ extension ViewController {
             if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
         refreshVibeLanguages(urls, retaining: retained)
-        updateIntelligenceDetailTargets(library: Set(byID.keys))
+        updateDetailTargets(library: Set(byID.keys))
         let replayIDs = intelligenceReplayIDs
         for event in (listeningTelemetry.sessions ?? []).suffix(150) where replayIDs.contains(event.filename) {
             for range in (event.replayedRanges ?? []).suffix(3) {
@@ -54,15 +54,15 @@ extension ViewController {
         updateIntelligenceActivity()
     }
 
-    func updateIntelligenceDetailTargets(library: Set<String>? = nil) {
-        let targets = IntelligenceDetailTargets.select(
+    func updateDetailTargets(library: Set<String>? = nil) {
+        let targets = DetailTargets.select(
             library: library ?? Set(self.library.tracks.map { $0.url.lastPathComponent }), favorites: library.favorites,
             events: listeningTelemetry.sessions ?? [])
         let defaults = UserDefaults.standard
-        let previous = defaults.data(forKey: IntelligenceDetailTargets.storageKey)
-            .flatMap { try? JSONDecoder().decode(IntelligenceDetailTargets.self, from: $0) }
+        let previous = defaults.data(forKey: DetailTargets.storageKey)
+            .flatMap { try? JSONDecoder().decode(DetailTargets.self, from: $0) }
         if targets != previous, let data = try? JSONEncoder().encode(targets) {
-            defaults.set(data, forKey: IntelligenceDetailTargets.storageKey)
+            defaults.set(data, forKey: DetailTargets.storageKey)
         }
         indexCatalog.worker.setDetailTargets(enriched: targets.enriched, full: targets.full)
     }

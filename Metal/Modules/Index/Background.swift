@@ -56,8 +56,8 @@ package final class Background {
     private(set) var status = "Waiting for library"
 
     package func register() {
-        if let data = UserDefaults.standard.data(forKey: IntelligenceDetailTargets.storageKey),
-           let targets = try? JSONDecoder().decode(IntelligenceDetailTargets.self, from: data) {
+        if let data = UserDefaults.standard.data(forKey: DetailTargets.storageKey),
+           let targets = try? JSONDecoder().decode(DetailTargets.self, from: data) {
             worker.setDetailTargets(enriched: targets.enriched, full: targets.full)
         }
         lastBackgroundCheckpointAt = UserDefaults.standard.object(forKey: sessionKey + ".checkpoint") as? Date

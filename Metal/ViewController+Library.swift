@@ -387,7 +387,7 @@ extension ViewController {
             timestamp: Date().timeIntervalSince1970, added: library.favorites.contains(filename)))
         listeningTelemetry.favoriteChanges = Array(changes.suffix(500))
         saveListeningTelemetry()
-        updateIntelligenceDetailTargets()
+        updateDetailTargets()
         UserDefaults.standard.set(Array(library.favorites), forKey: "Metal_Favorites")
         saveSettings()
         publishWidgetRecommendations()
