@@ -183,22 +183,22 @@ extension ViewController {
                 self.playCurrentTrack()
             }
         }
-        
+
         let deleteAction = UIAction(title: "Delete Playlist", image: PlaybackIcon.trash.image(size: 17), attributes: .destructive) { [weak self] _ in
             self?.deletePlaylist(named: name)
         }
-        
+
         return UIMenu(title: name, children: [playAction, deleteAction])
     }
-    
+
     func deletePlaylist(named title: String) {
         library.playlists.removeValue(forKey: title)
         savePlaylists()
-        
+
         if case .playlist(let name) = activeFilter, name == title {
             activeFilter = .all
         }
-        
+
         filterTracks()
         rebuildFiltersRow()
         showToast(message: "Deleted playlist \(title)", success: true)

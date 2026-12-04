@@ -9,8 +9,8 @@ extension ViewController {
     func showSleepTimerSelector() {
         presentCircularSleepTimerSheet()
     }
-    
-    
+
+
     func presentCircularSleepTimerSheet() {
         dismissActiveSheet { [weak self] in
             guard let self, self.presentedViewController == nil else { return }
@@ -55,13 +55,13 @@ extension ViewController {
         updatePlayerOptionsMenu()
         showToast(message: message, success: true)
     }
-    
+
     func cancelSleepTimer() {
         playback.sleep.cancel()
         updatePlayerOptionsMenu()
         showToast(message: "Sleep timer cancelled", success: true)
     }
-    
+
     func cancelSleepFade() { playback.sleep.cancelFade() }
 
     func finishSleepTimerStop(for player: AVAudioPlayer) {

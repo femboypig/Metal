@@ -188,7 +188,7 @@ extension ViewController {
         let miniTap = UITapGestureRecognizer(target: self, action: #selector(miniPlayerTapped(_:)))
         miniTap.cancelsTouchesInView = false
         miniPlayerView.addGestureRecognizer(miniTap)
-        
+
         let miniMenuInteraction = UIContextMenuInteraction(delegate: self)
         miniPlayerView.addInteraction(miniMenuInteraction)
 

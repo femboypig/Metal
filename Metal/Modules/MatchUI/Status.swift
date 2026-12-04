@@ -22,4 +22,3 @@ package struct Status {
     package var isEnabled: Bool { hasPlayer || hasTracks }
     package var resumesPlayback: Bool { hasPlayer }
 }
-
