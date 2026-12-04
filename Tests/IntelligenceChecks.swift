@@ -150,6 +150,67 @@ enum IntelligenceChecks {
         expect(customized.rank(.expanded).isEmpty)
         expect(Activity.night.adjustment(bpm: 75, energy: 0.26, brightness: 0.34, dynamics: 0.2) >
             Activity.night.adjustment(bpm: 145, energy: 0.95, brightness: 0.9, dynamics: 0.8))
+        let matrixCandidates = TrackLanguage.allCases.flatMap { language in
+            [false, true].map { unheard in
+                Candidate(id: language.rawValue + (unheard ? "-new" : "-known"), artist: language.rawValue,
+                    duration: 180, taste: 0.6, isUnheard: unheard, lastPlayedAt: unheard ? nil : now - 20 * 86_400,
+                    vibe: .init(bpm: 120, energy: 0.55, brightness: 0.5, dynamics: 0.5),
+                    isFavorite: !unheard, isRediscovery: !unheard, explicitMoodLabels: Mood.allCases.map(\.descriptorID))
+            }
+        }
+        let matrixLanguages = Dictionary(uniqueKeysWithValues: TrackLanguage.allCases.flatMap { language in
+            [(language.rawValue + "-new", language), (language.rawValue + "-known", language)]
+        })
+        let matrix = Engine(defaults: defaults)
+        for mode in Mode.allCases {
+            matrix.select(mode)
+            for activity in Activity.allCases {
+                for mood in Mood.allCases {
+                    for language in TrackLanguage.allCases {
+                        matrix.configure(Settings(activity: activity, mood: mood, language: language))
+                        let request = matrix.prepare(candidates: matrixCandidates, analyses: [:], history: [],
+                            favorites: [], favoriteChanges: [], previous: nil, recent: [], reserved: [],
+                            upcoming: [], seed: 1, mode: nil, reference: nil, languages: matrixLanguages,
+                            moodThresholds: [:], date: Date(timeIntervalSince1970: now))
+                        let output = request().rank(.expanded)
+                        expect(!output.isEmpty)
+                        expect(output.allSatisfy {
+                            matrixLanguages[$0.trackID] == language &&
+                                $0.contributions["Activity · " + activity.rawValue] != nil &&
+                                ($0.contributions["Mood · " + mood.rawValue] ?? 0) > 0
+                        })
+                        if mode != .forYou {
+                            expect(output.map(\.trackID) == [language.rawValue + (mode == .discover ? "-new" : "-known")])
+                        }
+                    }
+                }
+            }
+        }
+
+        func rediscovery(_ id: String, days: Double, strong: Bool = false, unheard: Bool = false) -> Candidate {
+            Candidate(id: id, artist: id, duration: 180, taste: 0.2, isUnheard: unheard,
+                lastPlayedAt: now - days * 86_400,
+                vibe: .init(bpm: 120, energy: 0.55, brightness: 0.5, dynamics: 0.5), isRediscovery: strong)
+        }
+        let preferred = rediscovery("preferred", days: 30, strong: true)
+        let older = rediscovery("older", days: 10)
+        let lapsed = rediscovery("lapsed", days: 4)
+        let unheard = rediscovery("unheard", days: 30, unheard: true)
+        let recent = rediscovery("recent", days: 1)
+        var rejected = rediscovery("rejected", days: 26)
+        rejected.recentRejection = 1
+        let returnCandidates = [preferred, older, lapsed, unheard, recent, rejected]
+        let unrestricted = Ranking(candidates: returnCandidates, profile: .init(), analyses: [:],
+            vibe: .rediscover, now: now, recent: [], reserved: [], upcoming: [], seed: 1)
+        expect(unrestricted.rank(.expanded).map(\.trackID) == ["preferred"])
+        var russian = unrestricted
+        russian.customization = Settings(language: .russian)
+        russian.languages = ["preferred": .foreign, "older": .russian, "lapsed": .russian]
+        expect(russian.rank(.expanded).map(\.trackID) == ["older"])
+        let reservedReturn = Ranking(candidates: returnCandidates, profile: .init(), analyses: [:],
+            vibe: .rediscover, now: now, recent: [], reserved: ["preferred", "older"], upcoming: [], seed: 1)
+        expect(reservedReturn.rank(.expanded).map(\.trackID) == ["lapsed"])
+        expect(Ranking.select([unheard, recent, rejected], mode: .rediscover, now: now).isEmpty)
         let anchored = Ranking(candidates: candidates, profile: .init(), analyses: heldOutCatalog,
             vibe: .forYou, now: now, previous: "a", recent: [], reserved: [], upcoming: [], seed: 17,
             referenceTrackID: "a")

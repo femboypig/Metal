@@ -202,9 +202,33 @@ package struct Ranking {
     package var languages: [String: TrackLanguage] = [:]
     package var referenceTrackID: String?
 
-    package func admits(_ candidate: Candidate) -> Bool {
-        candidate.id != referenceTrackID && Self.belongsToMode(candidate, vibe: vibe) &&
-            (customization.language.map { languages[candidate.id] == $0 } ?? true)
+    package func eligible(reserving reserved: Set<String>) -> [Candidate] {
+        let compatible = candidates.filter { candidate in
+            candidate.id != referenceTrackID &&
+                (customization.language.map { languages[candidate.id] == $0 } ?? true)
+        }
+        return Self.select(compatible, mode: vibe, now: now, reserving: reserved)
+    }
+
+    package static func select(_ candidates: [Candidate], mode: Mode, now: Double,
+                               reserving reserved: Set<String> = []) -> [Candidate] {
+        let safe = candidates.filter { $0.recentRejection < 0.7 && $0.fatiguePenalty < 0.6 }
+        let preferred = safe.filter { belongsToMode($0, vibe: mode) }
+        guard mode == .rediscover, !preferred.contains(where: { !reserved.contains($0.id) }) else {
+            return preferred
+        }
+
+        // Older favorites still have first choice. Thin histories can return a
+        // previously heard song even if it lacks repeat counts or a favorite.
+        let heard = safe.filter { candidate in
+            !reserved.contains(candidate.id) && !candidate.isUnheard &&
+                (candidate.lastPlayedAt.map { now - $0 >= 3 * 86_400 } ?? false)
+        }
+        let older = heard.filter { candidate in
+            candidate.lastPlayedAt.map { now - $0 >= 7 * 86_400 } ?? false
+        }
+        // Keep reserved members for transition scoring. Flow excludes them from picks.
+        return preferred + (older.isEmpty ? heard : older)
     }
 
     package func activityAdjustment(for candidate: Candidate) -> Double {
@@ -241,7 +265,7 @@ package struct Ranking {
         var evidenceByID: [String: Taste.Evidence] = [:]
         var components: [String: [String: Double]] = [:]
         var adjustment: [String: Double] = [:]
-        var eligible: [Candidate] = []
+        let eligible = eligible(reserving: reserved)
         let selectedMood = variant == .expanded ? mood : nil
         let reference = referenceTrackID.flatMap { analyses[$0] }
         let referenceCandidate = referenceTrackID.flatMap { id in candidates.first { $0.id == id } }
@@ -251,15 +275,14 @@ package struct Ranking {
         }
         var moodMatches: [String: Double] = [:]
         if let selectedMood {
-            for candidate in candidates where admits(candidate) && !reserved.contains(candidate.id) {
+            for candidate in eligible where !reserved.contains(candidate.id) {
                 if let score = Self.moodAdjustment(selectedMood, candidate: candidate,
                     analysis: analyses[candidate.id], thresholds: moodThresholds) {
                     moodMatches[candidate.id] = score
                 }
             }
         }
-        for candidate in candidates {
-            guard admits(candidate) else { continue }
+        for candidate in eligible {
             var parts: [String: Double] = [:]
             if let activity = customization.activity, candidate.hasAnalyzedVibe {
                 parts["Activity · " + activity.rawValue] = activityAdjustment(for: candidate)
@@ -271,7 +294,6 @@ package struct Ranking {
             if let mood = selectedMood, !moodMatches.isEmpty {
                 parts["Mood · " + mood.rawValue] = moodMatches[candidate.id]
             }
-            eligible.append(candidate)
             if variant != .legacy, let analysis = analyses[candidate.id] {
                 if let reference, !analysis.embedding.isEmpty, reference.embedding.count == analysis.embedding.count {
                     parts["Reference MERT"] = Double(Vectors.dot(reference.embedding, analysis.embedding)) * 0.8
@@ -311,7 +333,7 @@ package struct Ranking {
             recentTrackIDs: recent, reservedTrackIDs: reserved, previousUpcoming: upcoming, seed: seed,
             personalization: adjustment, embeddings: variant == .legacy ? [:] : analyses.mapValues(\.embedding),
             useModeAudioTarget: moodMatches.isEmpty && customization.activity == nil,
-            allowUnfamiliarCandidates: vibe == .discover || referenceTrackID != nil || customization.language != nil) {
+            allowUnfamiliarCandidates: vibe == .discover || vibe == .rediscover || referenceTrackID != nil || customization.language != nil) {
                 id, score, base in
                 let parts = (components[id] ?? [:]).merging(base) { first, second in first + second }
                 selected.append(IntelligenceRankItem(trackID: id, score: score, contributions: parts,

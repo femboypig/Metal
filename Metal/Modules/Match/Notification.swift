@@ -74,12 +74,9 @@ package final class InvitationNotice {
                     var context = work()
                     let modes = PulseInvitation.modes(hour: Calendar.current.component(.hour, from: date),
                         recent: recentModes)
-                    let byID = Dictionary(context.candidates.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                     let match = modes.first { mode in
                         context.vibe = mode
-                        return context.rank(.expanded).contains { item in
-                            byID[item.trackID].map { $0.fitsVibeInvitation(mode) } ?? false
-                        }
+                        return !context.rank(.expanded).isEmpty
                     }
                     continuation.resume(returning: match)
                 }
@@ -103,17 +100,6 @@ package final class InvitationNotice {
             } catch {
                 print("Your Vibe invitation could not be scheduled: \(error.localizedDescription)")
             }
-        }
-    }
-}
-
-private extension Candidate {
-    func fitsVibeInvitation(_ vibe: Mode) -> Bool {
-        switch vibe {
-        case .forYou: return true
-        case .favorites: return isFavorite || equivalentPlays >= 2 && taste >= 0.45
-        case .discover: return isUnheard || equivalentPlays < 1
-        case .rediscover: return isRediscovery
         }
     }
 }
