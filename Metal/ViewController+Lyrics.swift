@@ -1,3 +1,4 @@
+import Player
 import Library
 import UIKit
 import UniformTypeIdentifiers
@@ -67,8 +68,8 @@ extension ViewController {
                 if saved {
                     self.setLyricsSyncStatus(nil, busy: false)
                     self.lyricsView.display(result)
-                    self.lyricsView.update(time: self.audioPlayer?.currentTime ?? 0)
-                    if self.audioPlayer?.isPlaying == true && self.updateTimer?.isValid != true { self.startTimer() }
+                    self.lyricsView.update(time: self.playback.audio?.currentTime ?? 0)
+                    if self.playback.audio?.isPlaying == true && self.playback.progressTimer?.isValid != true { self.startTimer() }
                     self.updatePlayerOptionsMenu()
                 } else { self.setLyricsSyncStatus(nil, busy: false) }
             } catch {
@@ -107,7 +108,7 @@ extension ViewController {
     }
 
     func lyricsQuery(for track: Track) -> LyricsQuery {
-        let engineDuration = audioPlayer?.url == track.url ? audioPlayer?.duration : nil
+        let engineDuration = playback.audio?.url == track.url ? playback.audio?.duration : nil
         let duration = engineDuration.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? track.duration
         return LyricsQuery(title: track.title, artist: track.artist, album: "", duration: duration)
     }
@@ -146,7 +147,7 @@ extension ViewController {
                 lyricsLoading = false
             }
             cancelOnDeviceLyricsSync()
-            applyCarouselLayout(isPlaying: audioPlayer?.isPlaying == true, animated: false)
+            applyCarouselLayout(isPlaying: playback.audio?.isPlaying == true, animated: false)
         }
         updatePlayerOptionsMenu()
     }
@@ -166,8 +167,8 @@ extension ViewController {
     }
     func updateLyrics() {
         guard lyricsVisible else { return }
-        if lyricsTrackURL != audioPlayer?.url { loadLyrics() }
-        lyricsView.update(time: audioPlayer?.currentTime ?? 0)
+        if lyricsTrackURL != playback.audio?.url { loadLyrics() }
+        lyricsView.update(time: playback.audio?.currentTime ?? 0)
     }
     func loadLyrics(force: Bool = false, track requestedTrack: Track? = nil) {
         guard let track = requestedTrack ?? currentPlaybackTrack(), lyricsVisible else { return }
@@ -190,13 +191,13 @@ extension ViewController {
             }
             let result = await LyricsService.shared.load(url: track.url, query: query, force: force)
             guard !Task.isCancelled, let self, self.lyricsGeneration == generation, self.lyricsVisible,
-                  self.audioPlayer?.url == track.url else { return }
+                  self.playback.audio?.url == track.url else { return }
             self.lyricsLoading = false
             self.lyricsIdentity = result.0
             if let document = result.1 { self.indexIntelligenceLyrics(track: track, document: document) }
             self.lyricsView.display(result.1, state: result.2)
-            self.lyricsView.update(time: self.audioPlayer?.currentTime ?? 0)
-            if self.audioPlayer?.isPlaying == true && self.updateTimer?.isValid != true { self.startTimer() }
+            self.lyricsView.update(time: self.playback.audio?.currentTime ?? 0)
+            if self.playback.audio?.isPlaying == true && self.playback.progressTimer?.isValid != true { self.startTimer() }
             self.updatePlayerOptionsMenu()
             self.beginAutomaticLyricsSync()
         }
@@ -241,9 +242,9 @@ extension ViewController {
         actions.append(UIAction(title: "Copy On-device Sync Details", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
             guard let self else { return }
             var state = self.lyricsView.playbackDiagnostics()
-            state["playerTime"] = self.audioPlayer?.currentTime ?? 0
-            state["playerPlaying"] = self.audioPlayer?.isPlaying ?? false
-            state["playbackTimerValid"] = self.updateTimer?.isValid ?? false
+            state["playerTime"] = self.playback.audio?.currentTime ?? 0
+            state["playerPlaying"] = self.playback.audio?.isPlaying ?? false
+            state["playbackTimerValid"] = self.playback.progressTimer?.isValid ?? false
             let json = (try? JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? ""
             UIPasteboard.general.string = (UserDefaults.standard.string(forKey: "MetalLyricsSync.diagnostics") ?? "No recognition trace.") + "\nPlayback state:\n" + json
         })
@@ -384,7 +385,7 @@ extension ViewController {
         let alert = UIAlertController(title: "Line Timing", message: document.lines[row].text + "\nStart time in seconds, including your sync offset.", preferredStyle: .alert)
         alert.addTextField {
             $0.keyboardType = .numbersAndPunctuation
-            $0.text = String(format: "%.3f", document.lines[row].time.map { $0 + document.offset } ?? self.audioPlayer?.currentTime ?? 0)
+            $0.text = String(format: "%.3f", document.lines[row].time.map { $0 + document.offset } ?? self.playback.audio?.currentTime ?? 0)
         }
         let apply: (Double?) -> Void = { [weak self] time in
             Task { @MainActor [weak self] in
@@ -405,7 +406,7 @@ extension ViewController {
             guard let value = Double((alert?.textFields?.first?.text ?? "").replacingOccurrences(of: ",", with: ".")), value.isFinite else { return }
             apply(value)
         })
-        alert.addAction(UIAlertAction(title: "Use Playback Position", style: .default) { [weak self] _ in apply(self?.audioPlayer?.currentTime) })
+        alert.addAction(UIAlertAction(title: "Use Playback Position", style: .default) { [weak self] _ in apply(self?.playback.audio?.currentTime) })
         alert.addAction(UIAlertAction(title: "Remove Timestamp", style: .destructive) { _ in apply(nil) })
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         present(alert, animated: true)

@@ -114,24 +114,26 @@ final class BeatDetector {
 
 // MARK: - Beat-aligned constant-power crossfade
 
-final class AIDJTransitionCoordinator {
-    private(set) var primaryPlayer: AVAudioPlayer?
-    private(set) var secondaryPlayer: AVAudioPlayer?
-    private(set) var isTransitioning = false
+package final class Transition {
+    package private(set) var primaryPlayer: AVAudioPlayer?
+    package private(set) var secondaryPlayer: AVAudioPlayer?
+    package private(set) var isTransitioning = false
+
+    package init() {}
 
     private let beatDetector = BeatDetector()
     private var startWorkItem: DispatchWorkItem?
     private var fadeTimer: Timer?
     private var transitionVolume: Float = 1
 
-    func prepare(track url: URL, knownBPM: Double? = nil) {
+    package func prepare(track url: URL, knownBPM: Double? = nil) {
         beatDetector.prepare(url, knownBPM: knownBPM)
     }
 
-    func bpm(for url: URL) -> Double { beatDetector.bpm(for: url) }
+    package func bpm(for url: URL) -> Double { beatDetector.bpm(for: url) }
 
     @discardableResult
-    func startTransition(
+    package func startTransition(
         from playerA: AVAudioPlayer,
         to playerB: AVAudioPlayer,
         onPlayStarted: @escaping (AVAudioPlayer) -> Void,
@@ -177,7 +179,7 @@ final class AIDJTransitionCoordinator {
         return true
     }
 
-    func cancel(keeping activePlayer: AVAudioPlayer?) {
+    package func cancel(keeping activePlayer: AVAudioPlayer?) {
         startWorkItem?.cancel()
         startWorkItem = nil
         fadeTimer?.invalidate()

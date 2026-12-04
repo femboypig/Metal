@@ -141,7 +141,7 @@ jobs:
       - name: Verify player motion and gestures
         run: |
           set -euo pipefail
-          xcrun swiftc -package-name modules Metal/PlayerPresentation.swift Tests/PlayerPresentationChecks.swift -o "$RUNNER_TEMP/player-presentation-checks"
+          xcrun swiftc -package-name modules Metal/Modules/Player/Motion.swift Tests/PlayerPresentationChecks.swift -o "$RUNNER_TEMP/player-presentation-checks"
           "$RUNNER_TEMP/player-presentation-checks"
 
       - name: Verify lyrics parsing and synchronization

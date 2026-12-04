@@ -1,3 +1,4 @@
+import Player
 import Library
 import UIKit
 import AVFoundation
@@ -163,11 +164,11 @@ extension ViewController {
 
     var pulseHeroState: PulseHeroState {
         let queue = currentQueue
-        let restorableTrack = currentTrackIndex.map {
+        let restorableTrack = playback.index.map {
             queue.indices.contains($0) && queue[$0].url.lastPathComponent == persistedSettings.lastTrackFile
         } ?? false
-        return PulseHeroState(hasPlayer: audioPlayer != nil || restorableTrack, isVibe: playbackSource == .pulseVibe,
-            isPlaying: audioPlayer?.isPlaying == true, hasTracks: !library.tracks.isEmpty)
+        return PulseHeroState(hasPlayer: playback.audio != nil || restorableTrack, isVibe: playback.source == .pulseVibe,
+            isPlaying: playback.audio?.isPlaying == true, hasTracks: !library.tracks.isEmpty)
     }
 
     func updatePulsePlayButton() {
@@ -322,9 +323,9 @@ extension ViewController {
     func samplePulseAudio() {
         guard !pulseSamplePending, UIApplication.shared.applicationState == .active else { return }
         var players: [AVAudioPlayer] = []
-        if aidj.isTransitioning {
-            players = [aidj.primaryPlayer, aidj.secondaryPlayer].compactMap { $0 }.filter { $0.isPlaying }
-        } else if let player = audioPlayer, player.isPlaying { players = [player] }
+        if playback.transition.isTransitioning {
+            players = [playback.transition.primaryPlayer, playback.transition.secondaryPlayer].compactMap { $0 }.filter { $0.isPlaying }
+        } else if let player = playback.audio, player.isPlaying { players = [player] }
         guard !players.isEmpty else {
             myWaveView.setPlaying(false)
             myWaveView.setAudioFrame(PulseAudioFrame())
@@ -333,9 +334,9 @@ extension ViewController {
         myWaveView.setPlaying(true)
         let sources = players.compactMap { player -> PulseAudioSource? in
             guard let url = player.url else { return nil }
-            let bpm = Float(audioVibeCache[url.lastPathComponent]?.profile.bpm ?? aidj.bpm(for: url))
+            let bpm = Float(audioVibeCache[url.lastPathComponent]?.profile.bpm ?? playback.transition.bpm(for: url))
             return PulseAudioSource(url: url, time: player.currentTime,
-                weight: aidj.isTransitioning ? player.volume * player.volume : 1, bpm: bpm)
+                weight: playback.transition.isTransitioning ? player.volume * player.volume : 1, bpm: bpm)
         }
         if players.count == 2, let aURL = players[0].url, let bURL = players[1].url,
            let a = library.tracks.first(where: { $0.url == aURL }), let b = library.tracks.first(where: { $0.url == bURL }) {
@@ -350,7 +351,7 @@ extension ViewController {
         pulseAudioSampler.sample(sources) { [weak self] frame in
             guard let self else { return }
             self.pulseSamplePending = false
-            self.myWaveView?.setAudioFrame(self.audioPlayer?.isPlaying == true ? frame : PulseAudioFrame())
+            self.myWaveView?.setAudioFrame(self.playback.audio?.isPlaying == true ? frame : PulseAudioFrame())
         }
     }
 }
@@ -458,7 +459,7 @@ extension ViewController {
         updateIntelligenceActivity()
         let current = currentPlaybackTrack()
         let snapshot = playbackQueueSnapshot()
-        let wasPulse = playbackSource == .pulseVibe
+        let wasPulse = playback.source == .pulseVibe
         let oldUpcoming = current == nil ? snapshot.trackIDs
             : Array(snapshot.trackIDs.dropFirst((snapshot.currentIndex ?? -1) + 1))
         let recent = wasPulse ? mixSessionRecentIDs : []
@@ -498,28 +499,26 @@ extension ViewController {
     private func installPulseQueue(_ selection: [Track], oldUpcoming: [String], recent: [String],
                                    onStarted: (() -> Void)?) {
         pulseContinuationRequest = nil
-        if aidj.isTransitioning { aidj.cancel(keeping: audioPlayer) }
-        audioPlayer?.delegate = self
+        if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
+        playback.observe()
         isUpdatingMixQueue = true
         defer { isUpdatingMixQueue = false }
         pulsePreviousUpcoming = Array(oldUpcoming.prefix(24))
-        playbackSource = .pulseVibe
+        playback.source = .pulseVibe
         mixSessionRecentIDs = recent
-        playbackQueue = selection
+        playback.items = selection
         mixSessionID = UUID().uuidString
-        currentTrackIndex = 0
-        currentPlaybackContext = pulsePlaybackContext
-        isShuffleEnabled = false
-        isRepeatEnabled = false
-        shuffledIndices = []
-        shuffledPosition = 0
+        playback.index = 0
+        playback.context = pulsePlaybackContext
+        playback.shuffle = false
+        playback.repeats = false
+        playback.shuffleOrder = []
+        playback.shufflePosition = 0
         lastMixExtensionAttempt = nil
-        playbackPreparationGeneration += 1
-        preparedPlayer = nil
-        preparedPlayerURL = nil
-        playerHeaderLabel?.text = currentPlaybackContext
+        playback.discardPreparation()
+        playerHeaderLabel?.text = playback.context
         queueSheetTable?.reloadData()
-        queueSheetCountLabel?.text = "\(playbackQueue.count) songs in queue"
+        queueSheetCountLabel?.text = "\(playback.items.count) songs in queue"
         // A new character or shake starts a fresh station immediately. Explicit
         // customization is a selection, not negative feedback about the old song.
         pendingListeningEndReason = .selection
@@ -529,8 +528,8 @@ extension ViewController {
 
     func shakePulseVibeIfVisible() -> Bool {
         let libraryVisible = !isPlayerPageVisible
-        let showingVibe = (libraryVisible && (libraryCollapse > 0.5 || playbackSource == .pulseVibe))
-            || (isPlayerPageVisible && playbackSource == .pulseVibe)
+        let showingVibe = (libraryVisible && (libraryCollapse > 0.5 || playback.source == .pulseVibe))
+            || (isPlayerPageVisible && playback.source == .pulseVibe)
         guard showingVibe else { return false }
         guard UIApplication.shared.applicationState == .active,
               presentedViewController == nil, activeSheetView == nil,

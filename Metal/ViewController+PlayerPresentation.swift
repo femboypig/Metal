@@ -1,3 +1,4 @@
+import Player
 import Library
 import UIKit
 
@@ -189,7 +190,7 @@ extension ViewController {
             let offset = available ? distance : distance * 0.18
             let sideOffset = max(1, abs(coverDragTransforms[distance < 0 ? 2 : 0].tx))
             let fraction = min(1, abs(offset) / sideOffset)
-            let playingScale: CGFloat = audioPlayer?.isPlaying == true ? 1.18 : 1
+            let playingScale: CGFloat = playback.audio?.isPlaying == true ? 1.18 : 1
             for (index, card) in cards.enumerated() {
                 let base = coverDragTransforms[index]
                 var transform = base
@@ -215,7 +216,7 @@ extension ViewController {
                 animateCarouselSlide(direction: .backward, incomingTrack: getTrackBeforePrevious(), commitsSwipe: true)
             }
             if !isCarouselAnimating {
-                applyCarouselLayout(isPlaying: audioPlayer?.isPlaying == true, animated: true)
+                applyCarouselLayout(isPlaying: playback.audio?.isPlaying == true, animated: true)
             }
             coverDragTransforms.removeAll()
         default: break

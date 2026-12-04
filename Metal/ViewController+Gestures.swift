@@ -1,3 +1,4 @@
+import Player
 import Library
 #if canImport(Core)
 import Core
@@ -303,9 +304,9 @@ extension ViewController {
     
     func updateNowPlayingInfo() {
         let queue = currentQueue
-        guard let track = currentPlaybackTrack() ?? currentTrackIndex.flatMap({ queue.indices.contains($0) ? queue[$0] : nil }) else { return }
-        let duration = audioPlayer?.duration ?? track.duration
-        let isPlaying = audioPlayer?.isPlaying == true
+        guard let track = currentPlaybackTrack() ?? playback.index.flatMap({ queue.indices.contains($0) ? queue[$0] : nil }) else { return }
+        let duration = playback.audio?.duration ?? track.duration
+        let isPlaying = playback.audio?.isPlaying == true
         
         var info = [String: Any]()
         info[MPMediaItemPropertyTitle] = track.title
@@ -314,7 +315,7 @@ extension ViewController {
         }
         info[MPMediaItemPropertyPlaybackDuration] = duration
         info[MPMediaItemPropertyAssetURL] = track.url
-        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = audioPlayer?.currentTime ?? 0
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = playback.audio?.currentTime ?? 0
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
         info[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1.0
         info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
@@ -336,7 +337,7 @@ extension ViewController {
     func savePlaybackState() {
         guard !isRestoringPersistentState else { return }
         let queue = currentQueue
-        if let track = currentPlaybackTrack() ?? currentTrackIndex.flatMap({ queue.indices.contains($0) ? queue[$0] : nil }) {
+        if let track = currentPlaybackTrack() ?? playback.index.flatMap({ queue.indices.contains($0) ? queue[$0] : nil }) {
             UserDefaults.standard.set(track.url.lastPathComponent, forKey: "Metal_LastTrackFile")
         }
         saveSettings()
@@ -347,31 +348,31 @@ extension ViewController {
         if let savedQueue = persistedSettings.queue {
             let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
             let restored = savedQueue.restored(availableIDs: Set(byID.keys), currentTrackID: persistedSettings.lastTrackFile)
-            playbackQueue = restored.ids.compactMap { byID[$0] }
-            if playbackQueue.isEmpty { playbackQueue = library.tracks }
+            playback.items = restored.ids.compactMap { byID[$0] }
+            if playback.items.isEmpty { playback.items = library.tracks }
             let savedSource = ListeningSource(rawValue: savedQueue.source) ?? .library
-            playbackSource = savedSource.restoredPlaybackSource
+            playback.source = savedSource.restoredPlaybackSource
             vibeSeedFilename = savedQueue.seedTrackID.flatMap { byID[$0] == nil ? nil : $0 }
-            if playbackSource == .trackVibe && vibeSeedFilename == nil { playbackSource = .library }
+            if playback.source == .trackVibe && vibeSeedFilename == nil { playback.source = .library }
             if savedSource == .dailyMix { selectPulseVibe(.forYou) }
-            currentPlaybackContext = playbackSource == .pulseVibe ? pulsePlaybackContext
-                : playbackSource == .library ? "ALL SONGS" : savedQueue.context
-            currentTrackIndex = restored.index
+            playback.context = playback.source == .pulseVibe ? pulsePlaybackContext
+                : playback.source == .library ? "ALL SONGS" : savedQueue.context
+            playback.index = restored.index
             mixSessionRecentIDs = Array((listeningTelemetry.sessions ?? [])
-                .filter { $0.source?.restoredPlaybackSource == playbackSource }.suffix(MixSessionEngine.retainedHistoryCount).map(\.filename))
+                .filter { $0.source?.restoredPlaybackSource == playback.source }.suffix(MixSessionEngine.retainedHistoryCount).map(\.filename))
         }
-        isShuffleEnabled = persistedSettings.shuffleEnabled
-        isRepeatEnabled = persistedSettings.repeatEnabled
-        if isShuffleEnabled, persistedSettings.queue != nil {
-            shuffledIndices = Array(playbackQueue.indices)
-            shuffledPosition = currentTrackIndex ?? 0
+        playback.shuffle = persistedSettings.shuffleEnabled
+        playback.repeats = persistedSettings.repeatEnabled
+        if playback.shuffle, persistedSettings.queue != nil {
+            playback.shuffleOrder = Array(playback.items.indices)
+            playback.shufflePosition = playback.index ?? 0
         }
-        playerHeaderLabel?.text = currentPlaybackContext
+        playerHeaderLabel?.text = playback.context
 
         if let lastFile = persistedSettings.lastTrackFile {
-            if let index = currentTrackIndex.flatMap({ currentQueue.indices.contains($0) && currentQueue[$0].url.lastPathComponent == lastFile ? $0 : nil })
+            if let index = playback.index.flatMap({ currentQueue.indices.contains($0) && currentQueue[$0].url.lastPathComponent == lastFile ? $0 : nil })
                 ?? currentQueue.lastIndex(where: { $0.url.lastPathComponent == lastFile }) {
-                currentTrackIndex = index
+                playback.index = index
                 let track = currentQueue[index]
                 
                 trackTitleLabel.text = track.title

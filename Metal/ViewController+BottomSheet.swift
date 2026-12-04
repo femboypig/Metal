@@ -1,3 +1,4 @@
+import Player
 import Library
 //
 //  ViewController+BottomSheet.swift
@@ -267,7 +268,7 @@ extension ViewController {
 
         // 1. Play / Pause Action
         if !isPlayer {
-            let isCurrent = (audioPlayer != nil && audioPlayer?.url == track.url && audioPlayer?.isPlaying == true)
+            let isCurrent = (playback.audio != nil && playback.audio?.url == track.url && playback.audio?.isPlaying == true)
             let playTitle = isCurrent ? "Pause" : "Play"
             let playIcon: PlaybackIcon = isCurrent ? .pause : .play
             let playAction = UIAction(title: playTitle, image: playIcon.image(size: 20)) { [weak self] _ in
@@ -314,7 +315,7 @@ extension ViewController {
         actions.append(shareAction)
         
         // 4. Sleep Timer
-        let sleepTitle = sleepTimerEndDate.map { $0 > Date() ? "Sleep Timer · On" : "Sleep Timer" } ?? "Sleep Timer"
+        let sleepTitle = playback.sleepTimerEndDate.map { $0 > Date() ? "Sleep Timer · On" : "Sleep Timer" } ?? "Sleep Timer"
         let sleepTimerAction = UIAction(title: sleepTitle, image: PlaybackIcon.sleep.image(size: 17)) { [weak self] _ in
             self?.showSleepTimerSelector()
         }
@@ -457,8 +458,8 @@ extension ViewController {
         let dataSource = QueueSheetDataSource(parent: self) { [weak self] track, index in
             guard let self, self.currentQueue.indices.contains(index), self.currentQueue[index].url == track.url else { return }
             self.recordManualSelection(for: track)
-            self.currentTrackIndex = index
-            if self.isShuffleEnabled { self.rebuildShuffleQueue() }
+            self.playback.index = index
+            if self.playback.shuffle { self.rebuildShuffleQueue() }
             self.playCurrentTrack()
             self.dismissActiveSheet()
         }
@@ -467,7 +468,7 @@ extension ViewController {
         objc_setAssociatedObject(queueTable, &ViewController.categoryAssociationKey, dataSource, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         
         // Scroll to currently playing row if possible
-        if let currentIdx = currentTrackIndex, currentIdx < queue.count {
+        if let currentIdx = playback.index, currentIdx < queue.count {
             DispatchQueue.main.async {
                 queueTable.scrollToRow(at: IndexPath(row: currentIdx, section: 0), at: .middle, animated: false)
             }
@@ -700,7 +701,7 @@ extension ViewController {
         dismissActiveSheet { [weak self] in
             guard let self, self.presentedViewController == nil else { return }
             let controller = SleepTimerViewController()
-            controller.endDate = self.sleepTimerEndDate
+            controller.endDate = self.playback.sleepTimerEndDate
             controller.onStart = { [weak self] minutes in self?.startSleepTimer(minutes: minutes) }
             controller.onCancel = { [weak self] in self?.cancelSleepTimer() }
             controller.modalPresentationStyle = .pageSheet
@@ -724,10 +725,10 @@ extension ViewController {
     func startSleepTimer(minutes: Double) {
         guard minutes.isFinite, minutes > 0 else { return }
         cancelSleepFade()
-        sleepTimer?.invalidate()
-        sleepTimerEndDate = Date().addingTimeInterval(minutes * 60)
+        playback.sleepTimer?.invalidate()
+        playback.sleepTimerEndDate = Date().addingTimeInterval(minutes * 60)
         let seconds = minutes * 60
-        sleepTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+        playback.sleepTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
             self?.stopPlaybackDueToSleepTimer()
         }
         
@@ -748,18 +749,18 @@ extension ViewController {
     
     func cancelSleepTimer() {
         cancelSleepFade()
-        sleepTimer?.invalidate()
-        sleepTimer = nil
-        sleepTimerEndDate = nil
+        playback.sleepTimer?.invalidate()
+        playback.sleepTimer = nil
+        playback.sleepTimerEndDate = nil
         updatePlayerOptionsMenu()
         showToast(message: "Sleep timer cancelled", success: true)
     }
     
     func cancelSleepFade() {
-        sleepFadeTimer?.invalidate()
-        sleepFadeTimer = nil
-        sleepFadePlayer?.volume = sleepFadeVolume
-        sleepFadePlayer = nil
+        playback.sleepFadeTimer?.invalidate()
+        playback.sleepFadeTimer = nil
+        playback.sleepFadePlayer?.volume = playback.sleepFadeVolume
+        playback.sleepFadePlayer = nil
     }
 
     func finishSleepTimerStop(for player: AVAudioPlayer) {
@@ -769,7 +770,7 @@ extension ViewController {
             reason: .sleepTimer)
         player.pause()
         cancelSleepFade()
-        updateTimer?.invalidate()
+        playback.progressTimer?.invalidate()
         savePlaybackState()
         playPauseButton.setImage(PlaybackIcon.play.image(size: 24), for: .normal)
         stopArtworkAnimation()
@@ -779,20 +780,20 @@ extension ViewController {
 
     func stopPlaybackDueToSleepTimer() {
         pulseActivationRequest = nil
-        cancelPendingPlaybackLoad()
-        guard sleepFadeTimer == nil else { return }
-        sleepTimer?.invalidate()
-        sleepTimer = nil
-        sleepTimerEndDate = nil
+        playback.cancelLoad()
+        guard playback.sleepFadeTimer == nil else { return }
+        playback.sleepTimer?.invalidate()
+        playback.sleepTimer = nil
+        playback.sleepTimerEndDate = nil
         updatePlayerOptionsMenu()
-        guard let player = audioPlayer, player.isPlaying else { return }
-        if aidj.isTransitioning { aidj.cancel(keeping: player) }
-        sleepFadePlayer = player
-        sleepFadeVolume = player.volume
+        guard let player = playback.audio, player.isPlaying else { return }
+        if playback.transition.isTransitioning { playback.transition.cancel(keeping: player) }
+        playback.sleepFadePlayer = player
+        playback.sleepFadeVolume = player.volume
         let initialVolume = player.volume
         let started = ProcessInfo.processInfo.systemUptime
-        sleepFadeTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self, weak player] timer in
-            guard let self, let player, self.audioPlayer === player else {
+        playback.sleepFadeTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self, weak player] timer in
+            guard let self, let player, self.playback.audio === player else {
                 timer.invalidate()
                 return
             }
@@ -833,7 +834,7 @@ private class QueueSheetDataSource: NSObject, UITableViewDataSource, UITableView
         }
         guard queue.indices.contains(indexPath.row) else { return cell }
         let track = queue[indexPath.row]
-        let isPlaying = (parent.audioPlayer != nil && parent.audioPlayer?.url == track.url)
+        let isPlaying = (parent.playback.audio != nil && parent.playback.audio?.url == track.url)
         cell.configure(with: track, index: indexPath.row, isPlaying: isPlaying, colors: parent)
         return cell
     }

@@ -1,3 +1,4 @@
+import Player
 import Library
 //
 //  ViewController+UI.swift
@@ -1026,8 +1027,8 @@ extension ViewController {
         elapsedLabel?.textColor = secondaryText
         remainingLabel?.textColor = secondaryText
 
-        shuffleButton?.tintColor = isShuffleEnabled ? accentColor : inactiveControl
-        repeatButton?.tintColor = isRepeatEnabled ? accentColor : inactiveControl
+        shuffleButton?.tintColor = playback.shuffle ? accentColor : inactiveControl
+        repeatButton?.tintColor = playback.repeats ? accentColor : inactiveControl
 
         playerPrevButton?.tintColor = primaryText
         playPauseButton?.backgroundColor = isDark ? .white : UIColor(red: 0.12, green: 0.12, blue: 0.15, alpha: 1.0)
@@ -1836,7 +1837,7 @@ func interpolateColor(from: UIColor, to: UIColor, progress: CGFloat) -> UIColor 
 
 extension ViewController: UIContextMenuInteractionDelegate {
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard let index = currentTrackIndex, index < filteredTracks.count else { return nil }
+        guard let index = playback.index, index < filteredTracks.count else { return nil }
         let track = filteredTracks[index]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             return self?.makeTrackContextMenu(for: track, at: index, isPlayer: true)

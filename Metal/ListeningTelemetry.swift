@@ -1,3 +1,4 @@
+import Player
 import Library
 import Core
 //
@@ -56,14 +57,14 @@ extension ViewController {
             mixSessionRecentIDs.append(filename)
             mixSessionRecentIDs = Array(mixSessionRecentIDs.suffix(MixSessionEngine.retainedHistoryCount))
         }
-        telemetrySessionSource = playbackSource
+        telemetrySessionSource = playback.source
         telemetrySessionStartedAt = Date()
-        telemetrySessionDuration = audioPlayer?.duration ?? track.duration
+        telemetrySessionDuration = playback.audio?.duration ?? track.duration
         intelligenceCoverage = ListeningCoverage()
         intelligenceSeeks.removeAll()
         intelligenceReplayedRanges.removeAll()
         intelligenceReplayTarget = nil
-        intelligenceSessionVibe = playbackSource == .pulseVibe ? pulseVibe.rawValue : nil
+        intelligenceSessionVibe = playback.source == .pulseVibe ? pulseVibe.rawValue : nil
         telemetrySessionWasManual = pendingManualSelection == filename
         telemetrySessionFavoriteAtStart = library.favorites.contains(filename)
         pendingManualSelection = nil
@@ -73,7 +74,7 @@ extension ViewController {
         telemetrySessionFilename = filename
         ensureIntelligenceLibrarySubmitted()
         intelligenceIndexer.setPlaybackTrack(filename)
-        telemetryLastPlaybackTime = audioPlayer?.currentTime ?? 0
+        telemetryLastPlaybackTime = playback.audio?.currentTime ?? 0
         intelligenceContinuousPlaybackStart = telemetryLastPlaybackTime
         indexIntelligenceLyrics(track: track)
         telemetrySessionListeningSeconds = 0

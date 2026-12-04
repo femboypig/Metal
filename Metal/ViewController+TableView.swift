@@ -1,3 +1,4 @@
+import Player
 import Library
 //
 //  ViewController+TableView.swift
@@ -17,7 +18,7 @@ extension ViewController {
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: TrackCell.identifier, for: indexPath) as! TrackCell
         let track = filteredTracks[indexPath.row]
-        let isPlaying = (audioPlayer != nil && audioPlayer?.url == track.url)
+        let isPlaying = (playback.audio != nil && playback.audio?.url == track.url)
         
         cell.configure(with: track, index: indexPath.row, isPlaying: isPlaying, colors: self)
         
@@ -34,17 +35,17 @@ extension ViewController {
         for path in tableView.indexPathsForVisibleRows ?? [] where filteredTracks.indices.contains(path.row) {
             guard let cell = tableView.cellForRow(at: path) as? TrackCell else { continue }
             let track = filteredTracks[path.row]
-            cell.updatePlaybackStyle(for: track.url, playing: audioPlayer?.url == track.url, colors: self)
+            cell.updatePlaybackStyle(for: track.url, playing: playback.audio?.url == track.url, colors: self)
         }
     }
     
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         recordManualSelection(for: filteredTracks[indexPath.row])
-        playbackSource = listeningSourceForActiveFilter
-        playbackQueue = filteredTracks
-        currentPlaybackContext = activeFilterHeaderTitle()
-        currentTrackIndex = indexPath.row
-        if isShuffleEnabled {
+        playback.source = listeningSourceForActiveFilter
+        playback.items = filteredTracks
+        playback.context = activeFilterHeaderTitle()
+        playback.index = indexPath.row
+        if playback.shuffle {
             rebuildShuffleQueue()
         }
         playCurrentTrack()

@@ -1,3 +1,4 @@
+import Player
 import Library
 #if canImport(Core)
 import Core
@@ -16,7 +17,7 @@ import MediaPlayer
 import UniformTypeIdentifiers
 import CoreText
 
-class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSource, UIScrollViewDelegate, UIDocumentPickerDelegate, AVAudioPlayerDelegate {
+class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSource, UIScrollViewDelegate, UIDocumentPickerDelegate {
 
     // Category association key for Objective-C runtime
     static var categoryAssociationKey: UInt8 = 0
@@ -160,41 +161,14 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     // Playback State & Audio Player
     let library = Library.Store()
+    let playback = Player.Engine<Track>()
     var filteredTracks: [Track] = []
-    var playbackQueue: [Track] = []
-    var currentPlaybackContext: String = "ALL SONGS"
-    var currentTrackIndex: Int? {
-        didSet {
-            savePlaybackState()
-        }
-    }
-    var audioPlayer: AVAudioPlayer?
-    var updateTimer: Timer?
-    var sleepTimer: Timer?
-    var sleepFadeTimer: Timer?
-    weak var sleepFadePlayer: AVAudioPlayer?
-    var sleepFadeVolume: Float = 1
-    var sleepTimerEndDate: Date?
     var persistedSettings = MetalSettingsDocument()
     var isRestoringPersistentState = false
-    var lastSavedPlaybackBucket = -1
     var listeningTelemetry = ListeningTelemetryDocument()
-    var playbackSource: ListeningSource = .library {
-        didSet {
-            if oldValue != playbackSource {
-                mixSessionRecentIDs = []
-                lastMixExtensionAttempt = nil
-            }
-            if playbackSource != .trackVibe { vibeSeedFilename = nil }
-            updatePulsePlayButton()
-        }
-    }
     var isUpdatingMixQueue = false
     var pulseContinuationRequest: UUID?
     var pulseActivationRequest: UUID?
-    var playbackLoadRequest: UUID?
-    var pendingPlaybackLoad: DispatchWorkItem?
-    let playbackLoadQueue = DispatchQueue(label: "metal.playback.load", qos: .userInitiated)
     var libraryMetadataTask: Task<Void, Never>?
     var lastMixExtensionAttempt: String?
     weak var queueSheetTable: UITableView?
@@ -234,20 +208,12 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     let audioVibeAnalyzer = AudioVibeAnalyzer()
     var libraryLoadGeneration = 0
     var widgetPublishWorkItem: DispatchWorkItem?
-    var preparedPlayer: AVAudioPlayer?
-    var preparedPlayerURL: URL?
-    var playbackPreparationGeneration = 0
-    let playbackPreparationQueue = DispatchQueue(label: "net.femboypig.Metal.playback-preparation", qos: .userInitiated)
-    var isAudioSessionActive = false
     
     // Shuffle Queue State
-    var shuffledIndices: [Int] = []
-    var shuffledPosition: Int = 0
     
     // Haptics & Drum Centering State
     var lastCenterRow: Int?
     let scrollFeedbackGenerator = UIImpactFeedbackGenerator(style: .light)
-    let aidj = AIDJTransitionCoordinator()
     
     // Favorites & Playlists Local Data Store
     
@@ -258,24 +224,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     }
     var activeFilter: FilterCategory = .all
     
-    var isShuffleEnabled = false {
-        didSet {
-            UserDefaults.standard.set(isShuffleEnabled, forKey: "Metal_Shuffle")
-            updatePlaybackButtons()
-            if isShuffleEnabled {
-                rebuildShuffleQueue()
-            }
-            saveSettings()
-        }
-    }
     
-    var isRepeatEnabled = false {
-        didSet {
-            UserDefaults.standard.set(isRepeatEnabled, forKey: "Metal_Repeat")
-            updatePlaybackButtons()
-            saveSettings()
-        }
-    }
     
     deinit {
         lyricsSyncTask?.cancel()
@@ -313,6 +262,30 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        playback.didSelect = { [weak self] in self?.savePlaybackState() }
+        playback.didFinish = { [weak self] audio, completed in self?.audioPlayerDidFinishPlaying(audio, successfully: completed) }
+        playback.sourceChanged = { [weak self] previous in
+            guard let self else { return }
+            if self.playback.source != previous {
+                self.mixSessionRecentIDs = []
+                self.lastMixExtensionAttempt = nil
+            }
+            if self.playback.source != .trackVibe { self.vibeSeedFilename = nil }
+            self.updatePulsePlayButton()
+        }
+        playback.shuffleChanged = { [weak self] in
+            guard let self else { return }
+            UserDefaults.standard.set(self.playback.shuffle, forKey: "Metal_Shuffle")
+            self.updatePlaybackButtons()
+            if self.playback.shuffle { self.rebuildShuffleQueue() }
+            self.saveSettings()
+        }
+        playback.repeatChanged = { [weak self] in
+            guard let self else { return }
+            UserDefaults.standard.set(self.playback.repeats, forKey: "Metal_Repeat")
+            self.updatePlaybackButtons()
+            self.saveSettings()
+        }
         registerCustomFonts()
         
         loadLocalUserData()
@@ -360,7 +333,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         applyCylinderEffect()
         updateFilterPillBorders()
         if !isCarouselAnimating {
-            applyCarouselLayout(isPlaying: audioPlayer?.isPlaying == true, animated: false)
+            applyCarouselLayout(isPlaying: playback.audio?.isPlaying == true, animated: false)
         }
         
         renderPlayerPresentation()
@@ -384,12 +357,12 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     @objc func appWillEnterForeground() {
         discoverExternalAudioChanges()
-        if let deadline = sleepTimerEndDate, deadline <= Date() { stopPlaybackDueToSleepTimer() }
+        if let deadline = playback.sleepTimerEndDate, deadline <= Date() { stopPlaybackDueToSleepTimer() }
         updateMiniPlayerUI()
         scheduleWidgetRecommendationsPublish()
         updatePulseVisibility()
-        if audioPlayer?.isPlaying == true { startTimer() }
-        if let player = audioPlayer {
+        if playback.audio?.isPlaying == true { startTimer() }
+        if let player = playback.audio {
             let playIcon: PlaybackIcon = player.isPlaying ? .pause : .play
             playPauseButton.setImage(playIcon.image(size: 24), for: .normal)
         }
@@ -401,13 +374,13 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         intelligenceLyricTask?.cancel()
         if libraryDisplayLink != nil { setLibraryCollapsed(libraryMotionTarget > 0.5, animated: false) }
         myWaveView?.setRenderingActive(false)
-        if let player = audioPlayer {
+        if let player = playback.audio {
             updateListeningTelemetry(with: player)
         }
         saveListeningTelemetry()
         savePlaybackState()
         publishWidgetRecommendations()
-        if audioPlayer?.isPlaying == true { startTimer() }
+        if playback.audio?.isPlaying == true { startTimer() }
     }
 
     @objc func powerStateDidChange() {
@@ -415,7 +388,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
             DispatchQueue.main.async { [weak self] in self?.powerStateDidChange() }
             return
         }
-        if audioPlayer?.isPlaying == true { startTimer() }
+        if playback.audio?.isPlaying == true { startTimer() }
         prepareAudioVibes()
         updateIntelligenceActivity()
         prepareUpcomingTrack()
@@ -442,7 +415,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     }
 
     func updateWavePlayingState() {
-        let isPlaying = audioPlayer?.isPlaying == true
+        let isPlaying = playback.audio?.isPlaying == true
         myWaveView?.setPlaying(isPlaying)
         updatePulsePlayButton()
         applyCarouselLayout(isPlaying: isPlaying, animated: true)

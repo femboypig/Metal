@@ -1,3 +1,4 @@
+import Player
 import Library
 #if canImport(Core)
 import Core
@@ -5,7 +6,7 @@ import Core
 import UIKit
 
 extension ViewController {
-    var isContinuousMix: Bool { playbackSource == .trackVibe || playbackSource == .pulseVibe }
+    var isContinuousMix: Bool { playback.source == .trackVibe || playback.source == .pulseVibe }
 
     var pulseRecentListeningIDs: [String] {
         let since = Date().timeIntervalSince1970 - 6 * 3600
@@ -16,22 +17,22 @@ extension ViewController {
 
     /// Starts from the song already playing, including its current position and pause state.
     func continueTrackVibe(from track: Track) {
-        guard audioPlayer?.url == track.url else { return }
-        if aidj.isTransitioning { aidj.cancel(keeping: audioPlayer) }
-        audioPlayer?.delegate = self
+        guard playback.audio?.url == track.url else { return }
+        if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
+        playback.observe()
         recordManualSelection(for: track)
         telemetrySessionWasManual = true
-        playbackSource = .trackVibe
+        playback.source = .trackVibe
         vibeSeedFilename = track.url.lastPathComponent
         mixSessionRecentIDs = [track.url.lastPathComponent]
         lastMixExtensionAttempt = nil
         mixSessionID = UUID().uuidString
-        playbackQueue = [track]
-        currentTrackIndex = 0
-        isRepeatEnabled = false
-        currentPlaybackContext = "VIBE · \(track.title)"
+        playback.items = [track]
+        playback.index = 0
+        playback.repeats = false
+        playback.context = "VIBE · \(track.title)"
         replaceMixUpcoming()
-        playerHeaderLabel?.text = currentPlaybackContext
+        playerHeaderLabel?.text = playback.context
         updatePlayerOptionsMenu()
         updateNowPlayingInfo()
         updateMiniPlayerUI()
@@ -41,7 +42,7 @@ extension ViewController {
     }
 
     func shakeTrackVibeIfVisible() {
-        guard isPlayerPageVisible, playbackSource == .trackVibe, library.tracks.count > 1,
+        guard isPlayerPageVisible, playback.source == .trackVibe, library.tracks.count > 1,
               UIApplication.shared.applicationState == .active, presentedViewController == nil,
               activeSheetView == nil, !isCarouselAnimating,
               ProcessInfo.processInfo.systemUptime - lastMixShakeTime > 1.6 else { return }
@@ -61,10 +62,10 @@ extension ViewController {
     /// Queue indices in actual playback order, including the shuffle history.
     private var mixPlaybackOrder: [Int] {
         let queue = currentQueue
-        if isShuffleEnabled, shuffledIndices.count == queue.count,
-           Set(shuffledIndices).count == queue.count,
-           shuffledIndices.allSatisfy({ queue.indices.contains($0) }) {
-            return shuffledIndices
+        if playback.shuffle, playback.shuffleOrder.count == queue.count,
+           Set(playback.shuffleOrder).count == queue.count,
+           playback.shuffleOrder.allSatisfy({ queue.indices.contains($0) }) {
+            return playback.shuffleOrder
         }
         return Array(queue.indices)
     }
@@ -73,21 +74,21 @@ extension ViewController {
         let order = mixPlaybackOrder
         let queue = currentQueue
         return PlaybackQueueSnapshot(trackIDs: order.map { queue[$0].url.lastPathComponent },
-            source: playbackSource.rawValue, context: currentPlaybackContext,
-            seedTrackID: playbackSource == .trackVibe ? vibeSeedFilename : nil,
+            source: playback.source.rawValue, context: playback.context,
+            seedTrackID: playback.source == .trackVibe ? vibeSeedFilename : nil,
             currentIndex: mixPosition(in: order))
     }
 
     private func mixPosition(in order: [Int]) -> Int? {
-        guard let index = currentTrackIndex else { return nil }
+        guard let index = playback.index else { return nil }
         return order.firstIndex(of: index)
     }
 
     private func nextMixTracks(reserving reserved: Set<String>) -> [Track] {
         let candidates = vibeCandidates()
         let previousID = currentPlaybackTrack()?.url.lastPathComponent
-        let seedID = playbackSource == .trackVibe ? vibeSeedFilename : previousID
-        if playbackSource == .pulseVibe {
+        let seedID = playback.source == .trackVibe ? vibeSeedFilename : previousID
+        if playback.source == .pulseVibe {
             // A rapid series of skips can consume the pre-ranked queue before
             // its refill completes. Use the existing taste scores for a short bridge.
             let options = pulseCustomization
@@ -121,13 +122,13 @@ extension ViewController {
     /// Called before preloading, advancing and crossfading. Append only: current
     /// playback and already scheduled songs stay intact.
     func ensureMixContinuation(minimumUpcoming: Int = 5) {
-        guard isContinuousMix, !playbackQueue.isEmpty, !isRepeatEnabled, sleepFadeTimer == nil,
-              !aidj.isTransitioning, !isUpdatingMixQueue else { return }
+        guard isContinuousMix, !playback.items.isEmpty, !playback.repeats, playback.sleepFadeTimer == nil,
+              !playback.transition.isTransitioning, !isUpdatingMixQueue else { return }
         let order = mixPlaybackOrder
         guard let position = mixPosition(in: order), let current = currentPlaybackTrack() else { return }
         let remaining = order.dropFirst(position + 1)
         guard remaining.count <= minimumUpcoming else { return }
-        let reserved = Set(remaining.map { playbackQueue[$0].url.lastPathComponent } + [current.url.lastPathComponent])
+        let reserved = Set(remaining.map { playback.items[$0].url.lastPathComponent } + [current.url.lastPathComponent])
         let lastEvent = listeningTelemetry.sessions?.last?.timestamp ?? 0
         let attempt = "\(current.url.lastPathComponent)|\(reserved.sorted())|\(library.tracks.count)|\(audioVibeCache.count)|\(lastEvent)|\(intelligenceAnalyses.count)|\(pulseVibe.rawValue)"
         guard lastMixExtensionAttempt != attempt else { return }
@@ -145,7 +146,7 @@ extension ViewController {
     }
 
     private func continuousRankingWork(current: String, reserved: Set<String>) -> () -> (IntelligenceRankingContext, [String]) {
-        let anchored = playbackSource == .trackVibe
+        let anchored = playback.source == .trackVibe
         let build = intelligenceRankingWork(from: vibeCandidates(), previousTrackID: current,
             recentTrackIDs: pulseRecentListeningIDs, reservedTrackIDs: reserved,
             previousUpcoming: anchored ? [] : pulsePreviousUpcoming, seed: UInt64.random(in: .min ... .max),
@@ -157,7 +158,7 @@ extension ViewController {
     }
 
     private func stillMatchesMix(_ source: ListeningSource, context: IntelligenceRankingContext) -> Bool {
-        guard playbackSource == source else { return false }
+        guard playback.source == source else { return false }
         if source == .trackVibe { return vibeSeedFilename == context.referenceTrackID }
         return pulseVibe == context.vibe && pulseCustomization == context.customization
     }
@@ -165,13 +166,13 @@ extension ViewController {
     private func enqueuePulseContinuation(current: Track, reserved: Set<String>, order: [Int], position: Int) {
         let request = UUID()
         pulseContinuationRequest = request
-        let queue = playbackQueue.map(\.url)
+        let queue = playback.items.map(\.url)
         let source = current.url.lastPathComponent
         let historyEnd = listeningTelemetry.sessions?.last?.timestamp
         let favoriteVersion = listeningTelemetry.favoriteChanges?.last?.timestamp
         let libraryCount = library.tracks.count
-        let shuffle = isShuffleEnabled
-        let playbackSource = self.playbackSource
+        let shuffle = playback.shuffle
+        let playbackSource = self.playback.source
         let work = continuousRankingWork(current: source, reserved: reserved)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let (context, ids) = work()
@@ -180,10 +181,10 @@ extension ViewController {
                 self.pulseContinuationRequest = nil
                 guard self.stillMatchesMix(playbackSource, context: context),
                       self.currentPlaybackTrack()?.url == current.url,
-                      self.playbackQueue.map(\.url) == queue, self.mixPlaybackOrder == order,
-                      self.isShuffleEnabled == shuffle, self.mixPosition(in: order) == position,
-                      self.library.tracks.count == libraryCount, self.sleepFadeTimer == nil,
-                      !self.isRepeatEnabled, !self.isUpdatingMixQueue, !self.aidj.isTransitioning,
+                      self.playback.items.map(\.url) == queue, self.mixPlaybackOrder == order,
+                      self.playback.shuffle == shuffle, self.mixPosition(in: order) == position,
+                      self.library.tracks.count == libraryCount, self.playback.sleepFadeTimer == nil,
+                      !self.playback.repeats, !self.isUpdatingMixQueue, !self.playback.transition.isTransitioning,
                       !self.isCarouselAnimating, !self.isCoverDragging,
                       self.listeningTelemetry.sessions?.last?.timestamp == historyEnd,
                       self.listeningTelemetry.favoriteChanges?.last?.timestamp == favoriteVersion else {
@@ -201,11 +202,11 @@ extension ViewController {
 
     private func appendMixTracks(_ added: [Track], order: [Int], position: Int) {
         guard !added.isEmpty else { return }
-        let oldCount = playbackQueue.count
-        playbackQueue.append(contentsOf: added)
-        if isShuffleEnabled {
-            shuffledIndices = order + Array(oldCount..<playbackQueue.count).shuffled()
-            shuffledPosition = position
+        let oldCount = playback.items.count
+        playback.items.append(contentsOf: added)
+        if playback.shuffle {
+            playback.shuffleOrder = order + Array(oldCount..<playback.items.count).shuffled()
+            playback.shufflePosition = position
         }
         trimMixHistoryIfNeeded()
         publishMixQueueChange()
@@ -218,7 +219,7 @@ extension ViewController {
     func replaceMixUpcoming() {
         guard isContinuousMix, let current = currentPlaybackTrack(), !isUpdatingMixQueue else { return }
         let id = current.url.lastPathComponent
-        let source = playbackSource
+        let source = playback.source
         let request = UUID()
         pulseContinuationRequest = request
         let work = continuousRankingWork(current: id, reserved: [id])
@@ -242,24 +243,22 @@ extension ViewController {
         pulseContinuationRequest = nil
         isUpdatingMixQueue = true
         defer { isUpdatingMixQueue = false }
-        if aidj.isTransitioning { aidj.cancel(keeping: audioPlayer) }
-        audioPlayer?.delegate = self
-        if playbackQueue.isEmpty { playbackQueue = [current]; currentTrackIndex = 0 }
+        if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
+        playback.observe()
+        if playback.items.isEmpty { playback.items = [current]; playback.index = 0 }
         lastMixExtensionAttempt = nil
         let order = mixPlaybackOrder
         let position = mixPosition(in: order)
-        var history = position.map { p in order.prefix(p + 1).map { playbackQueue[$0] } } ?? [current]
+        var history = position.map { p in order.prefix(p + 1).map { playback.items[$0] } } ?? [current]
         history = Array(history.suffix(21))
         if history.last?.url != current.url { history.append(current) }
-        playbackQueue = history + added
-        currentTrackIndex = history.count - 1
-        if isShuffleEnabled {
-            shuffledIndices = Array(history.indices) + Array(history.count..<playbackQueue.count).shuffled()
-            shuffledPosition = history.count - 1
+        playback.items = history + added
+        playback.index = history.count - 1
+        if playback.shuffle {
+            playback.shuffleOrder = Array(history.indices) + Array(history.count..<playback.items.count).shuffled()
+            playback.shufflePosition = history.count - 1
         }
-        playbackPreparationGeneration += 1
-        preparedPlayer = nil
-        preparedPlayerURL = nil
+        playback.discardPreparation()
         publishMixQueueChange()
         // Suppress recursive extension while preparing the newly chosen next song.
         prepareUpcomingTrack()
@@ -274,8 +273,8 @@ extension ViewController {
     }
 
     func stopAtMixEnd() {
-        audioPlayer?.pause()
-        updateTimer?.invalidate()
+        playback.audio?.pause()
+        playback.progressTimer?.invalidate()
         playPauseButton?.setImage(PlaybackIcon.play.image(size: 24), for: .normal)
         stopArtworkAnimation()
         updateNowPlayingInfo()
@@ -285,21 +284,21 @@ extension ViewController {
 
     private func trimMixHistoryIfNeeded() {
         // Keep memory and saved settings bounded during very long sessions.
-        guard playbackQueue.count > 96, queueSheetTable?.window == nil else { return }
+        guard playback.items.count > 96, queueSheetTable?.window == nil else { return }
         let order = mixPlaybackOrder
         guard let position = mixPosition(in: order), position > 20 else { return }
         let retained = Array(order.dropFirst(position - 20))
-        playbackQueue = retained.map { playbackQueue[$0] }
-        currentTrackIndex = 20
-        if isShuffleEnabled {
-            shuffledIndices = Array(playbackQueue.indices)
-            shuffledPosition = 20
+        playback.items = retained.map { playback.items[$0] }
+        playback.index = 20
+        if playback.shuffle {
+            playback.shuffleOrder = Array(playback.items.indices)
+            playback.shufflePosition = 20
         }
     }
 
     private func publishMixQueueChange() {
         queueSheetTable?.reloadData()
-        queueSheetCountLabel?.text = "\(playbackQueue.count) songs in queue"
+        queueSheetCountLabel?.text = "\(playback.items.count) songs in queue"
         savePlaybackState()
     }
 }

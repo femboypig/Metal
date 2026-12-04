@@ -1,3 +1,4 @@
+import Player
 import Library
 import Bridge
 import Core
@@ -87,16 +88,16 @@ extension ViewController {
         guard !isRestoringPersistentState else { return }
 
         persistedSettings.favoriteTracks = library.favorites.sorted()
-        persistedSettings.shuffleEnabled = isShuffleEnabled
-        persistedSettings.repeatEnabled = isRepeatEnabled
+        persistedSettings.shuffleEnabled = playback.shuffle
+        persistedSettings.repeatEnabled = playback.repeats
         persistedSettings.libraryCollection = library.collection.rawValue
         persistedSettings.importedTrackDates = library.importedAt
 
         let queue = currentQueue
-        let selected = currentPlaybackTrack() ?? currentTrackIndex.flatMap { queue.indices.contains($0) ? queue[$0] : nil }
+        let selected = currentPlaybackTrack() ?? playback.index.flatMap { queue.indices.contains($0) ? queue[$0] : nil }
         if let selected {
             let filename = selected.url.lastPathComponent
-            if audioPlayer?.url == selected.url, let player = audioPlayer {
+            if playback.audio?.url == selected.url, let player = playback.audio {
                 persistedSettings.playbackPosition = player.currentTime
             } else if persistedSettings.lastTrackFile != filename {
                 persistedSettings.playbackPosition = 0
@@ -284,10 +285,10 @@ extension ViewController {
             self.filterTracks()
             self.rebuildFiltersRow()
             if !self.filteredTracks.isEmpty {
-                self.playbackSource = .playlist
-                self.playbackQueue = self.filteredTracks
-                self.currentPlaybackContext = name.uppercased()
-                self.currentTrackIndex = 0
+                self.playback.source = .playlist
+                self.playback.items = self.filteredTracks
+                self.playback.context = name.uppercased()
+                self.playback.index = 0
                 self.playCurrentTrack()
             }
         }
@@ -339,8 +340,8 @@ extension ViewController {
         }
 
         // Only update player header if nothing is playing; when playing, playerHeaderLabel displays currentPlaybackContext
-        if audioPlayer == nil {
-            playerHeaderLabel?.text = playbackQueue.isEmpty ? activeFilterHeaderTitle() : currentPlaybackContext
+        if playback.audio == nil {
+            playerHeaderLabel?.text = playback.items.isEmpty ? activeFilterHeaderTitle() : playback.context
         }
 
         // 2. Filter by search text
@@ -354,16 +355,16 @@ extension ViewController {
 
         // Playback indices belong to the queue, independently of this filtered view.
         let queue = currentQueue
-        let pendingSelection = playbackLoadRequest == nil ? nil : currentTrackIndex.flatMap { index in
+        let pendingSelection = !playback.isLoading ? nil : playback.index.flatMap { index in
             queue.indices.contains(index) ? queue[index].url.lastPathComponent : nil
         }
-        let selectedFile = pendingSelection ?? audioPlayer?.url?.lastPathComponent ?? persistedSettings.lastTrackFile
+        let selectedFile = pendingSelection ?? playback.audio?.url?.lastPathComponent ?? persistedSettings.lastTrackFile
         if let selectedFile {
-            let existing = currentTrackIndex.flatMap { queue.indices.contains($0) && queue[$0].url.lastPathComponent == selectedFile ? $0 : nil }
+            let existing = playback.index.flatMap { queue.indices.contains($0) && queue[$0].url.lastPathComponent == selectedFile ? $0 : nil }
             let index = existing ?? queue.lastIndex(where: { $0.url.lastPathComponent == selectedFile })
-            if currentTrackIndex != index { currentTrackIndex = index }
-        } else if currentTrackIndex != nil {
-            currentTrackIndex = nil
+            if playback.index != index { playback.index = index }
+        } else if playback.index != nil {
+            playback.index = nil
         }
 
         updateCollectionEmptyState()
@@ -372,7 +373,7 @@ extension ViewController {
         updateMiniPlayerUI()
 
         // Browsing and searching must not reshuffle the active playback queue.
-        if isShuffleEnabled, playbackQueue.isEmpty { rebuildShuffleQueue() }
+        if playback.shuffle, playback.items.isEmpty { rebuildShuffleQueue() }
     }
 
     // MARK: - Favorites Toggling Action
@@ -459,9 +460,9 @@ extension ViewController {
             refreshIntelligenceIndex(files: audioFiles, invalidated: invalidated)
 
             filterTracks()
-            if playbackQueue.isEmpty {
-                playbackSource = .library
-                playbackQueue = library.tracks
+            if playback.items.isEmpty {
+                playback.source = .library
+                playback.items = library.tracks
             }
             prepareAudioVibes()
             for track in library.tracks { Track.prepareThumbnail(for: track.url, visible: false) }
@@ -493,23 +494,23 @@ extension ViewController {
 
     func applyLoadedTrackMetadata(_ loaded: [String: TrackMetadataSnapshot]) {
         guard !loaded.isEmpty else { return }
-        let playingFilename = audioPlayer?.url?.lastPathComponent
-        let selectedFilename = currentTrackIndex.flatMap { index in
+        let playingFilename = playback.audio?.url?.lastPathComponent
+        let selectedFilename = playback.index.flatMap { index in
             currentQueue.indices.contains(index) ? currentQueue[index].url.lastPathComponent : nil
         }
 
         library.mergeMetadata(loaded)
         let byID = Dictionary(library.tracks.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
-        playbackQueue = playbackQueue.compactMap { byID[$0.url.lastPathComponent] }
+        playback.items = playback.items.compactMap { byID[$0.url.lastPathComponent] }
         filterTracks()
 
-        let currentFilename = playbackLoadRequest == nil
+        let currentFilename = !playback.isLoading
             ? playingFilename ?? selectedFilename
             : selectedFilename ?? playingFilename
         if let currentFilename,
-           let newIndex = currentTrackIndex.flatMap({ currentQueue.indices.contains($0) && currentQueue[$0].url.lastPathComponent == currentFilename ? $0 : nil })
+           let newIndex = playback.index.flatMap({ currentQueue.indices.contains($0) && currentQueue[$0].url.lastPathComponent == currentFilename ? $0 : nil })
                 ?? currentQueue.lastIndex(where: { $0.url.lastPathComponent == currentFilename }) {
-            currentTrackIndex = newIndex
+            playback.index = newIndex
         }
         if playingFilename != nil {
             updateMiniPlayerUI()
@@ -656,26 +657,24 @@ extension ViewController {
     }
 
     func deleteTrack(track: Track) {
-        let playingURL = audioPlayer?.url
+        let playingURL = playback.audio?.url
         // Queue indices can differ from library indices after a remix.
         if playingURL == track.url {
-            if let player = audioPlayer {
+            if let player = playback.audio {
                 updateListeningTelemetry(with: player)
                 finishListeningTelemetry(completed: false, skipped: false,
                     progress: player.duration > 0 ? player.currentTime / player.duration : 0, reason: .selection)
             }
             cancelSleepFade()
-            audioPlayer?.stop()
-            audioPlayer = nil
-            updateTimer?.invalidate()
-            currentTrackIndex = nil
+            player.stop()
+            playback.index = nil
         }
 
-        playbackQueue.removeAll { $0.url == track.url }
+        playback.items.removeAll { $0.url == track.url }
         if let playingURL, playingURL != track.url {
-            currentTrackIndex = playbackQueue.firstIndex { $0.url == playingURL }
+            playback.index = playback.items.firstIndex { $0.url == playingURL }
         }
-        if isShuffleEnabled { rebuildShuffleQueue() }
+        if playback.shuffle { rebuildShuffleQueue() }
         try? FileManager.default.removeItem(at: track.url)
         loadLocalTracks()
         showToast(message: "Removed song from shelf", success: true)
@@ -686,7 +685,7 @@ extension ViewController {
     func miniPlayerTrack() -> Track? {
         if let playing = currentPlaybackTrack() {
             return playing
-        } else if let index = currentTrackIndex, currentQueue.indices.contains(index) {
+        } else if let index = playback.index, currentQueue.indices.contains(index) {
             return currentQueue[index]
         } else if let lastFile = persistedSettings.lastTrackFile, let saved = library.tracks.first(where: { $0.url.lastPathComponent == lastFile }) {
             return saved
@@ -767,7 +766,7 @@ extension ViewController {
             miniArtistLabel?.isHidden = true
         }
 
-        let isPlaying = audioPlayer?.isPlaying == true
+        let isPlaying = playback.audio?.isPlaying == true
         let playIcon: PlaybackIcon = isPlaying ? .pause : .play
         miniPlayPauseButton?.setImage(playIcon.image(size: 22), for: .normal)
         miniPlayPauseButton?.accessibilityLabel = isPlaying ? "Pause" : "Play"

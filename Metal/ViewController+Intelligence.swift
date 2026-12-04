@@ -1,3 +1,4 @@
+import Player
 import Library
 #if canImport(Core)
 import Core
@@ -129,7 +130,7 @@ extension ViewController {
         }
         guard let value = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               AVAudioSession.InterruptionType(rawValue: value) == .began,
-              let player = audioPlayer, telemetrySessionFilename != nil else { return }
+              let player = playback.audio, telemetrySessionFilename != nil else { return }
         finishListeningTelemetry(completed: false, skipped: false,
             progress: player.duration > 0 ? player.currentTime / player.duration : 0, reason: .interruption)
     }

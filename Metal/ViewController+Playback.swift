@@ -1,3 +1,4 @@
+import Player
 import Library
 #if canImport(Core)
 import Core
@@ -19,34 +20,9 @@ extension ViewController {
 
     func configureAudioSession() {
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])
+            try playback.configure()
             UIApplication.shared.beginReceivingRemoteControlEvents()
-        } catch {
-            print("Failed to configure Audio Session: \(error)")
-        }
-    }
-
-    @discardableResult
-    func activateAudioSessionIfNeeded() -> Bool {
-        guard !isAudioSessionActive else { return true }
-        do {
-            try AVAudioSession.sharedInstance().setActive(true)
-            isAudioSessionActive = true
-            return true
-        } catch {
-            print("Failed to activate Audio Session: \(error)")
-            return false
-        }
-    }
-
-    func deactivateAudioSessionIfIdle() {
-        guard isAudioSessionActive, audioPlayer?.isPlaying != true else { return }
-        do {
-            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            isAudioSessionActive = false
-        } catch {
-            print("Failed to deactivate Audio Session: \(error)")
-        }
+        } catch { print("Failed to configure Audio Session: \(error)") }
     }
 
     func setupRemoteCommands() {
@@ -63,14 +39,14 @@ extension ViewController {
         commandCenter.playCommand.addTarget { [weak self] _ in
             guard let self else { return .commandFailed }
             DispatchQueue.main.async {
-                if self.audioPlayer?.isPlaying != true { self.playOrPause() }
+                if self.playback.audio?.isPlaying != true { self.playOrPause() }
             }
             return .success
         }
         commandCenter.pauseCommand.addTarget { [weak self] _ in
-            guard let self, self.audioPlayer != nil else { return .noSuchContent }
+            guard let self, self.playback.audio != nil else { return .noSuchContent }
             DispatchQueue.main.async {
-                if self.audioPlayer?.isPlaying == true { self.playOrPause() }
+                if self.playback.audio?.isPlaying == true { self.playOrPause() }
             }
             return .success
         }
@@ -93,7 +69,7 @@ extension ViewController {
         commandCenter.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let self,
                   let positionEvent = event as? MPChangePlaybackPositionCommandEvent,
-                  self.audioPlayer != nil else { return .noSuchContent }
+                  self.playback.audio != nil else { return .noSuchContent }
             DispatchQueue.main.async {
                 self.seek(to: positionEvent.positionTime)
             }
@@ -114,14 +90,14 @@ extension ViewController {
     }
 
     var currentQueue: [Track] {
-        if !playbackQueue.isEmpty {
-            return playbackQueue
+        if !playback.items.isEmpty {
+            return playback.items
         }
         return !filteredTracks.isEmpty ? filteredTracks : library.tracks
     }
 
     func currentPlaybackTrack() -> Track? {
-        guard let url = audioPlayer?.url else { return nil }
+        guard let url = playback.audio?.url else { return nil }
         return library.tracks.first { $0.url == url }
     }
 
@@ -157,70 +133,42 @@ extension ViewController {
 
     func playCurrentTrack(onStarted: (() -> Void)? = nil) {
         pulseActivationRequest = nil
-        cancelPendingPlaybackLoad()
+        playback.cancelLoad()
         cancelSleepFade()
         let queue = currentQueue
-        guard let index = currentTrackIndex, queue.indices.contains(index) else { return }
+        guard let index = playback.index, queue.indices.contains(index) else { return }
         let track = queue[index]
         let savedPosition = persistedSettings.lastTrackFile == track.url.lastPathComponent
             ? persistedSettings.playbackPosition
             : 0
-        if let ready = preparedPlayer, preparedPlayerURL == track.url {
-            preparedPlayer = nil
-            preparedPlayerURL = nil
-            startPreparedTrack(ready, track: track, savedPosition: savedPosition, onStarted: onStarted)
-            return
-        }
-
-        let request = UUID()
-        playbackLoadRequest = request
-        playbackPreparationGeneration += 1
-        preparedPlayer = nil
-        preparedPlayerURL = nil
         Track.prepareArtwork(for: track.url)
-        let load = DispatchWorkItem { [weak self] in
-            let prepared = Result {
-                let player = try AVAudioPlayer(contentsOf: track.url)
-                player.prepareToPlay()
-                return player
-            }
-            DispatchQueue.main.async {
-                guard let self, self.playbackLoadRequest == request else { return }
-                self.cancelPendingPlaybackLoad()
-                let queue = self.currentQueue
-                guard let index = self.currentTrackIndex, queue.indices.contains(index),
-                      queue[index].url == track.url else { return }
-                switch prepared {
-                case let .success(player):
-                    self.startPreparedTrack(player, track: track, savedPosition: savedPosition, onStarted: onStarted)
-                case let .failure(error):
-                    if let playing = self.audioPlayer?.url,
-                       let previous = queue.firstIndex(where: { $0.url == playing }) {
-                        self.currentTrackIndex = previous
-                    }
-                    self.updateCarouselArtworks()
-                    self.applyCarouselLayout(isPlaying: self.audioPlayer?.isPlaying == true, animated: false)
-                    print("Audio Player playback error: \(error)")
-                    self.showToast(message: "Playback failed", success: false)
+        playback.load(track.url) { [weak self] prepared in
+            guard let self else { return }
+            let queue = self.currentQueue
+            guard let index = self.playback.index, queue.indices.contains(index),
+                  queue[index].url == track.url else { return }
+            switch prepared {
+            case let .success(audio):
+                self.startPreparedTrack(audio, track: track, savedPosition: savedPosition, onStarted: onStarted)
+            case let .failure(error):
+                if let playing = self.playback.audio?.url,
+                   let previous = queue.firstIndex(where: { $0.url == playing }) {
+                    self.playback.index = previous
                 }
+                self.updateCarouselArtworks()
+                self.applyCarouselLayout(isPlaying: self.playback.audio?.isPlaying == true, animated: false)
+                print("Audio Player playback error: \(error)")
+                self.showToast(message: "Playback failed", success: false)
             }
         }
-        pendingPlaybackLoad = load
-        playbackLoadQueue.async(execute: load)
-    }
-
-    func cancelPendingPlaybackLoad() {
-        playbackLoadRequest = nil
-        pendingPlaybackLoad?.cancel()
-        pendingPlaybackLoad = nil
     }
 
     private func startPreparedTrack(_ prepared: AVAudioPlayer, track: Track, savedPosition: TimeInterval,
                                     onStarted: (() -> Void)?) {
-        guard activateAudioSessionIfNeeded() else { return }
-        playerHeaderLabel?.text = currentPlaybackContext
-        if aidj.isTransitioning { aidj.cancel(keeping: nil) }
-        if let previousPlayer = audioPlayer, telemetrySessionFilename != nil {
+        guard playback.activate() else { return }
+        playerHeaderLabel?.text = playback.context
+        if playback.transition.isTransitioning { playback.transition.cancel(keeping: nil) }
+        if let previousPlayer = playback.audio, telemetrySessionFilename != nil {
             updateListeningTelemetry(with: previousPlayer)
             let progress = previousPlayer.duration > 0
                 ? previousPlayer.currentTime / previousPlayer.duration
@@ -232,21 +180,13 @@ extension ViewController {
                 reason: pendingListeningEndReason
             )
         }
-        audioPlayer?.stop()
-        audioPlayer = prepared
-        prepared.delegate = self
-        prepared.currentTime = savedPosition < prepared.duration - 1
-            ? min(max(0, savedPosition), prepared.duration)
-            : 0
-        lastSavedPlaybackBucket = Int(prepared.currentTime) / 30
-        guard prepared.play() else {
-            audioPlayer = nil
+        guard playback.start(prepared, at: savedPosition) else {
             showToast(message: "Playback failed", success: false)
             return
         }
         if lyricsVisible { loadLyrics(track: track) }
-        startListeningTelemetry(for: track, resumed: (audioPlayer?.currentTime ?? 0) > 1)
-        aidj.prepare(track: track.url, knownBPM: audioVibeCache[track.url.lastPathComponent]?.profile.bpm)
+        startListeningTelemetry(for: track, resumed: (playback.audio?.currentTime ?? 0) > 1)
+        playback.transition.prepare(track: track.url, knownBPM: audioVibeCache[track.url.lastPathComponent]?.profile.bpm)
         prepareUpcomingTrack()
 
         let playbackImpact = UIImpactFeedbackGenerator(style: .medium)
@@ -270,11 +210,11 @@ extension ViewController {
 
         updateCarouselArtworks(animated: false)
 
-        let loadedDuration = audioPlayer?.duration ?? track.duration
+        let loadedDuration = playback.audio?.duration ?? track.duration
         progressSlider.maximumValue = Float(loadedDuration)
-        progressSlider.value = Float(audioPlayer?.currentTime ?? 0)
-        elapsedLabel.text = formatTime(audioPlayer?.currentTime ?? 0)
-        remainingLabel.text = "-" + formatTime(max(0, loadedDuration - (audioPlayer?.currentTime ?? 0)))
+        progressSlider.value = Float(playback.audio?.currentTime ?? 0)
+        elapsedLabel.text = formatTime(playback.audio?.currentTime ?? 0)
+        remainingLabel.text = "-" + formatTime(max(0, loadedDuration - (playback.audio?.currentTime ?? 0)))
 
         startArtworkAnimation()
         updateNowPlayingInfo()
@@ -291,16 +231,16 @@ extension ViewController {
 
     func playOrPause() {
         pulseActivationRequest = nil
-        if playbackLoadRequest != nil {
-            cancelPendingPlaybackLoad()
-            guard let playing = audioPlayer?.url else { return }
-            if let index = currentQueue.firstIndex(where: { $0.url == playing }) { currentTrackIndex = index }
+        if playback.isLoading {
+            playback.cancelLoad()
+            guard let playing = playback.audio?.url else { return }
+            if let index = currentQueue.firstIndex(where: { $0.url == playing }) { playback.index = index }
         }
-        guard let player = audioPlayer else {
+        guard let player = playback.audio else {
             let queue = currentQueue
             if !queue.isEmpty {
-                if currentTrackIndex == nil {
-                    currentTrackIndex = 0
+                if playback.index == nil {
+                    playback.index = 0
                 }
                 playCurrentTrack()
             }
@@ -311,19 +251,19 @@ extension ViewController {
         impact.prepare()
         impact.impactOccurred()
 
-        if aidj.isTransitioning { aidj.cancel(keeping: player) }
+        if playback.transition.isTransitioning { playback.transition.cancel(keeping: player) }
 
         if player.isPlaying {
             updateListeningTelemetry(with: player)
             player.pause()
             intelligenceIndexer.setPlaybackTrack(nil)
-            updateTimer?.invalidate()
+            playback.progressTimer?.invalidate()
             savePlaybackState()
             stopArtworkAnimation()
             playPauseButton.setImage(PlaybackIcon.play.image(size: 24), for: .normal)
-            deactivateAudioSessionIfIdle()
+            playback.deactivateIfIdle()
         } else {
-            guard activateAudioSessionIfNeeded() else { return }
+            guard playback.activate() else { return }
             cancelSleepFade()
             if telemetrySessionFilename == nil, let track = currentPlaybackTrack() {
                 startListeningTelemetry(for: track, resumed: true)
@@ -346,22 +286,22 @@ extension ViewController {
     func rebuildShuffleQueue() {
         let count = currentQueue.count
         guard count > 0 else { return }
-        if isContinuousMix, let index = currentTrackIndex, index >= 0, index < count {
-            shuffledIndices = Array(0...index) + Array((index + 1)..<count).shuffled()
-            shuffledPosition = index
+        if isContinuousMix, let index = playback.index, index >= 0, index < count {
+            playback.shuffleOrder = Array(0...index) + Array((index + 1)..<count).shuffled()
+            playback.shufflePosition = index
             return
         }
 
         var indices = Array(0..<count)
-        if let currentIdx = currentTrackIndex, currentIdx < count {
+        if let currentIdx = playback.index, currentIdx < count {
             indices.remove(at: currentIdx)
             indices.shuffle()
-            shuffledIndices = [currentIdx] + indices
-            shuffledPosition = 0
+            playback.shuffleOrder = [currentIdx] + indices
+            playback.shufflePosition = 0
         } else {
             indices.shuffle()
-            shuffledIndices = indices
-            shuffledPosition = 0
+            playback.shuffleOrder = indices
+            playback.shufflePosition = 0
         }
     }
 
@@ -370,9 +310,9 @@ extension ViewController {
         guard !queue.isEmpty else { return }
         guard !isCarouselAnimating || isCommittingCoverSwipe else { return }
 
-        if aidj.isTransitioning { aidj.cancel(keeping: audioPlayer) }
+        if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
 
-        if let player = audioPlayer, telemetrySessionFilename != nil {
+        if let player = playback.audio, telemetrySessionFilename != nil {
             updateListeningTelemetry(with: player)
             let reason: ListeningEndReason = pendingListeningEndReason == .dislike ? .dislike : (currentQueue.count > 1 ? .next : .selection)
             finishListeningTelemetry(completed: false, skipped: true,
@@ -397,37 +337,37 @@ extension ViewController {
         ensureMixContinuation(minimumUpcoming: 0)
         if isContinuousMix {
             guard let next = continuousNextIndex() else { stopAtMixEnd(); return }
-            if isShuffleEnabled { shuffledPosition += 1 }
-            currentTrackIndex = next
+            if playback.shuffle { playback.shufflePosition += 1 }
+            playback.index = next
             playCurrentTrack()
             return
         }
         let queue = currentQueue
         guard !queue.isEmpty else { return }
-        if isShuffleEnabled {
-            if shuffledIndices.isEmpty {
+        if playback.shuffle {
+            if playback.shuffleOrder.isEmpty {
                 rebuildShuffleQueue()
             }
 
-            if shuffledPosition >= shuffledIndices.count - 1 {
-                if isRepeatEnabled {
+            if playback.shufflePosition >= playback.shuffleOrder.count - 1 {
+                if playback.repeats {
                     rebuildShuffleQueue()
                 } else {
-                    shuffledPosition = 0
+                    playback.shufflePosition = 0
                 }
             } else {
-                shuffledPosition += 1
+                playback.shufflePosition += 1
             }
 
-            if shuffledPosition < shuffledIndices.count {
-                currentTrackIndex = shuffledIndices[shuffledPosition]
+            if playback.shufflePosition < playback.shuffleOrder.count {
+                playback.index = playback.shuffleOrder[playback.shufflePosition]
                 playCurrentTrack()
             }
         } else {
-            if let index = currentTrackIndex {
-                currentTrackIndex = (index + 1) % queue.count
+            if let index = playback.index {
+                playback.index = (index + 1) % queue.count
             } else {
-                currentTrackIndex = 0
+                playback.index = 0
             }
             playCurrentTrack()
         }
@@ -436,7 +376,7 @@ extension ViewController {
     func transitionToNextTrack() {
         ensureMixContinuation(minimumUpcoming: 0)
         let queue = currentQueue
-        guard !queue.isEmpty, let currentPlayer = audioPlayer else {
+        guard !queue.isEmpty, let currentPlayer = playback.audio else {
             forcePlayNextTrack()
             return
         }
@@ -446,19 +386,19 @@ extension ViewController {
         if isContinuousMix {
             guard let next = continuousNextIndex() else { return }
             nextIndex = next
-        } else if isShuffleEnabled {
-            if shuffledIndices.isEmpty {
+        } else if playback.shuffle {
+            if playback.shuffleOrder.isEmpty {
                 rebuildShuffleQueue()
             }
-            var nextPos = shuffledPosition
-            if nextPos >= shuffledIndices.count - 1 {
+            var nextPos = playback.shufflePosition
+            if nextPos >= playback.shuffleOrder.count - 1 {
                 nextPos = 0
             } else {
                 nextPos += 1
             }
-            nextIndex = shuffledIndices[nextPos]
+            nextIndex = playback.shuffleOrder[nextPos]
         } else {
-            if let index = currentTrackIndex {
+            if let index = playback.index {
                 nextIndex = (index + 1) % queue.count
             } else {
                 nextIndex = 0
@@ -471,10 +411,8 @@ extension ViewController {
         }
 
         let nextTrack = queue[nextIndex]
-        guard let prepared = preparedPlayer, preparedPlayerURL == nextTrack.url else { return }
-        preparedPlayer = nil
-        preparedPlayerURL = nil
-        _ = aidj.startTransition(from: currentPlayer, to: prepared, onPlayStarted: { [weak self] playerB in
+        guard let prepared = playback.takePrepared(nextTrack.url) else { return }
+        _ = playback.transition.startTransition(from: currentPlayer, to: prepared, onPlayStarted: { [weak self] playerB in
             guard let self else { return }
             self.animateNextCoverIfVisible()
             self.updateListeningTelemetry(with: currentPlayer)
@@ -482,18 +420,17 @@ extension ViewController {
                 ? currentPlayer.currentTime / currentPlayer.duration
                 : 1
             self.finishListeningTelemetry(completed: true, skipped: false, progress: completedProgress)
-            self.audioPlayer = playerB
+            self.playback.adopt(playerB)
             if self.lyricsVisible { self.loadLyrics(track: nextTrack) }
-            self.audioPlayer?.delegate = self
-            self.currentTrackIndex = nextIndex
-            self.playerHeaderLabel?.text = self.currentPlaybackContext
+            self.playback.index = nextIndex
+            self.playerHeaderLabel?.text = self.playback.context
             self.startListeningTelemetry(for: nextTrack, resumed: false)
 
-            if self.isShuffleEnabled {
-                if self.shuffledPosition >= self.shuffledIndices.count - 1 {
-                    self.shuffledPosition = 0
+            if self.playback.shuffle {
+                if self.playback.shufflePosition >= self.playback.shuffleOrder.count - 1 {
+                    self.playback.shufflePosition = 0
                 } else {
-                    self.shuffledPosition += 1
+                    self.playback.shufflePosition += 1
                 }
             }
 
@@ -522,11 +459,11 @@ extension ViewController {
             self.updatePlayerFavoriteButton()
             self.updateRemoteFavoriteCommand()
             self.updatePlayerTheme(with: nextTrack.presentationArtwork)
-            self.aidj.prepare(track: nextTrack.url, knownBPM: self.audioVibeCache[nextTrack.url.lastPathComponent]?.profile.bpm)
+            self.playback.transition.prepare(track: nextTrack.url, knownBPM: self.audioVibeCache[nextTrack.url.lastPathComponent]?.profile.bpm)
             self.prepareUpcomingTrack()
             self.scheduleWidgetRecommendationsPublish()
         }, completion: { [weak self] playerB in
-            guard let self, self.audioPlayer === playerB else { return }
+            guard let self, self.playback.audio === playerB else { return }
             self.updateNowPlayingInfo()
             self.ensureMixContinuation()
         })
@@ -539,7 +476,7 @@ extension ViewController {
         guard !queue.isEmpty else { return }
         guard !isCarouselAnimating || isCommittingCoverSwipe else { return }
 
-        if aidj.isTransitioning { aidj.cancel(keeping: audioPlayer) }
+        if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
 
         if !lyricsVisible && !isCommittingCoverSwipe && isPlayerPageVisible && queue.count > 1 {
             let prevTrack = getPreviousTrack()
@@ -549,26 +486,26 @@ extension ViewController {
             }
         }
 
-        if isShuffleEnabled {
-            if shuffledIndices.isEmpty {
+        if playback.shuffle {
+            if playback.shuffleOrder.isEmpty {
                 rebuildShuffleQueue()
             }
 
-            if shuffledPosition > 0 {
-                shuffledPosition -= 1
+            if playback.shufflePosition > 0 {
+                playback.shufflePosition -= 1
             } else {
-                shuffledPosition = shuffledIndices.count - 1
+                playback.shufflePosition = playback.shuffleOrder.count - 1
             }
 
-            if shuffledPosition < shuffledIndices.count {
-                currentTrackIndex = shuffledIndices[shuffledPosition]
+            if playback.shufflePosition < playback.shuffleOrder.count {
+                playback.index = playback.shuffleOrder[playback.shufflePosition]
                 playCurrentTrack()
             }
         } else {
-            if let index = currentTrackIndex {
-                currentTrackIndex = (index - 1 + queue.count) % queue.count
+            if let index = playback.index {
+                playback.index = (index - 1 + queue.count) % queue.count
             } else {
-                currentTrackIndex = 0
+                playback.index = 0
             }
             playCurrentTrack()
         }
@@ -577,22 +514,22 @@ extension ViewController {
     // MARK: - Playback Timer & Actions
 
     func startTimer() {
-        updateTimer?.invalidate()
+        playback.progressTimer?.invalidate()
         let interval: TimeInterval = UIApplication.shared.applicationState == .active ? 0.1 : 1.0
         let timer = Timer(fire: Date().addingTimeInterval(interval), interval: interval, repeats: true) { [weak self] _ in
             self?.updatePlaybackProgress()
         }
         timer.tolerance = interval * 0.12
         RunLoop.main.add(timer, forMode: .common)
-        updateTimer = timer
+        playback.progressTimer = timer
     }
 
     func updatePlaybackProgress() {
         updateLyrics()
-        if let deadline = sleepTimerEndDate, deadline <= Date() {
+        if let deadline = playback.sleepTimerEndDate, deadline <= Date() {
             stopPlaybackDueToSleepTimer()
         }
-        guard let player = audioPlayer, player.duration > 0 else { return }
+        guard let player = playback.audio, player.duration > 0 else { return }
         if telemetrySessionFilename == nil, player.isPlaying, let track = currentPlaybackTrack() {
             startListeningTelemetry(for: track, resumed: true)
         }
@@ -611,20 +548,20 @@ extension ViewController {
         }
 
         let playbackBucket = Int(player.currentTime) / 30
-        if playbackBucket != lastSavedPlaybackBucket {
-            lastSavedPlaybackBucket = playbackBucket
+        if playbackBucket != playback.savedBucket {
+            playback.savedBucket = playbackBucket
             saveListeningTelemetry()
             savePlaybackState()
         }
 
-        if playbackLoadRequest == nil && !isCoverDragging && !isCarouselAnimating && sleepFadeTimer == nil && !isRepeatEnabled && player.duration - player.currentTime <= 7.0 && player.duration > 14.0 && !aidj.isTransitioning {
+        if !playback.isLoading && !isCoverDragging && !isCarouselAnimating && playback.sleepFadeTimer == nil && !playback.repeats && player.duration - player.currentTime <= 7.0 && player.duration > 14.0 && !playback.transition.isTransitioning {
             transitionToNextTrack()
         }
     }
 
     @objc func sliderValueChanging(_ sender: UISlider) {
         elapsedLabel.text = formatTime(TimeInterval(sender.value))
-        if let player = audioPlayer {
+        if let player = playback.audio {
             remainingLabel.text = "-" + formatTime(player.duration - TimeInterval(sender.value))
         }
     }
@@ -634,8 +571,8 @@ extension ViewController {
     }
 
     func seek(to requestedTime: TimeInterval) {
-        guard let player = audioPlayer, player.duration > 0 else { return }
-        if aidj.isTransitioning { aidj.cancel(keeping: player) }
+        guard let player = playback.audio, player.duration > 0 else { return }
+        if playback.transition.isTransitioning { playback.transition.cancel(keeping: player) }
 
         updateListeningTelemetry(with: player)
 
@@ -668,13 +605,13 @@ extension ViewController {
     }
 
     @objc func shuffleTapped() {
-        isShuffleEnabled.toggle()
+        playback.shuffle.toggle()
         let impact = UIImpactFeedbackGenerator(style: .light)
         impact.impactOccurred()
     }
 
     @objc func repeatTapped() {
-        isRepeatEnabled.toggle()
+        playback.repeats.toggle()
         let impact = UIImpactFeedbackGenerator(style: .light)
         impact.impactOccurred()
     }
@@ -706,7 +643,7 @@ extension ViewController {
 
     @objc func shareButtonTapped() {
         let queue = currentQueue
-        guard let track = currentPlaybackTrack() ?? (currentTrackIndex.flatMap { queue.indices.contains($0) ? queue[$0] : nil }) else { return }
+        guard let track = currentPlaybackTrack() ?? (playback.index.flatMap { queue.indices.contains($0) ? queue[$0] : nil }) else { return }
         let shareVC = UIActivityViewController(activityItems: [track.url], applicationActivities: nil)
         present(shareVC, animated: true)
     }
@@ -718,17 +655,17 @@ extension ViewController {
     }
 
     @objc func volumeSliderChanged(_ sender: UISlider) {
-        audioPlayer?.volume = sender.value
+        playback.audio?.volume = sender.value
     }
 
     func updatePlaybackButtons() {
         let isDark = traitCollection.userInterfaceStyle == .dark
         let activeColor = UIColor(red: 0.85, green: 0.36, blue: 0.22, alpha: 1.0)
         let inactiveColor = isDark ? UIColor.white.withAlphaComponent(0.4) : UIColor(red: 0.55, green: 0.55, blue: 0.60, alpha: 0.6)
-        shuffleButton?.tintColor = isShuffleEnabled ? activeColor : inactiveColor
-        repeatButton?.setImage((isRepeatEnabled ? PlaybackIcon.repeatOne : .repeatAll).image(size: 20), for: .normal)
-        repeatButton?.accessibilityLabel = isRepeatEnabled ? "Repeat song" : "Repeat off"
-        repeatButton?.tintColor = isRepeatEnabled ? activeColor : inactiveColor
+        shuffleButton?.tintColor = playback.shuffle ? activeColor : inactiveColor
+        repeatButton?.setImage((playback.repeats ? PlaybackIcon.repeatOne : .repeatAll).image(size: 20), for: .normal)
+        repeatButton?.accessibilityLabel = playback.repeats ? "Repeat song" : "Repeat off"
+        repeatButton?.tintColor = playback.repeats ? activeColor : inactiveColor
         updateWavePlayingState()
     }
 
@@ -760,7 +697,7 @@ extension ViewController {
             if let current = currentPlaybackTrack() {
                 return current.title
             }
-            if let index = currentTrackIndex, index < queue.count {
+            if let index = playback.index, index < queue.count {
                 return queue[index].title
             }
             return nil
@@ -789,15 +726,15 @@ extension ViewController {
     // MARK: - AVAudioPlayerDelegate
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        guard audioPlayer === player else { return }
-        if sleepFadeTimer != nil {
+        guard playback.audio === player else { return }
+        if playback.sleepFadeTimer != nil {
             finishSleepTimerStop(for: player)
             return
         }
         updateListeningTelemetry(with: player)
         finishListeningTelemetry(completed: flag, skipped: false, progress: 1, reason: flag ? .completed : .failure)
-        guard playbackLoadRequest == nil else { return }
-        if isRepeatEnabled {
+        guard !playback.isLoading else { return }
+        if playback.repeats {
             player.currentTime = 0
             savePlaybackState()
             playCurrentTrack()
@@ -809,52 +746,36 @@ extension ViewController {
     func prepareUpcomingTrack() {
         ensureMixContinuation()
         let queue = currentQueue
-        guard let index = currentTrackIndex,
+        guard let index = playback.index,
               !queue.isEmpty else { return }
 
         let nextIndex: Int
         if isContinuousMix {
             guard let next = continuousNextIndex() else {
-                playbackPreparationGeneration += 1
-                preparedPlayer = nil
-                preparedPlayerURL = nil
+                player.discardPreparation()
                 return
             }
             nextIndex = next
-        } else if isShuffleEnabled, !shuffledIndices.isEmpty {
-            nextIndex = shuffledIndices[(shuffledPosition + 1) % shuffledIndices.count]
+        } else if playback.shuffle, !playback.shuffleOrder.isEmpty {
+            nextIndex = playback.shuffleOrder[(playback.shufflePosition + 1) % playback.shuffleOrder.count]
         } else {
             nextIndex = (index + 1) % queue.count
         }
         guard nextIndex < queue.count else { return }
         let url = queue[nextIndex].url
         Track.preheatArtwork(for: [url])
-        guard preparedPlayerURL != url else { return }
-
-        playbackPreparationGeneration += 1
-        let generation = playbackPreparationGeneration
-        playbackPreparationQueue.async { [weak self] in
-            guard let player = try? AVAudioPlayer(contentsOf: url) else { return }
-            player.prepareToPlay()
-            DispatchQueue.main.async {
-                guard let self,
-                      generation == self.playbackPreparationGeneration,
-                      self.audioPlayer?.url != url else { return }
-                self.preparedPlayer = player
-                self.preparedPlayerURL = url
-            }
-        }
+        player.prepare(url)
     }
 
     @objc func trackArtworkDidLoad(_ notification: Notification) {
         guard let url = notification.userInfo?["url"] as? URL else { return }
         pulseArtworkColors.removeValue(forKey: url)
         if miniPlayerTrack()?.url == url { updateMiniPlayerUI() }
-        let pendingArtworkURL = playbackLoadRequest == nil ? nil : currentTrackIndex.flatMap { index in
+        let pendingArtworkURL = !playback.isLoading ? nil : playback.index.flatMap { index in
             currentQueue.indices.contains(index) ? currentQueue[index].url : nil
         }
         if !isCarouselAnimating && !isCoverDragging &&
-            (audioPlayer?.url == url || pendingArtworkURL == url || getPreviousTrack()?.url == url || getNextTrack()?.url == url) {
+            (playback.audio?.url == url || pendingArtworkURL == url || getPreviousTrack()?.url == url || getNextTrack()?.url == url) {
             updateCarouselArtworks()
         }
         if let track = currentPlaybackTrack(), track.url == url, let artwork = track.cachedArtwork {
@@ -868,21 +789,21 @@ extension ViewController {
     func getPreviousTrack() -> Track? {
         let queue = currentQueue
         guard !queue.isEmpty else { return nil }
-        if isShuffleEnabled {
-            guard !shuffledIndices.isEmpty else { return nil }
-            if shuffledPosition > 0 {
-                let idx = shuffledIndices[shuffledPosition - 1]
+        if playback.shuffle {
+            guard !playback.shuffleOrder.isEmpty else { return nil }
+            if playback.shufflePosition > 0 {
+                let idx = playback.shuffleOrder[playback.shufflePosition - 1]
                 if idx < queue.count { return queue[idx] }
-            } else if isRepeatEnabled && shuffledIndices.count > 1 {
-                let idx = shuffledIndices[shuffledIndices.count - 1]
+            } else if playback.repeats && playback.shuffleOrder.count > 1 {
+                let idx = playback.shuffleOrder[playback.shuffleOrder.count - 1]
                 if idx < queue.count { return queue[idx] }
             }
             return nil
         } else {
-            guard let idx = currentTrackIndex else { return nil }
+            guard let idx = playback.index else { return nil }
             if idx > 0 && idx - 1 < queue.count {
                 return queue[idx - 1]
-            } else if isRepeatEnabled && queue.count > 1 {
+            } else if playback.repeats && queue.count > 1 {
                 return queue[queue.count - 1]
             }
             return nil
@@ -893,23 +814,23 @@ extension ViewController {
         let queue = currentQueue
         guard !queue.isEmpty else { return nil }
         if isContinuousMix { return continuousNextIndex().map { queue[$0] } }
-        if isShuffleEnabled {
-            guard !shuffledIndices.isEmpty else { return nil }
-            if shuffledPosition < shuffledIndices.count - 1 {
-                let idx = shuffledIndices[shuffledPosition + 1]
+        if playback.shuffle {
+            guard !playback.shuffleOrder.isEmpty else { return nil }
+            if playback.shufflePosition < playback.shuffleOrder.count - 1 {
+                let idx = playback.shuffleOrder[playback.shufflePosition + 1]
                 if idx < queue.count { return queue[idx] }
-            } else if isRepeatEnabled && shuffledIndices.count > 1 {
-                let idx = shuffledIndices[0]
+            } else if playback.repeats && playback.shuffleOrder.count > 1 {
+                let idx = playback.shuffleOrder[0]
                 if idx < queue.count { return queue[idx] }
             }
             return nil
         } else {
-            guard let idx = currentTrackIndex else {
+            guard let idx = playback.index else {
                 return queue.first
             }
             if idx < queue.count - 1 {
                 return queue[idx + 1]
-            } else if isRepeatEnabled && queue.count > 1 {
+            } else if playback.repeats && queue.count > 1 {
                 return queue[0]
             }
             return nil
@@ -920,22 +841,22 @@ extension ViewController {
         let queue = currentQueue
         guard !queue.isEmpty else { return nil }
         if isContinuousMix { return continuousNextIndex(offset: 2).map { queue[$0] } }
-        if isShuffleEnabled {
-            guard !shuffledIndices.isEmpty else { return nil }
-            if shuffledPosition < shuffledIndices.count - 2 {
-                let idx = shuffledIndices[shuffledPosition + 2]
+        if playback.shuffle {
+            guard !playback.shuffleOrder.isEmpty else { return nil }
+            if playback.shufflePosition < playback.shuffleOrder.count - 2 {
+                let idx = playback.shuffleOrder[playback.shufflePosition + 2]
                 if idx < queue.count { return queue[idx] }
-            } else if isRepeatEnabled && queue.count >= 2 {
-                let wrappedPos = (shuffledPosition + 2) % shuffledIndices.count
-                let idx = shuffledIndices[wrappedPos]
+            } else if playback.repeats && queue.count >= 2 {
+                let wrappedPos = (playback.shufflePosition + 2) % playback.shuffleOrder.count
+                let idx = playback.shuffleOrder[wrappedPos]
                 if idx < queue.count { return queue[idx] }
             }
             return nil
         } else {
-            guard let idx = currentTrackIndex else { return nil }
+            guard let idx = playback.index else { return nil }
             if idx < queue.count - 2 {
                 return queue[idx + 2]
-            } else if isRepeatEnabled && queue.count >= 2 {
+            } else if playback.repeats && queue.count >= 2 {
                 let wrappedIdx = (idx + 2) % queue.count
                 return queue[wrappedIdx]
             }
@@ -946,22 +867,22 @@ extension ViewController {
     func getTrackBeforePrevious() -> Track? {
         let queue = currentQueue
         guard !queue.isEmpty else { return nil }
-        if isShuffleEnabled {
-            guard !shuffledIndices.isEmpty else { return nil }
-            if shuffledPosition >= 2 {
-                let idx = shuffledIndices[shuffledPosition - 2]
+        if playback.shuffle {
+            guard !playback.shuffleOrder.isEmpty else { return nil }
+            if playback.shufflePosition >= 2 {
+                let idx = playback.shuffleOrder[playback.shufflePosition - 2]
                 if idx < queue.count { return queue[idx] }
-            } else if isRepeatEnabled && queue.count >= 2 {
-                let wrappedPos = (shuffledPosition - 2 + shuffledIndices.count) % shuffledIndices.count
-                let idx = shuffledIndices[wrappedPos]
+            } else if playback.repeats && queue.count >= 2 {
+                let wrappedPos = (playback.shufflePosition - 2 + playback.shuffleOrder.count) % playback.shuffleOrder.count
+                let idx = playback.shuffleOrder[wrappedPos]
                 if idx < queue.count { return queue[idx] }
             }
             return nil
         } else {
-            guard let idx = currentTrackIndex else { return nil }
+            guard let idx = playback.index else { return nil }
             if idx >= 2 && idx - 2 < queue.count {
                 return queue[idx - 2]
-            } else if isRepeatEnabled && queue.count >= 2 {
+            } else if playback.repeats && queue.count >= 2 {
                 let wrappedIdx = (idx - 2 + queue.count) % queue.count
                 return queue[wrappedIdx]
             }
@@ -974,11 +895,11 @@ extension ViewController {
 
         let queue = currentQueue
         let currentTrack: Track?
-        if playbackLoadRequest != nil, let idx = currentTrackIndex, queue.indices.contains(idx) {
+        if playback.isLoading, let idx = playback.index, queue.indices.contains(idx) {
             currentTrack = queue[idx]
         } else if let current = currentPlaybackTrack() {
             currentTrack = current
-        } else if let idx = currentTrackIndex, idx >= 0, idx < queue.count {
+        } else if let idx = playback.index, idx >= 0, idx < queue.count {
             currentTrack = queue[idx]
         } else {
             currentTrack = nil
@@ -1101,7 +1022,7 @@ extension ViewController {
 
         let baseOffset = baseCardSize + gap
         let expansion = (baseCardSize * (playingScale - 1.0)) / 2.0
-        let isPlaying = commitsSwipe || audioPlayer?.isPlaying == true
+        let isPlaying = commitsSwipe || playback.audio?.isPlaying == true
         let sideOffset = isPlaying ? (baseOffset + expansion) : baseOffset
         let centerScale: CGFloat = isPlaying ? playingScale : 1.0
 
@@ -1202,7 +1123,7 @@ extension ViewController {
                     self.isCarouselAnimating = false
                     let preview = targetTrack.flatMap { track in self.rightCoverImageView.image.map { (track.url, $0) } }
                     self.updateCarouselArtworks(preview: preview)
-                    self.applyCarouselLayout(isPlaying: self.audioPlayer?.isPlaying == true, animated: false)
+                    self.applyCarouselLayout(isPlaying: self.playback.audio?.isPlaying == true, animated: false)
 
                     CATransaction.commit()
                     self.ensureMixContinuation()
@@ -1262,7 +1183,7 @@ extension ViewController {
                     self.isCarouselAnimating = false
                     let preview = targetTrack.flatMap { track in self.leftCoverImageView.image.map { (track.url, $0) } }
                     self.updateCarouselArtworks(preview: preview)
-                    self.applyCarouselLayout(isPlaying: self.audioPlayer?.isPlaying == true, animated: false)
+                    self.applyCarouselLayout(isPlaying: self.playback.audio?.isPlaying == true, animated: false)
 
                     CATransaction.commit()
                     self.ensureMixContinuation()
