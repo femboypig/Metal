@@ -18,15 +18,15 @@ extension ViewController {
 
     func refreshIntelligenceIndex(files: [URL]? = nil, invalidated: Set<String> = []) {
         intelligenceLibraryError = nil
-        let library = files ?? self.library.tracks.map(\.url)
-        let byID = Dictionary(library.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
+        let files = files ?? library.tracks.map(\.url)
+        let byID = Dictionary(files.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
         let retained = Set(byID.keys).subtracting(invalidated)
         let generation = indexCatalog.retain(retained)
         var seen = Set<String>()
         let engaged = (listeningTelemetry.sessions ?? []).reversed().lazy
             .filter { Taste.reward($0) != 0 }.map(\.filename).prefix(120)
         let ordered = library.favorites.sorted() + Array(engaged)
-        let urls = (ordered + library.map(\.lastPathComponent)).compactMap { id in
+        let urls = (ordered + files.map(\.lastPathComponent)).compactMap { id in
             seen.insert(id).inserted ? byID[id] : nil
         }
         indexCatalog.worker.update(urls: urls, root: Background.indexDirectory) { [weak self] id, analysis in
@@ -56,7 +56,7 @@ extension ViewController {
 
     func updateDetailTargets(library: Set<String>? = nil) {
         let targets = DetailTargets.select(
-            library: library ?? Set(self.library.tracks.map { $0.url.lastPathComponent }), favorites: library.favorites,
+            library: library ?? Set(self.library.tracks.map { $0.url.lastPathComponent }), favorites: self.library.favorites,
             events: listeningTelemetry.sessions ?? [])
         let defaults = UserDefaults.standard
         let previous = defaults.data(forKey: DetailTargets.storageKey)

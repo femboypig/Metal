@@ -2,7 +2,7 @@
 import SwiftUI
 import Match
 
-package struct VibeCustomizationScreen: View {
+package struct Customize: View {
     @State var activity: Activity?
     @State var character: Mode
     @State var language: Language?

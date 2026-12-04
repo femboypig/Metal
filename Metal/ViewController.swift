@@ -59,7 +59,8 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var isLayingOutLibrary = false
     var pulseTitleLabel: UILabel!
     var pulseReadabilityView: UIView!
-    let match = Match.Engine()
+    private let app = Container()
+    var match: Match.Engine { app.match }
     var pulseLyricEvidence: [String: VibeLanguageEvidence] = [:]
     var pulseLanguageTask: Task<Void, Never>?
     let pulseAudioSampler = PulseAudioSampler()
@@ -109,7 +110,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var widgetPreferenceRevision: Double?
     var widgetFeatureCount = 0
 
-    let lyricSession = Lyrics.Session()
+    var lyricSession: Lyrics.Session { app.lyrics }
     var lyricsView: LyricsView!
     var lyricsVisible = false
     var lyricsSyncTask: Task<Void, Never>?
@@ -159,8 +160,8 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var playerDislikeButton: UIButton!
     
     // Playback State & Audio Player
-    let library = Library.Store()
-    let playback = Player.Engine<Track>()
+    var library: Library.Store { app.library }
+    var playback: Player.Engine<Track> { app.player }
     var filteredTracks: [Track] = []
     var persistedSettings = MetalSettingsDocument()
     var isRestoringPersistentState = false
@@ -172,7 +173,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pendingListeningEndReason: ListeningEndReason = .selection
     var pendingManualSelection: String?
     var telemetrySessionSource: ListeningSource = .library
-    let indexCatalog = Index.Catalog()
+    var indexCatalog: Index.Catalog { app.index }
     var intelligenceLyricProfiles: [String: LyricSemanticProfile] = [:]
     var intelligenceLyricTask: Task<Void, Never>?
     var intelligenceLyricRestore: Task<Void, Never>?

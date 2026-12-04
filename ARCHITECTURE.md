@@ -4,7 +4,7 @@ The iOS application and widget are Xcode targets. `Metal/Modules` is a local Swi
 
 ```text
 Metal/
-  App/                  AppDelegate, SceneDelegate, Route
+  App/                  AppDelegate, SceneDelegate, Container, Route
   Modules/
     Audio/              DSP/, Models/, Analysis, Decode, Features, Fragments
     Bridge/             Widget snapshots and playback requests
@@ -54,6 +54,6 @@ Bundle resource names and their lookup locations are preserved. Existing file na
 
 ## Remaining seams
 
-The storyboard root still composes and connects the feature owners. Player owns audio and queue storage. UIKit still sequences some player actions, including next-track policy and sleep fade presentation. Match owns ranking inputs and session state. The app still decides when to request a continuation and how to apply the returned track IDs. Library owns playlists and inventory. App-wide settings still use their shared document, including the favorites and queue snapshot entries.
+App.Container creates the feature owners. The storyboard root connects them to UIKit. Player owns audio and queue storage. UIKit still sequences some player actions, including next-track policy and sleep fade presentation. Match owns ranking inputs and session state. The app still decides when to request a continuation and how to apply the returned track IDs. Library owns playlists and inventory. App-wide settings still use their shared document, including the favorites and queue snapshot entries.
 
 Index has a single serial worker and a separate background lifecycle. Its worker still contains queue selection, scheduling policy and large parts of orchestration. Library filters, most player presentation, and Lyrics options remain in UIKit adapters. Those areas still have further source separation work.

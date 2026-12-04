@@ -90,7 +90,7 @@ extension ViewController {
 
     @objc private func showVibeCustomization() {
         let options = match.settings
-        let screen = VibeCustomizationScreen(activity: options.activity, character: match.mode, language: options.language,
+        let screen = Customize(activity: options.activity, character: match.mode, language: options.language,
             close: { [weak self] in self?.dismiss(animated: true) },
             apply: { [weak self] vibe, draft in await self?.applyVibeCustomization(vibe, draft: draft) })
         let controller = UIHostingController(rootView: screen)

@@ -111,4 +111,8 @@ extension Worker {
         diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: false)
         return result
     }
+
+    var mertComputeLabel: String {
+        prefersCPU || diagnostics.mertUsesCPUFallback ? "cpuOnly" : "cpuAndNeuralEngine"
+    }
 }

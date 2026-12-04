@@ -85,8 +85,4 @@ package enum Decode {
         return AudioWindow(samples: Array(UnsafeBufferPointer(start: samples, count: Int(output.frameLength))),
             stereoSideEnergy: stereoSideEnergy)
     }
-
-    var mertComputeLabel: String {
-        prefersCPU || diagnostics.mertUsesCPUFallback ? "cpuOnly" : "cpuAndNeuralEngine"
-    }
 }

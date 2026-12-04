@@ -70,6 +70,7 @@
 		AD09FD7A199887A64E777525 /* Design in Frameworks */ = {isa = PBXBuildFile; productRef = 1AA8898A9A9BC8CF5E43DA3C /* Design */; };
 		42B0D6148091B75C646DE1A5 /* MatchUI in Frameworks */ = {isa = PBXBuildFile; productRef = 9BAD6B8A74984C3B4289AF4B /* MatchUI */; };
 		ECF491B9DFB9E52FE2DC919F /* Route.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71426DBA8B8CA97C76D12C3E /* Route.swift */; };
+		D8DE0428E20C6BBCC8C2DFF4 /* Container.swift in Sources */ = {isa = PBXBuildFile; fileRef = D24BC97B70FF99A2A45518E4 /* Container.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -154,6 +155,7 @@
 		CA1600000000000000000104 /* OpenUnmix-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Resources/Licenses/OpenUnmix-NOTICE.txt"; sourceTree = "<group>"; };
 		CA1600000000000000000105 /* VocalBenchmark.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Resources/Data/VocalBenchmark.json"; sourceTree = "<group>"; };
 		71426DBA8B8CA97C76D12C3E /* Route.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Route.swift"; sourceTree = "<group>"; };
+		D24BC97B70FF99A2A45518E4 /* Container.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Container.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -249,6 +251,7 @@
 				04C7D54A69FA52439A4CCBC3 /* ViewController+Gestures.swift */,
 				04C7491F2FEFF60C00B62262 /* AppDelegate.swift */,
 				71426DBA8B8CA97C76D12C3E /* Route.swift */,
+				D24BC97B70FF99A2A45518E4 /* Container.swift */,
 				04C749212FEFF60C00B62262 /* SceneDelegate.swift */,
 				04C749232FEFF60C00B62262 /* ViewController.swift */,
 				04C749252FEFF60C00B62262 /* Main.storyboard */,
@@ -459,6 +462,7 @@
 				04C749242FEFF60C00B62262 /* ViewController.swift in Sources */,
 				04C749202FEFF60C00B62262 /* AppDelegate.swift in Sources */,
 				ECF491B9DFB9E52FE2DC919F /* Route.swift in Sources */,
+				D8DE0428E20C6BBCC8C2DFF4 /* Container.swift in Sources */,
 				04C749222FEFF60C00B62262 /* SceneDelegate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
