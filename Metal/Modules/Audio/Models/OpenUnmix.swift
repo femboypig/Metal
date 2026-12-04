@@ -28,8 +28,9 @@ package struct VocalBenchmark: Codable {
 
 package struct VocalAnalysis: Codable {
     package init(
-        windows: [Window] = []
+        cursor: Double = 0, windows: [Window] = []
     ) {
+        self.cursor = cursor
         self.windows = windows
     }
 
