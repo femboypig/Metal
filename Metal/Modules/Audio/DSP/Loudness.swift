@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 package struct IntegratedLoudness: Codable {

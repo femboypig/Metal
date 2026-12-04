@@ -159,7 +159,7 @@ package struct Ranking {
         candidates: [Candidate], profile: Taste.Profile, analyses: [String: Analysis], vibe: Mode,
         now: Double, previous: String? = nil, recent: [String], reserved: Set<String>,
         upcoming: [String], seed: UInt64, events: [ListeningSessionEvent] = [],
-        favoriteChanges: [ListeningFavoriteChange] = [], mood: PulseMood? = nil,
+        favoriteChanges: [ListeningFavoriteChange] = [], mood: Mood? = nil,
         moodThresholds: [String: Double] = [:], customization: Settings = Settings(), languages: [String: Language] = [:],
         referenceTrackID: String? = nil
     ) {
@@ -195,7 +195,7 @@ package struct Ranking {
     package let seed: UInt64
     package var events: [ListeningSessionEvent] = []
     package var favoriteChanges: [ListeningFavoriteChange] = []
-    package var mood: PulseMood?
+    package var mood: Mood?
 
     package var moodThresholds: [String: Double] = [:]
     package var customization = Settings()
@@ -223,7 +223,7 @@ package struct Ranking {
         }
     }
 
-    private func moodScore(_ mood: PulseMood, candidate: Candidate) -> Double? {
+    private func moodScore(_ mood: Mood, candidate: Candidate) -> Double? {
         let id = mood.descriptorID
         if candidate.explicitMoodLabels.contains(id) { return 1 }
         guard let threshold = moodThresholds[id], let tag = analyses[candidate.id]?.tags?.first(where: { $0.id == id }),

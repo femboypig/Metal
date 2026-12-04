@@ -36,8 +36,23 @@ package final class Store {
         metalRootDirectoryURL.appendingPathComponent("settings.json")
     }
 
-    package var playlistsFileURL: URL {
+    private var playlistsFileURL: URL {
         metalRootDirectoryURL.appendingPathComponent("playlists.json")
+    }
+
+    package func restorePlaylists(defaults: UserDefaults = .standard) {
+        let saved = LocalStateFiles.read([String: [String]].self, at: playlistsFileURL)
+        if case let .found(value) = saved {
+            playlists = value
+        } else {
+            playlists = defaults.dictionary(forKey: "Metal_Playlists") as? [String: [String]] ?? [:]
+            if case .missing = saved { savePlaylists(defaults: defaults) }
+        }
+    }
+
+    package func savePlaylists(defaults: UserDefaults = .standard) {
+        defaults.set(playlists, forKey: "Metal_Playlists")
+        LocalStateFiles.save(playlists, at: playlistsFileURL)
     }
 
     package var trackMetadataCacheFileURL: URL {

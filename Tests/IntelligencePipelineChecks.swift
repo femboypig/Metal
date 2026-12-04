@@ -131,7 +131,7 @@ enum IntelligencePipelineChecks {
             records[id]?.embedding.count == 1536 && !(records[id]?.tags ?? []).isEmpty
         }
         precondition(records[id]?.tags?.contains(where: { $0.id == "genre---house" }) == true)
-        let supplementalIDs = Set(["instrument---drummachine", PulseMood.sad.descriptorID, "mood/theme---aggressive",
+        let supplementalIDs = Set(["instrument---drummachine", Mood.sad.descriptorID, "mood/theme---aggressive",
                                    "genre---indie", "genre---atmospheric", "mood/theme---nostalgic", "mood/theme---tense"])
         precondition(supplementalIDs.isSubset(of: Set((records[id]?.tags ?? []).map(\.id))))
         precondition(records[id]?.tags?.first { $0.id == "mood/theme---nostalgic" }?.source == "Emotify / MERT")

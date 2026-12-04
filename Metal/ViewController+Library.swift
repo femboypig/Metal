@@ -1,3 +1,4 @@
+import Audio
 import Design
 import Index
 import Match
@@ -72,18 +73,11 @@ extension ViewController {
         library.collection = persistedSettings.libraryCollection.flatMap(LibraryCollection.init(rawValue:)) ?? .all
         library.importedAt = persistedSettings.importedTrackDates ?? [:]
 
-        let savedPlaylists = LocalStateFiles.read([String: [String]].self, at: library.playlistsFileURL)
-        if case let .found(savedPlaylists) = savedPlaylists {
-            library.playlists = savedPlaylists
-        } else {
-            library.playlists = UserDefaults.standard.dictionary(forKey: "Metal_Playlists") as? [String: [String]] ?? [:]
-            if case .missing = savedPlaylists { savePlaylists() }
-        }
+        library.restorePlaylists()
     }
 
     func savePlaylists() {
-        UserDefaults.standard.set(library.playlists, forKey: "Metal_Playlists")
-        writeJSON(library.playlists, to: library.playlistsFileURL)
+        library.savePlaylists()
         publishWidgetRecommendations()
     }
 
@@ -477,7 +471,7 @@ extension ViewController {
                     var loaded: [String: TrackMetadataSnapshot] = [:]
                     for url in uncachedURLs {
                         guard !Task.isCancelled else { return }
-                        loaded[url.lastPathComponent] = await Track.loadMetadata(for: url, parseMood: PulseMood.explicitLabels)
+                        loaded[url.lastPathComponent] = await Track.loadMetadata(for: url, parseMood: Mood.explicitLabels)
                     }
                     await MainActor.run {
                         guard let self, generation == self.libraryLoadGeneration else { return }

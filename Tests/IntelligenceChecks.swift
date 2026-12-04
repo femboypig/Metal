@@ -12,6 +12,18 @@ private func expect(_ condition: @autoclosure () -> Bool, _ message: String = ""
 @main
 enum IntelligenceChecks {
     static func main() throws {
+        let suite = "metal.match.checks." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let match = Engine(defaults: defaults)
+        expect(match.mode == .forYou && match.settings == Settings())
+        match.select(.rediscover)
+        match.configure(Settings(activity: .night, language: .russian))
+        let reopened = Engine(defaults: defaults)
+        expect(reopened.mode == .rediscover)
+        expect(reopened.settings == Settings(activity: .night, language: .russian))
+        expect(defaults.string(forKey: "Metal_PulseVibe") == "rediscover")
+
         let waveform = IntelligenceAudio.normalizedWaveform([1, 2, 3, 4])
         expect(abs(waveform.reduce(0, +)) < 0.0001)
         expect(abs(waveform.reduce(0) { $0 + $1 * $1 } / 4 - 1) < 0.0001)
@@ -100,7 +112,7 @@ enum IntelligenceChecks {
             events: heldOut, splitAt: now - 10, vibe: .discover, k: 1)
         expect(result?.recall == 1 && result?.ndcg == 1)
         heldOutCatalog["a"]?.tags = [
-            .init(id: PulseMood.calm.descriptorID, value: 0.8, source: "MTG-Jamendo / MERT"),
+            .init(id: Mood.calm.descriptorID, value: 0.8, source: "MTG-Jamendo / MERT"),
             .init(id: "instrument---drummachine", value: 0.7, source: "MTG-Jamendo / MERT")
         ]
         let signature = Data([127] + Array(repeating: 0, count: FragmentRetrieval.dimensions - 1))
@@ -191,13 +203,13 @@ enum IntelligenceChecks {
         expect(expanded.semantic > 0 && different.semantic == 0 && expanded.features["harmony"] != nil)
         expect(expanded.preference == mertOnly.preference && mertOnly.semantic == 0 && mertOnly.features.isEmpty)
         var bright = analysis([1, 0, 0])
-        bright.tags = [PulseMood.cheerful, .energetic].map { mood in
+        bright.tags = [Mood.cheerful, .energetic].map { mood in
             MusicDescriptor(id: mood.descriptorID, value: 0.80, source: "fixture", confidence: 0.65)
         }
         var subdued = analysis([1, 0, 0])
         subdued.tags = [
-            MusicDescriptor(id: PulseMood.sad.descriptorID, value: 0.75, source: "fixture", confidence: 0.65),
-            MusicDescriptor(id: PulseMood.calm.descriptorID, value: 0.77, source: "fixture", confidence: 0.65),
+            MusicDescriptor(id: Mood.sad.descriptorID, value: 0.75, source: "fixture", confidence: 0.65),
+            MusicDescriptor(id: Mood.calm.descriptorID, value: 0.77, source: "fixture", confidence: 0.65),
             MusicDescriptor(id: "mood/theme---arousal", value: -0.8, source: "fixture")
         ]
         let moodCandidates = ["bright", "subdued"].map { id in
@@ -216,7 +228,7 @@ enum IntelligenceChecks {
         moodRanking.vibe = .discover
         expect(moodRanking.rank(.expanded).map(\.trackID) == ["bright"])
         moodRanking.vibe = .forYou
-        moodRanking.moodThresholds = [PulseMood.sad.descriptorID: 0.5, PulseMood.cheerful.descriptorID: 0.5]
+        moodRanking.moodThresholds = [Mood.sad.descriptorID: 0.5, Mood.cheerful.descriptorID: 0.5]
         moodRanking.mood = .sad
         expect(moodRanking.rank(.expanded).map(\.trackID) == ["subdued", "bright"])
         expect(moodRanking.rank(.expanded).first?.contributions["Mood · Sad"] ?? 0 > 0)
@@ -239,22 +251,22 @@ enum IntelligenceChecks {
         moodRanking.mood = .calm
         expect(moodRanking.rank(.expanded).map(\.trackID) == original)
         expect(moodRanking.rank(.expanded).allSatisfy { $0.contributions["Mood · Calm"] == nil })
-        moodRanking.moodThresholds[PulseMood.calm.descriptorID] = 0.5
-        moodRanking.moodThresholds[PulseMood.energetic.descriptorID] = 0.5
+        moodRanking.moodThresholds[Mood.calm.descriptorID] = 0.5
+        moodRanking.moodThresholds[Mood.energetic.descriptorID] = 0.5
         expect(moodRanking.rank(.expanded).first?.trackID == "subdued")
         moodRanking.mood = .energetic
         expect(moodRanking.rank(.expanded).first?.trackID == "bright")
-        expect(PulseMood.explicitLabels("not calm / HAPPY; Calm") ==
-            [PulseMood.cheerful.descriptorID, PulseMood.calm.descriptorID])
-        expect(PulseMood.explicitLabels("not calm / very sad").isEmpty)
+        expect(Mood.explicitLabels("not calm / HAPPY; Calm") ==
+            [Mood.cheerful.descriptorID, Mood.calm.descriptorID])
+        expect(Mood.explicitLabels("not calm / very sad").isEmpty)
         var taggedCandidates = moodCandidates
-        taggedCandidates[0].explicitMoodLabels = PulseMood.explicitLabels("Calm")
+        taggedCandidates[0].explicitMoodLabels = Mood.explicitLabels("Calm")
         var taggedRanking = Ranking(candidates: taggedCandidates, profile: profile, analyses: moodCatalog,
             vibe: .forYou, now: now, previous: nil, recent: [], reserved: [], upcoming: [], seed: 1)
         taggedRanking.mood = .calm
         expect(taggedRanking.rank(.expanded).first?.trackID == "bright")
         expect(taggedRanking.rank(.expanded).first?.contributions["Mood · Calm"] == 1)
-        expect(PulseMood.energetic.boost(score: 0.2, threshold: 0.3, reliability: 0.8) == nil)
+        expect(Mood.energetic.boost(score: 0.2, threshold: 0.3, reliability: 0.8) == nil)
         let largeLibrary = Set((0..<30).map { "track-\($0)" })
         let targets = IntelligenceDetailTargets.select(library: largeLibrary,
             favorites: largeLibrary.union(["removed"]), events: [])

@@ -3,8 +3,11 @@ import CryptoKit
 
 package struct LyricsHTTPError: Error { var retryAfter: Double; var statusCode: Int? = nil }
 package struct LyricsProviderAttempt {
-    package var name: String; var resultCount: Int; var matchCount: Int
-    package var failed = false; var statusCode: Int?
+    package var name: String
+    package var resultCount: Int
+    package var matchCount: Int
+    package var failed = false
+    package var statusCode: Int?
     package var summary: String {
         if failed {
             if statusCode == 401 && name == "Better Lyrics" { return "Not in public cache" }

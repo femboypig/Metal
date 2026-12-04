@@ -736,7 +736,7 @@ package struct MusicTagManifest: Codable {
         }, uniquingKeysWith: { first, _ in first })
     }
     package var customizationThresholds: [String: Double] {
-        let moodIDs = Set(PulseMood.allCases.map(\.descriptorID))
+        let moodIDs = Set(Mood.allCases.map(\.descriptorID))
         return classificationThresholds.filter { moodIDs.contains($0.key) }
     }
     package var emotion: Emotion?
