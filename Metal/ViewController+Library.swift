@@ -382,11 +382,7 @@ extension ViewController {
         } else {
             library.favorites.insert(filename)
         }
-        var changes = listeningTelemetry.favoriteChanges ?? []
-        changes.append(ListeningFavoriteChange(filename: filename,
-            timestamp: Date().timeIntervalSince1970, added: library.favorites.contains(filename)))
-        listeningTelemetry.favoriteChanges = Array(changes.suffix(500))
-        saveListeningTelemetry()
+        history.favorite(filename, added: library.favorites.contains(filename))
         updateDetailTargets()
         UserDefaults.standard.set(Array(library.favorites), forKey: "Metal_Favorites")
         saveSettings()

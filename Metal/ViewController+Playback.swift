@@ -170,7 +170,7 @@ extension ViewController {
         guard playback.activate() else { return }
         playerHeaderLabel?.text = playback.context
         if playback.transition.isTransitioning { playback.transition.cancel(keeping: nil) }
-        if let previousPlayer = playback.audio, telemetrySessionFilename != nil {
+        if let previousPlayer = playback.audio, history.currentID != nil {
             updateListeningTelemetry(with: previousPlayer)
             let progress = previousPlayer.duration > 0
                 ? previousPlayer.currentTime / previousPlayer.duration
@@ -179,7 +179,7 @@ extension ViewController {
                 completed: false,
                 skipped: false,
                 progress: progress,
-                reason: pendingListeningEndReason
+                reason: history.pendingEnd
             )
         }
         guard playback.start(prepared, at: savedPosition) else {
@@ -267,7 +267,7 @@ extension ViewController {
         } else {
             guard playback.activate() else { return }
             cancelSleepFade()
-            if telemetrySessionFilename == nil, let track = currentPlaybackTrack() {
+            if history.currentID == nil, let track = currentPlaybackTrack() {
                 startListeningTelemetry(for: track, resumed: true)
             }
             telemetryLastPlaybackTime = player.currentTime
@@ -314,9 +314,9 @@ extension ViewController {
 
         if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
 
-        if let player = playback.audio, telemetrySessionFilename != nil {
+        if let player = playback.audio, history.currentID != nil {
             updateListeningTelemetry(with: player)
-            let reason: ListeningEndReason = pendingListeningEndReason == .dislike ? .dislike : (currentQueue.count > 1 ? .next : .selection)
+            let reason: ListeningEndReason = history.pendingEnd == .dislike ? .dislike : (currentQueue.count > 1 ? .next : .selection)
             finishListeningTelemetry(completed: false, skipped: true,
                 progress: player.duration > 0 ? player.currentTime / player.duration : 0, reason: reason)
         }
@@ -473,7 +473,7 @@ extension ViewController {
     }
 
     @objc func playPreviousTrack() {
-        pendingListeningEndReason = .previous
+        history.pendingEnd = .previous
         let queue = currentQueue
         guard !queue.isEmpty else { return }
         guard !isCarouselAnimating || isCommittingCoverSwipe else { return }
@@ -532,7 +532,7 @@ extension ViewController {
             stopPlaybackDueToSleepTimer()
         }
         guard let player = playback.audio, player.duration > 0 else { return }
-        if telemetrySessionFilename == nil, player.isPlaying, let track = currentPlaybackTrack() {
+        if history.currentID == nil, player.isPlaying, let track = currentPlaybackTrack() {
             startListeningTelemetry(for: track, resumed: true)
         }
 
@@ -552,7 +552,7 @@ extension ViewController {
         let playbackBucket = Int(player.currentTime) / 30
         if playbackBucket != playback.savedBucket {
             playback.savedBucket = playbackBucket
-            saveListeningTelemetry()
+            history.save()
             savePlaybackState()
         }
 
@@ -580,21 +580,9 @@ extension ViewController {
 
         let position = min(max(0, requestedTime), player.duration)
         let previous = player.currentTime
-        if telemetrySessionFilename != nil, abs(position - previous) >= 1 {
-            if intelligenceSeeks.count < 48 {
-                intelligenceSeeks.append(ListeningSeek(from: previous, to: position))
-            }
-            // Only count material recently heard in this session. Seeking over
-            // an interval and jumping back must not create positive evidence.
-            let heardFrom = max(intelligenceContinuousPlaybackStart, previous - 45)
-            intelligenceReplayTarget = position < previous - 2 && position >= heardFrom
-                ? ListeningRange(start: position, end: previous) : nil
-            intelligenceContinuousPlaybackStart = position
-        }
+        history.seek(from: previous, to: position)
         player.currentTime = position
         updateLyrics()
-        telemetryLastPlaybackTime = position
-        telemetryLastUptime = ProcessInfo.processInfo.systemUptime
         progressSlider.value = Float(position)
         elapsedLabel.text = formatTime(position)
         remainingLabel.text = "-" + formatTime(max(0, player.duration - position))
@@ -625,7 +613,7 @@ extension ViewController {
     @objc func dislikeTapped() {
         let impact = UIImpactFeedbackGenerator(style: .medium)
         impact.impactOccurred()
-        pendingListeningEndReason = .dislike
+        history.pendingEnd = .dislike
         playNextTrack()
         showToast(message: "We’ll play less like this", success: true)
     }

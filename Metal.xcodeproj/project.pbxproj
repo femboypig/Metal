@@ -31,7 +31,7 @@
 		04C7492C2FEFF60E00B62262 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 04C7492B2FEFF60E00B62262 /* Assets.xcassets */; };
 		04C7492F2FEFF60E00B62262 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 04C7492D2FEFF60E00B62262 /* LaunchScreen.storyboard */; };
 		F10000000000000000000001 /* DrukWideBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* DrukWideBold.ttf */; };
-		A1B2C3D4E5F6000000000001 /* ListeningTelemetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */; };
+		A1B2C3D4E5F6000000000001 /* PlaybackEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000002 /* PlaybackEvents.swift */; };
 		D10000000000000000000003 /* ViewController+VibeCandidates.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000013 /* ViewController+VibeCandidates.swift */; };
 		04C788C49DE35B4C95A22DD0 /* ViewController+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C756E07FB9583797B0D91A /* ViewController+Library.swift */; };
 		04C7BB17A1955B41AEF2413C /* ViewController+Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */; };
@@ -122,7 +122,7 @@
 		04C7492E2FEFF60E00B62262 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		04C749302FEFF60E00B62262 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		04C756E07FB9583797B0D91A /* ViewController+Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Library.swift"; sourceTree = "<group>"; };
-		A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningTelemetry.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000002 /* PlaybackEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/PlaybackEvents.swift"; sourceTree = "<group>"; };
 		D10000000000000000000013 /* ViewController+VibeCandidates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+VibeCandidates.swift"; sourceTree = "<group>"; };
 		04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Playback.swift"; sourceTree = "<group>"; };
 		04C791FFC8FB56E8AEAB06A7 /* InputSubmitWrapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSubmitWrapper.swift; sourceTree = "<group>"; };
@@ -206,7 +206,7 @@
 			children = (
 				A1B2C3D4E5F6000000000004 /* MetalStarAppIcon.icon */,
 				04157E5330246C69006395B8 /* Metal.entitlements */,
-				A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */,
+				A1B2C3D4E5F6000000000002 /* PlaybackEvents.swift */,
 				F60000000000000000000013 /* ViewController+Pulse.swift */,
 				F80000000000000000000012 /* ViewController+PlayerPresentation.swift */,
 				FA0000000000000000000014 /* ViewController+Lyrics.swift */,
@@ -428,7 +428,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A1B2C3D4E5F6000000000001 /* ListeningTelemetry.swift in Sources */,
+				A1B2C3D4E5F6000000000001 /* PlaybackEvents.swift in Sources */,
 				F60000000000000000000003 /* ViewController+Pulse.swift in Sources */,
 				F80000000000000000000002 /* ViewController+PlayerPresentation.swift in Sources */,
 				FA0000000000000000000004 /* ViewController+Lyrics.swift in Sources */,

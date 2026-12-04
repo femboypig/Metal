@@ -92,7 +92,7 @@ jobs:
           "$RUNNER_TEMP/mix-session-checks"
           xcrun swiftc -package-name modules Metal/Modules/Core/ListeningEvent.swift Metal/Modules/Library/Collections.swift Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/QueueSnapshot.swift Metal/Modules/Match/Session.swift Tests/LegacyDailyMixRanking.swift Tests/LibraryCollectionChecks.swift -o "$RUNNER_TEMP/library-collection-checks"
           "$RUNNER_TEMP/library-collection-checks"
-          xcrun swiftc -package-name modules Metal/Modules/Core/Files.swift Metal/Modules/Core/ListeningEvent.swift Tests/ListeningHistoryChecks.swift -o "$RUNNER_TEMP/listening-history-checks"
+          xcrun swiftc -package-name modules Metal/Modules/Core/Files.swift Metal/Modules/Core/ListeningEvent.swift Metal/Modules/Match/History.swift Tests/ListeningHistoryChecks.swift -o "$RUNNER_TEMP/listening-history-checks"
           "$RUNNER_TEMP/listening-history-checks"
 
       - name: Verify pulse presentation and audio response

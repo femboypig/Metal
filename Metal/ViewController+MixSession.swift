@@ -23,7 +23,7 @@ extension ViewController {
         if playback.transition.isTransitioning { playback.transition.cancel(keeping: playback.audio) }
         playback.observe()
         recordManualSelection(for: track)
-        telemetrySessionWasManual = true
+        history.markManual()
         playback.source = .trackVibe
         match.referenceID = track.url.lastPathComponent
         match.recent = [track.url.lastPathComponent]

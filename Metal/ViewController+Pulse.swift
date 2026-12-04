@@ -522,7 +522,7 @@ extension ViewController {
         queueSheetCountLabel?.text = "\(playback.items.count) songs in queue"
         // A new character or shake starts a fresh station immediately. Explicit
         // customization is a selection, not negative feedback about the old song.
-        pendingListeningEndReason = .selection
+        history.pendingEnd = .selection
         persistedSettings.playbackPosition = 0
         playCurrentTrack(onStarted: onStarted)
     }

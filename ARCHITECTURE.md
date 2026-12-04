@@ -4,7 +4,7 @@ The iOS application and widget are Xcode targets. `Metal/Modules` is a local Swi
 
 ```text
 Metal/
-  App/                  AppDelegate, SceneDelegate, Container, Route
+  App/                  AppDelegate, SceneDelegate, Container, PlaybackEvents, Route
   Modules/
     Audio/              DSP/, Models/, Analysis, Decode, Features, Fragments
     Bridge/             Widget snapshots and playback requests
@@ -13,7 +13,7 @@ Metal/
     Index/              Background, Catalog, Checkpoint, MERT, Policy, Progress, Stages, Worker
     Library/            Collections, Store, Track, UI/Cell
     Lyrics/             Align, Document, Language, Formats/, Providers/, Recognition, Service, Session, Store, UI/
-    Match/              Candidate, Engine, Flow, Notification, Ranking, Session, Settings, Taste
+    Match/              Candidate, Engine, Flow, History, Notification, Ranking, Session, Settings, Taste
     MatchUI/            Customize, Wave
   Resources/            Assets, Data, Fonts, Licenses, Models
   ViewController*.swift UIKit adapters for the storyboard and existing screens
@@ -31,7 +31,7 @@ Metal.xcodeproj/         Native target wiring
 | Audio | Core | PCM preparation, Core ML adapters, audio features and similarity |
 | Library | Core, Design | Library files and in-memory inventory, metadata, playlists and favorites |
 | Player | Core | Active audio player, preparation, session, queue and DJ transition |
-| Match | Core, Audio | Settings, recommendation session, ranking, taste and invitations |
+| Match | Core, Audio | Settings, listening history, recommendation session, ranking, taste and invitations |
 | Index | Core, Audio | Single analysis worker, cached analyses, stages, checkpoints and background grants |
 | Lyrics | Audio, Core | Lookup, parsing, cache, on-device alignment and lookup session |
 | MatchUI | Core, Design, Match, Audio | Customize and the Your Vibe wave |

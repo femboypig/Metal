@@ -11,4 +11,9 @@ struct Container {
     let match = Match.Engine()
     let index = Index.Catalog()
     let lyrics = Lyrics.Session()
+    let history: Match.History
+
+    init() {
+        history = Match.History(root: library.metalRootDirectoryURL)
+    }
 }

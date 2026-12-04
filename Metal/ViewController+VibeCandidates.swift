@@ -104,7 +104,7 @@ extension ViewController {
                 sessionWeight += similarity * recency
             }
             let learned = ListeningTaste.learnedAdjustment(events: events[filename] ?? [], now: timestamp)
-            let fatigue = trackFatiguePenalty(for: filename, now: timestamp)
+            let fatigue = history.fatigue(for: filename, now: timestamp)
             return Candidate(
                 id: filename,
                 artist: track.artist,

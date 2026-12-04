@@ -16,6 +16,24 @@ enum ListeningHistoryChecks {
         LocalStateFiles.save(["replacement"], at: url)
         guard case .unreadable = LocalStateFiles.read([String].self, at: url) else { fatalError("Damaged input was overwritten") }
         precondition((try! Data(contentsOf: url)) == damaged)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try! FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let history = History(root: directory)
+        history.select("song.wav")
+        history.start("song.wav", trackDuration: 180, resumed: false, source: .pulseVibe,
+            duration: 180, position: 0, favorite: false, sessionID: "test", vibe: "discover")
+        history.seek(from: 0, to: 120)
+        history.favorite("song.wav", added: true)
+        let ended = history.finish(completed: false, progress: 0.67, reason: .next, favorite: true)
+        precondition(ended?.uniqueListenedSeconds == 0 && ended?.seeks?.count == 1)
+        precondition(ended?.manuallySelected == true && ended?.favorited == true)
+        let reopened = History(root: directory)
+        reopened.restore()
+        precondition(reopened.document.sessions?.last?.reason == .next)
+        precondition(reopened.document.sessions?.last?.vibe == "discover")
+        precondition(reopened.document.tracks["song.wav"]?.manualSelections == 1)
+        precondition(reopened.document.favoriteChanges?.last?.added == true)
         precondition(ListeningSource(rawValue: "dailyMix")?.restoredPlaybackSource == .pulseVibe)
         precondition(ListeningSource.widget.restoredPlaybackSource == .widget)
         let now = 1_800_000_000.0

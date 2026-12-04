@@ -165,35 +165,18 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var filteredTracks: [Track] = []
     var persistedSettings = MetalSettingsDocument()
     var isRestoringPersistentState = false
-    var listeningTelemetry = ListeningTelemetryDocument()
+    var listeningTelemetry: ListeningTelemetryDocument { app.history.document }
+    var history: Match.History { app.history }
     var isUpdatingMixQueue = false
     var libraryMetadataTask: Task<Void, Never>?
     weak var queueSheetTable: UITableView?
     weak var queueSheetCountLabel: UILabel?
-    var pendingListeningEndReason: ListeningEndReason = .selection
-    var pendingManualSelection: String?
-    var telemetrySessionSource: ListeningSource = .library
     var indexCatalog: Index.Catalog { app.index }
     var intelligenceLyricProfiles: [String: LyricSemanticProfile] = [:]
     var intelligenceLyricTask: Task<Void, Never>?
     var intelligenceLyricRestore: Task<Void, Never>?
     var intelligenceLibraryError: String?
-    var intelligenceCoverage = ListeningCoverage()
-    var intelligenceSeeks: [ListeningSeek] = []
-    var intelligenceReplayedRanges: [ListeningRange] = []
-    var intelligenceReplayTarget: ListeningRange?
-    var intelligenceContinuousPlaybackStart = 0.0
-    var intelligenceSessionVibe: String?
-    var telemetrySessionStartedAt = Date()
-    var telemetrySessionDuration: TimeInterval = 0
-    var telemetrySessionWasManual = false
-    var telemetrySessionFavoriteAtStart = false
-    var telemetrySessionMixID: String?
-    var telemetryLastUptime: TimeInterval = 0
     var lastMixShakeTime: TimeInterval = 0
-    var telemetrySessionFilename: String?
-    var telemetryLastPlaybackTime: TimeInterval = 0
-    var telemetrySessionListeningSeconds: TimeInterval = 0
     var audioVibeCache: [String: CachedAudioVibe] = [:]
     let audioVibeAnalyzer = AudioVibeAnalyzer()
     var libraryLoadGeneration = 0
@@ -366,7 +349,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         if let player = playback.audio {
             updateListeningTelemetry(with: player)
         }
-        saveListeningTelemetry()
+        history.save()
         savePlaybackState()
         publishWidgetRecommendations()
         if playback.audio?.isPlaying == true { startTimer() }
