@@ -61,37 +61,37 @@ jobs:
       - name: Verify widget communication and SideStore group resolution
         run: |
           set -euo pipefail
-          xcrun swiftc -O -whole-module-optimization -swift-version 5 Metal/WidgetBridge.swift Tests/WidgetBridgeChecks.swift -o "$RUNNER_TEMP/widget-bridge-checks"
+          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/Modules/Bridge/Bridge.swift Tests/WidgetBridgeChecks.swift -o "$RUNNER_TEMP/widget-bridge-checks"
           "$RUNNER_TEMP/widget-bridge-checks"
 
       - name: Verify queue, fallback ranking and history compatibility
         run: |
           set -euo pipefail
-          xcrun swiftc Metal/DailyMixEngine.swift Tests/LegacyDailyMixRanking.swift Tests/DailyMixEngineChecks.swift -o "$RUNNER_TEMP/daily-mix-checks"
+          xcrun swiftc -package-name modules Metal/DailyMixEngine.swift Tests/LegacyDailyMixRanking.swift Tests/DailyMixEngineChecks.swift -o "$RUNNER_TEMP/daily-mix-checks"
           "$RUNNER_TEMP/daily-mix-checks"
-          xcrun swiftc Metal/DailyMixEngine.swift Metal/MixSessionEngine.swift Tests/MixSessionChecks.swift -o "$RUNNER_TEMP/mix-session-checks"
+          xcrun swiftc -package-name modules Metal/DailyMixEngine.swift Metal/Modules/Core/QueueSnapshot.swift Metal/MixSessionEngine.swift Tests/MixSessionChecks.swift -o "$RUNNER_TEMP/mix-session-checks"
           "$RUNNER_TEMP/mix-session-checks"
-          xcrun swiftc Metal/ListeningHistory.swift Metal/LibraryCollectionEngine.swift Metal/DailyMixEngine.swift Metal/MixSessionEngine.swift Tests/LegacyDailyMixRanking.swift Tests/LibraryCollectionChecks.swift -o "$RUNNER_TEMP/library-collection-checks"
+          xcrun swiftc -package-name modules Metal/Modules/Core/ListeningEvent.swift Metal/LibraryCollectionEngine.swift Metal/DailyMixEngine.swift Metal/Modules/Core/QueueSnapshot.swift Metal/MixSessionEngine.swift Tests/LegacyDailyMixRanking.swift Tests/LibraryCollectionChecks.swift -o "$RUNNER_TEMP/library-collection-checks"
           "$RUNNER_TEMP/library-collection-checks"
-          xcrun swiftc Metal/ListeningHistory.swift Tests/ListeningHistoryChecks.swift -o "$RUNNER_TEMP/listening-history-checks"
+          xcrun swiftc -package-name modules Metal/Modules/Core/Files.swift Metal/Modules/Core/ListeningEvent.swift Tests/ListeningHistoryChecks.swift -o "$RUNNER_TEMP/listening-history-checks"
           "$RUNNER_TEMP/listening-history-checks"
 
       - name: Verify pulse presentation and audio response
         run: |
           set -euo pipefail
-          xcrun swiftc Metal/PulseExperience.swift Metal/PulseAudioSampler.swift Tests/PulseExperienceChecks.swift -o "$RUNNER_TEMP/pulse-experience-checks"
+          xcrun swiftc -package-name modules Metal/PulseExperience.swift Metal/PulseAudioSampler.swift Tests/PulseExperienceChecks.swift -o "$RUNNER_TEMP/pulse-experience-checks"
           "$RUNNER_TEMP/pulse-experience-checks"
-          xcrun swiftc Metal/DailyMixEngine.swift Metal/PulseExperience.swift Metal/ListeningHistory.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Tests/PulseFlowChecks.swift -o "$RUNNER_TEMP/pulse-flow-checks"
+          xcrun swiftc -package-name modules Metal/DailyMixEngine.swift Metal/PulseExperience.swift Metal/Modules/Core/ListeningEvent.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Tests/PulseFlowChecks.swift -o "$RUNNER_TEMP/pulse-flow-checks"
           "$RUNNER_TEMP/pulse-flow-checks"
 
       - name: Verify Metal Intelligence and checkpoint parity
         run: |
           set -euo pipefail
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Tests/IntelligenceChecks.swift -o "$RUNNER_TEMP/intelligence-checks"
+          xcrun swiftc -package-name modules -O Metal/DailyMixEngine.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Tests/IntelligenceChecks.swift -o "$RUNNER_TEMP/intelligence-checks"
           "$RUNNER_TEMP/intelligence-checks"
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Tests/MusicAnalysisChecks.swift -o "$RUNNER_TEMP/music-analysis-checks"
+          xcrun swiftc -package-name modules -O Metal/DailyMixEngine.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Tests/MusicAnalysisChecks.swift -o "$RUNNER_TEMP/music-analysis-checks"
           "$RUNNER_TEMP/music-analysis-checks"
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/MERTCoreMLChecks.swift -o "$RUNNER_TEMP/mert-checks"
+          xcrun swiftc -package-name modules -O Metal/DailyMixEngine.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/Modules/Core/AudioFiles.swift Metal/IntelligenceIndexer.swift Tests/MERTCoreMLChecks.swift -o "$RUNNER_TEMP/mert-checks"
           /usr/bin/time -l "$RUNNER_TEMP/mert-checks" Metal/MERT95M.mlpackage Tests/MERTReference.json Metal/MusicTags.mlpackage Tests/MusicTagsReference.json Metal/MusicTags.json
 
       - name: Verify intelligence indexing and history integration
@@ -111,58 +111,58 @@ jobs:
           xcrun coremlcompiler compile Metal/YAMNet.mlpackage "$app/Resources"
           xcrun coremlcompiler compile Metal/OpenUnmixVocals.mlpackage "$app/Resources"
           cp Metal/MusicTags.json Metal/MusicSources.json Metal/FragmentProjection.bin Metal/FragmentProjection.json "$app/Resources/"
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/IntelligencePipelineChecks.swift -o "$app/MacOS/IntelligenceChecks"
+          xcrun swiftc -package-name modules -O Metal/DailyMixEngine.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/Modules/Core/AudioFiles.swift Metal/IntelligenceIndexer.swift Tests/IntelligencePipelineChecks.swift -o "$app/MacOS/IntelligenceChecks"
           "$app/MacOS/IntelligenceChecks"
 
       - name: Verify bilingual lyric semantics and tokenizer parity
         run: |
           set -euo pipefail
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/LyricSemantics.swift Tests/LyricEncoderChecks.swift -o "$RUNNER_TEMP/lyric-encoder-checks"
+          xcrun swiftc -package-name modules -O Metal/DailyMixEngine.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/LyricSemantics.swift Tests/LyricEncoderChecks.swift -o "$RUNNER_TEMP/lyric-encoder-checks"
           "$RUNNER_TEMP/lyric-encoder-checks" Metal/LyricEncoder.mlpackage Metal/LyricVocabulary.txt Tests/LyricEncoderReference.json
 
       - name: Verify Basic Pitch on human vocal recordings
         run: |
           set -euo pipefail
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/BasicPitchChecks.swift -o "$RUNNER_TEMP/basic-pitch-checks"
+          xcrun swiftc -package-name modules -O Metal/DailyMixEngine.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/Modules/Core/AudioFiles.swift Metal/IntelligenceIndexer.swift Tests/BasicPitchChecks.swift -o "$RUNNER_TEMP/basic-pitch-checks"
           "$RUNNER_TEMP/basic-pitch-checks" Metal/BasicPitch.mlpackage Tests/BasicPitchFixtures
 
       - name: Verify on-device instrument and voice classifier
         run: |
           set -euo pipefail
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/IntelligenceIndexer.swift Tests/YAMNetChecks.swift -o "$RUNNER_TEMP/source-model-checks"
+          xcrun swiftc -package-name modules -O Metal/DailyMixEngine.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Metal/Modules/Core/AudioFiles.swift Metal/IntelligenceIndexer.swift Tests/YAMNetChecks.swift -o "$RUNNER_TEMP/source-model-checks"
           "$RUNNER_TEMP/source-model-checks" Metal/YAMNet.mlpackage Tests/YAMNetFixtures
 
       - name: Verify Open-Unmix vocals and native short-time Fourier transforms
         run: |
           set -euo pipefail
-          xcrun swiftc -O Metal/DailyMixEngine.swift Metal/ListeningHistory.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Tests/VocalAnalysisChecks.swift -o "$RUNNER_TEMP/vocal-analysis-checks"
+          xcrun swiftc -package-name modules -O Metal/DailyMixEngine.swift Metal/Modules/Core/ListeningEvent.swift Metal/PulseExperience.swift Metal/MetalIntelligence.swift Metal/MusicAnalysis.swift Metal/MusicTranscription.swift Metal/MusicSources.swift Metal/FragmentRetrieval.swift Metal/VocalAnalysis.swift Metal/PulseFlowEngine.swift Tests/VocalAnalysisChecks.swift -o "$RUNNER_TEMP/vocal-analysis-checks"
           /usr/bin/time -l "$RUNNER_TEMP/vocal-analysis-checks" Metal/OpenUnmixVocals.mlpackage Tests/VocalFixtures
 
       - name: Verify player motion and gestures
         run: |
           set -euo pipefail
-          xcrun swiftc Metal/PlayerPresentation.swift Tests/PlayerPresentationChecks.swift -o "$RUNNER_TEMP/player-presentation-checks"
+          xcrun swiftc -package-name modules Metal/PlayerPresentation.swift Tests/PlayerPresentationChecks.swift -o "$RUNNER_TEMP/player-presentation-checks"
           "$RUNNER_TEMP/player-presentation-checks"
 
       - name: Verify lyrics parsing and synchronization
         run: |
-          xcrun swiftc -O -whole-module-optimization -swift-version 5 Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsService.swift Metal/LyricsAlignment.swift Tests/LyricsChecks.swift -o "$RUNNER_TEMP/lyrics-checks"
+          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsService.swift Metal/LyricsAlignment.swift Tests/LyricsChecks.swift -o "$RUNNER_TEMP/lyrics-checks"
           "$RUNNER_TEMP/lyrics-checks" ${{ inputs.verify_lyrics_network && '--live-lyrics' || '' }}
 
       - name: Verify on-device lyrics alignment and typography
         run: |
           set -euo pipefail
-          xcrun swiftc -O -whole-module-optimization -swift-version 5 Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsAlignment.swift Tests/LyricsAlignmentChecks.swift -o "$RUNNER_TEMP/lyrics-alignment-checks"
+          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsAlignment.swift Tests/LyricsAlignmentChecks.swift -o "$RUNNER_TEMP/lyrics-alignment-checks"
           "$RUNNER_TEMP/lyrics-alignment-checks"
-          xcrun swiftc -O -whole-module-optimization -swift-version 5 Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsAlignment.swift Metal/OnDeviceLyricsSync.swift Tests/LyricsAudioChecks.swift -o "$RUNNER_TEMP/lyrics-audio-checks"
+          xcrun swiftc -package-name modules -O -whole-module-optimization -swift-version 5 Metal/LyricsCore.swift Metal/LyricsFormats.swift Metal/LyricsProviders.swift Metal/LyricsAlignment.swift Metal/OnDeviceLyricsSync.swift Tests/LyricsAudioChecks.swift -o "$RUNNER_TEMP/lyrics-audio-checks"
           "$RUNNER_TEMP/lyrics-audio-checks"
-          xcrun swiftc -parse-as-library -framework CoreText Tests/LyricsFontChecks.swift -o "$RUNNER_TEMP/lyrics-font-checks"
+          xcrun swiftc -package-name modules -parse-as-library -framework CoreText Tests/LyricsFontChecks.swift -o "$RUNNER_TEMP/lyrics-font-checks"
           "$RUNNER_TEMP/lyrics-font-checks"
 
       - name: Verify Metal shader pipelines
         run: |
           set -euo pipefail
-          xcrun swiftc -parse-as-library -framework Metal Tests/MetalShaderChecks.swift -o "$RUNNER_TEMP/metal-shader-checks"
+          xcrun swiftc -package-name modules -parse-as-library -framework Metal Tests/MetalShaderChecks.swift -o "$RUNNER_TEMP/metal-shader-checks"
           "$RUNNER_TEMP/metal-shader-checks"
 
       - name: Render app icon appearances

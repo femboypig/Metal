@@ -1,3 +1,6 @@
+#if canImport(Core)
+import Core
+#endif
 import Foundation
 
 enum LibraryCollection: String, CaseIterable {

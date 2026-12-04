@@ -1,9 +1,9 @@
 Run the behavioral checks on a machine with Swift:
 
 ```sh
-swiftc Metal/DailyMixEngine.swift Tests/LegacyDailyMixRanking.swift Tests/DailyMixEngineChecks.swift -o /tmp/daily-mix-checks
+swiftc -package-name modules Metal/DailyMixEngine.swift Tests/LegacyDailyMixRanking.swift Tests/DailyMixEngineChecks.swift -o /tmp/daily-mix-checks
 /tmp/daily-mix-checks
-swiftc Metal/ListeningHistory.swift Tests/ListeningHistoryChecks.swift -o /tmp/listening-history-checks
+swiftc -package-name modules Metal/Modules/Core/Files.swift Metal/Modules/Core/ListeningEvent.swift Tests/ListeningHistoryChecks.swift -o /tmp/listening-history-checks
 /tmp/listening-history-checks
 ```
 

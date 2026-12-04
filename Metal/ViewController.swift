@@ -1,3 +1,7 @@
+#if canImport(Core)
+import Core
+#endif
+import Bridge
 //
 //  ViewController.swift
 //  Metal

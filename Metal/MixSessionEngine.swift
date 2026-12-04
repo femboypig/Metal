@@ -112,25 +112,3 @@ enum MixSessionEngine {
         return min(0.999_999, max(0.000_001, Double(hash >> 11) / 9_007_199_254_740_992))
     }
 }
-
-/// The queue is independent of the current search/filter and can include repeated
-/// filenames in its played history. Preserve the selected occurrence on restore.
-struct PlaybackQueueSnapshot: Codable {
-    let trackIDs: [String]
-    let source: String
-    let context: String
-    let seedTrackID: String?
-    let currentIndex: Int?
-
-    func restored(availableIDs: Set<String>, currentTrackID: String?) -> (ids: [String], index: Int?) {
-        let retained = trackIDs.enumerated().filter { availableIDs.contains($0.element) }
-        let ids = retained.map(\.element)
-        if let currentIndex,
-           let index = retained.firstIndex(where: {
-               $0.offset == currentIndex && (currentTrackID == nil || $0.element == currentTrackID)
-           }) {
-            return (ids, index)
-        }
-        return (ids, currentTrackID.flatMap { id in ids.lastIndex(of: id) })
-    }
-}

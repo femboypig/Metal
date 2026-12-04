@@ -7,8 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-        FC0000000000000000000001 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000011 /* WidgetBridge.swift */; };
-        FC0000000000000000000002 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0000000000000000000011 /* WidgetBridge.swift */; };
 
 		FA0000000000000000000008 /* OnDeviceLyricsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000018 /* OnDeviceLyricsSync.swift */; };
 		FA0000000000000000000007 /* LyricsAlignment.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000017 /* LyricsAlignment.swift */; };
@@ -30,7 +28,6 @@
 		F40000000000000000000001 /* LibraryCollectionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000011 /* LibraryCollectionEngine.swift */; };
 		F30000000000000000000002 /* ViewController+MixSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000012 /* ViewController+MixSession.swift */; };
 		F30000000000000000000001 /* MixSessionEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000011 /* MixSessionEngine.swift */; };
-		E20000000000000000000001 /* ListeningHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20000000000000000000002 /* ListeningHistory.swift */; };
 		B10000000000000000000001 /* MetalWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* MetalWidgets.swift */; };
 		B10000000000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* Assets.xcassets */; };
 		B10000000000000000000003 /* MetalWidgetsExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* MetalWidgetsExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -88,6 +85,9 @@
 		CA1600000000000000000003 /* OpenUnmix-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000103; };
 		CA1600000000000000000004 /* OpenUnmix-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000104; };
 		CA1600000000000000000005 /* VocalBenchmark.json in Resources */ = {isa = PBXBuildFile; fileRef = CA1600000000000000000105; };
+		7FEE9CE53B587945299CC149 /* Core in Frameworks */ = {isa = PBXBuildFile; productRef = 63FD5CE8FA7D8F1400B4F321 /* Core */; };
+		948001E78E287826FF8DE02B /* Bridge in Frameworks */ = {isa = PBXBuildFile; productRef = 1B6CEE81145B09AA2658DFCA /* Bridge */; };
+		9FC2618C1C71FBB4E2AD770B /* Bridge in Frameworks */ = {isa = PBXBuildFile; productRef = 66783B919A328408F32CAD0E /* Bridge */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -115,7 +115,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-        FC0000000000000000000011 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
 
 		FA0000000000000000000018 /* OnDeviceLyricsSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "OnDeviceLyricsSync.swift"; sourceTree = "<group>"; };
 		FA0000000000000000000017 /* LyricsAlignment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LyricsAlignment.swift"; sourceTree = "<group>"; };
@@ -137,7 +136,6 @@
 		F40000000000000000000011 /* LibraryCollectionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LibraryCollectionEngine.swift"; sourceTree = "<group>"; };
 		F30000000000000000000012 /* ViewController+MixSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+MixSession.swift"; sourceTree = "<group>"; };
 		F30000000000000000000011 /* MixSessionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MixSessionEngine.swift"; sourceTree = "<group>"; };
-		E20000000000000000000002 /* ListeningHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningHistory.swift; sourceTree = "<group>"; };
 		B10000000000000000000011 /* MetalWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalWidgets.swift; sourceTree = "<group>"; };
 		B10000000000000000000012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -207,6 +205,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9FC2618C1C71FBB4E2AD770B /* Bridge in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -214,6 +213,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				948001E78E287826FF8DE02B /* Bridge in Frameworks */,
+				7FEE9CE53B587945299CC149 /* Core in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -241,12 +242,10 @@
 		04C7491E2FEFF60C00B62262 /* Metal */ = {
 			isa = PBXGroup;
 			children = (
-                FC0000000000000000000011 /* WidgetBridge.swift */,
 				A1B2C3D4E5F6000000000004 /* MetalStarAppIcon.icon */,
 				04157E5330246C69006395B8 /* Metal.entitlements */,
 				04C766D736C95B5AB14A99E4 /* AIDJEngine.swift */,
 				A1B2C3D4E5F6000000000002 /* ListeningTelemetry.swift */,
-				E20000000000000000000002 /* ListeningHistory.swift */,
 				F50000000000000000000011 /* ArtworkPlaceholder.swift */,
 				F60000000000000000000013 /* ViewController+Pulse.swift */,
 				F80000000000000000000012 /* ViewController+PlayerPresentation.swift */,
@@ -352,6 +351,10 @@
 				B10000000000000000000062 /* PBXTargetDependency */,
 			);
 			name = Metal;
+			packageProductDependencies = (
+				1B6CEE81145B09AA2658DFCA /* Bridge */,
+				63FD5CE8FA7D8F1400B4F321 /* Core */,
+			);
 			productName = Metal;
 			productReference = 04C7491C2FEFF60C00B62262 /* Metal.app */;
 			productType = "com.apple.product-type.application";
@@ -369,6 +372,9 @@
 			dependencies = (
 			);
 			name = MetalWidgetsExtension;
+			packageProductDependencies = (
+				66783B919A328408F32CAD0E /* Bridge */,
+			);
 			productName = MetalWidgetsExtension;
 			productReference = B10000000000000000000015 /* MetalWidgetsExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
@@ -393,6 +399,7 @@
 			};
 			buildConfigurationList = 04C749172FEFF60C00B62262 /* Build configuration list for PBXProject "Metal" */;
 			compatibilityVersion = "Xcode 14.0";
+			packageReferences = (FE0110000000000000000001 /* MetalModules */,);
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -409,6 +416,16 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		FE0110000000000000000001 /* MetalModules */ = {isa = XCLocalSwiftPackageReference; relativePath = Metal/Modules; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		63FD5CE8FA7D8F1400B4F321 /* Core */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Core; };
+		1B6CEE81145B09AA2658DFCA /* Bridge */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Bridge; };
+		66783B919A328408F32CAD0E /* Bridge */ = {isa = XCSwiftPackageProductDependency; package = FE0110000000000000000001 /* MetalModules */; productName = Bridge; };
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin PBXResourcesBuildPhase section */
 		B10000000000000000000033 /* Resources */ = {
@@ -452,7 +469,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-                FC0000000000000000000002 /* WidgetBridge.swift in Sources */,
 				B10000000000000000000001 /* MetalWidgets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -461,10 +477,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-                FC0000000000000000000001 /* WidgetBridge.swift in Sources */,
 				04C7504596FA5DF98520F8F2 /* AIDJEngine.swift in Sources */,
 				A1B2C3D4E5F6000000000001 /* ListeningTelemetry.swift in Sources */,
-				E20000000000000000000001 /* ListeningHistory.swift in Sources */,
 				F50000000000000000000001 /* ArtworkPlaceholder.swift in Sources */,
 				F60000000000000000000003 /* ViewController+Pulse.swift in Sources */,
 				F80000000000000000000002 /* ViewController+PlayerPresentation.swift in Sources */,
@@ -569,6 +583,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				OTHER_SWIFT_FLAGS = "$(inherited) -package-name modules";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -592,6 +607,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				OTHER_SWIFT_FLAGS = "$(inherited) -package-name modules";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -738,6 +754,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				OTHER_SWIFT_FLAGS = "$(inherited) -package-name modules";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -770,6 +787,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				OTHER_SWIFT_FLAGS = "$(inherited) -package-name modules";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};

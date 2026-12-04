@@ -1,3 +1,6 @@
+#if canImport(Core)
+import Core
+#endif
 import UIKit
 
 extension ViewController {

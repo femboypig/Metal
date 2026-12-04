@@ -1,3 +1,4 @@
+import Core
 import SwiftUI
 
 /// A local cache keyed by file signature. Opening or importing Lyrics updates it

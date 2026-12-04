@@ -1,3 +1,4 @@
+import Bridge
 import SwiftUI
 import WidgetKit
 import UIKit
