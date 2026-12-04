@@ -1,16 +1,12 @@
-#if SWIFT_PACKAGE
-import Audio
-#endif
-#if canImport(Core)
-import Core
-#endif
 import AVFoundation
-import CoreML
-import CryptoKit
-import os
 
-extension Worker {
-    static func decode(_ file: AVAudioFile, start: Double,
+package enum Decode {
+    package struct AudioWindow {
+        package let samples: [Float]
+        package let stereoSideEnergy: Float?
+    }
+
+    package static func window(_ file: AVAudioFile, start: Double,
                        sampleRate: Double = IntelligenceAudio.sampleRate,
                        sampleCount: Int = IntelligenceAudio.sampleCount) throws -> AudioWindow {
         let rate = file.processingFormat.sampleRate

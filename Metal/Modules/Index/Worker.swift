@@ -12,10 +12,6 @@ import os
 /// Single worker, short PCM windows, no audio session or playback engine changes.
 package final class Worker {
     package static let shared = Worker()
-    struct AudioWindow {
-        let samples: [Float]
-        let stereoSideEnergy: Float?
-    }
 
     enum IndexFailure: LocalizedError {
         case noProgress(String)
@@ -959,7 +955,7 @@ package final class Worker {
             for time in stride(from: checkpoint, to: duration, by: 3).prefix(reduced ? 1 : 4) {
                 guard canAnalyze else { break }
                 usedStage = true
-                let window = try autoreleasepool { try Self.decode(file, start: time) }
+                let window = try autoreleasepool { try Decode.window(file, start: time) }
                 guard let slice = MusicDSP.slice(samples: window.samples, start: time, stereo: window.stereoSideEnergy) else {
                     throw CocoaError(.fileReadCorruptFile)
                 }

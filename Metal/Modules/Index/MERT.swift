@@ -23,7 +23,7 @@ extension Worker {
         existing: [Segment]) throws -> Segment? {
         guard !neuralUnavailable, !existing.contains(where: { abs($0.start - time) < 0.08 }) else { return nil }
         return try autoreleasepool {
-            let window = try Self.decode(file, start: time)
+            let window = try Decode.window(file, start: time)
             let samples = window.samples
             guard samples.count >= 12_000 else { return nil }
             let rms = sqrt(samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count))
@@ -107,24 +107,8 @@ extension Worker {
         guard let model else { throw CocoaError(.fileReadUnknown) }
         stage(track, "MERT prediction · " + label)
         let started = ProcessInfo.processInfo.systemUptime
-        let result = try mertCalls.run(timeout: 20) { try Self.predictEmbedding(waveform, using: model) }
+        let result = try mertCalls.run(timeout: 20) { try MERT.predict(waveform, using: model) }
         diagnostics.addInference(ProcessInfo.processInfo.systemUptime - started, isTag: false)
         return result
-    }
-
-    static func predictEmbedding(_ waveform: [Float], using model: MLModel) throws -> [Float] {
-        let tensor = try MLMultiArray(shape: [1, NSNumber(value: waveform.count)], dataType: .float32)
-        let destination = tensor.dataPointer.bindMemory(to: Float.self, capacity: waveform.count)
-        waveform.withUnsafeBufferPointer { input in
-            if let start = input.baseAddress { destination.update(from: start, count: input.count) }
-        }
-        let features = try MLDictionaryFeatureProvider(dictionary: ["waveform": MLFeatureValue(multiArray: tensor)])
-        guard let output = try model.prediction(from: features).featureValue(for: "embedding")?.multiArrayValue,
-              output.count == 1536 else { throw CocoaError(.fileReadCorruptFile) }
-        let values = (0..<output.count).map { output[$0].floatValue }
-        let lower = Vectors.unit(Array(values.prefix(768)))
-        let upper = Vectors.unit(Array(values.suffix(768)))
-        guard lower.count == 768, upper.count == 768 else { throw CocoaError(.fileReadCorruptFile) }
-        return Vectors.unit(lower + upper)
     }
 }

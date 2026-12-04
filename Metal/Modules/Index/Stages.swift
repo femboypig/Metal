@@ -97,7 +97,7 @@ extension Worker {
             let to = min(duration, from + MusicSourceModel.seconds)
             let wave: [Float]
             do {
-                wave = try Self.decode(file, start: from, sampleRate: MusicSourceModel.sampleRate,
+                wave = try Decode.window(file, start: from, sampleRate: MusicSourceModel.sampleRate,
                     sampleCount: MusicSourceModel.samples).samples
             } catch {
                 diagnostics.soundSourceStatus = "PCM window unavailable: " + error.localizedDescription
@@ -144,7 +144,7 @@ extension Worker {
                     }
                     guard let pitchModel else { throw CocoaError(.fileNoSuchFile) }
                     let origin = state.checkpoint - MusicNoteDecoder.context
-                    let decoded = try Self.decode(file, start: Double(max(0, origin)) / MusicNoteDecoder.sampleRate,
+                    let decoded = try Decode.window(file, start: Double(max(0, origin)) / MusicNoteDecoder.sampleRate,
                         sampleRate: MusicNoteDecoder.sampleRate, sampleCount: MusicNoteDecoder.samplesPerWindow - max(0, -origin))
                     var samples = Array(repeating: Float(0), count: max(0, -origin)) + decoded.samples
                     samples += Array(repeating: 0, count: MusicNoteDecoder.samplesPerWindow - samples.count)

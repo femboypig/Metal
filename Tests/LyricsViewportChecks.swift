@@ -24,7 +24,7 @@ import UIKit
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller; window.makeKeyAndVisible(); self.window = window
         Task { @MainActor in
-            do { try await checks(in: controller.view); finish(true, "Lyrics viewport: generated result, automatic following, interrupted animation, manual browsing, resume, seek and cached reload passed") }
+            do { try await checkPlayback(); try await checks(in: controller.view); finish(true, "Library import and reopening, player switching and DJ cancellation, and Lyrics viewport checks passed") }
             catch { finish(false, String(describing: error)) }
         }
     }

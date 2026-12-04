@@ -29,7 +29,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      - name: Check whether Lyrics needs a simulator
+      - name: Check whether playback or Lyrics needs a simulator
         id: lyrics_viewport
         env:
           WORKFLOW_EVENT: ${{ github.event_name }}
@@ -41,9 +41,9 @@ jobs:
             echo "run=${RUN_MANUALLY:-false}" >> "$GITHUB_OUTPUT"
           elif [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]] &&
                { git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE_SHA"; } &&
-               git diff --quiet "$BASE_SHA" HEAD -- Metal/Modules/Lyrics Metal/VibeLanguageEvidence.swift Metal/Modules/Match/Settings.swift \
+               git diff --quiet "$BASE_SHA" HEAD -- Metal/Modules/Lyrics Metal/Modules/Library Metal/Modules/Player Metal/Modules/Core Metal/VibeLanguageEvidence.swift Metal/Modules/Match/Settings.swift \
                  'Metal/ViewController+Lyrics*.swift' Metal/Resources/Fonts Metal/Info.plist Metal.xcodeproj \
-                 Tests/LyricsViewportChecks.swift Tests/RunLyricsViewportChecks.sh; then
+                 Tests/Architecture/Playback.swift Tests/LyricsViewportChecks.swift Tests/RunLyricsViewportChecks.sh; then
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
