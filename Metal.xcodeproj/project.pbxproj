@@ -8,34 +8,33 @@
 
 /* Begin PBXBuildFile section */
 
-		FA0000000000000000000004 /* ViewController+Lyrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000014; };
-		F80000000000000000000002 /* ViewController+PlayerPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000012 /* ViewController+PlayerPresentation.swift */; };
+		FA0000000000000000000004 /* LyricsPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA0000000000000000000014; };
+		F80000000000000000000002 /* PlayerPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000012 /* PlayerPresentation.swift */; };
 		F70000000000000000000001 /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = F70000000000000000000011 /* Fonts */; };
-		F60000000000000000000003 /* ViewController+Pulse.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000013 /* ViewController+Pulse.swift */; };
-		F60000000000000000000001 /* PulseExperience.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000011 /* PulseExperience.swift */; };
-		F40000000000000000000002 /* ViewController+Collections.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000012 /* ViewController+Collections.swift */; };
-		F30000000000000000000002 /* ViewController+MixSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000012 /* ViewController+MixSession.swift */; };
+		F60000000000000000000003 /* Vibe.swift in Sources */ = {isa = PBXBuildFile; fileRef = F60000000000000000000013 /* Vibe.swift */; };
+		F40000000000000000000002 /* Collections.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000012 /* Collections.swift */; };
+		F30000000000000000000002 /* Continuation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000012 /* Continuation.swift */; };
 		B10000000000000000000001 /* MetalWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* MetalWidgets.swift */; };
 		B10000000000000000000002 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* Assets.xcassets */; };
 		B10000000000000000000003 /* MetalWidgetsExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* MetalWidgetsExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		A1B2C3D4E5F6000000000003 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000004 /* AppIcon.icon */; };
-		04C70D28EB9353CEAF94EB5A /* ViewController+BottomSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C794D74A945BAFB94C81CB /* ViewController+BottomSheet.swift */; };
-		04C70E9B52FD56029627DD4A /* ViewController+TableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7248444DF5125817B6D4B /* ViewController+TableView.swift */; };
-		04C72DF3F9A85B2BB4D4A129 /* InputSubmitWrapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C791FFC8FB56E8AEAB06A7 /* InputSubmitWrapper.swift */; };
-		04C73A70623B584C9196D8A9 /* ViewController+Gestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7D54A69FA52439A4CCBC3 /* ViewController+Gestures.swift */; };
-		04C7421C08465A9FA4875C44 /* BottomSheetItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7B9DF903C58FF8783CA0D /* BottomSheetItem.swift */; };
+		04C70D28EB9353CEAF94EB5A /* Sheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C794D74A945BAFB94C81CB /* Sheet.swift */; };
+		04C70E9B52FD56029627DD4A /* Rows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7248444DF5125817B6D4B /* Rows.swift */; };
+		04C72DF3F9A85B2BB4D4A129 /* Submit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C791FFC8FB56E8AEAB06A7 /* Submit.swift */; };
+		04C73A70623B584C9196D8A9 /* Gestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7D54A69FA52439A4CCBC3 /* Gestures.swift */; };
+		04C7421C08465A9FA4875C44 /* SheetItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7B9DF903C58FF8783CA0D /* SheetItem.swift */; };
 		04C749202FEFF60C00B62262 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7491F2FEFF60C00B62262 /* AppDelegate.swift */; };
 		04C749222FEFF60C00B62262 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C749212FEFF60C00B62262 /* SceneDelegate.swift */; };
-		04C749242FEFF60C00B62262 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C749232FEFF60C00B62262 /* ViewController.swift */; };
+		04C749242FEFF60C00B62262 /* Screen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C749232FEFF60C00B62262 /* Screen.swift */; };
 		04C749272FEFF60C00B62262 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 04C749252FEFF60C00B62262 /* Main.storyboard */; };
 		04C7492C2FEFF60E00B62262 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 04C7492B2FEFF60E00B62262 /* Assets.xcassets */; };
 		04C7492F2FEFF60E00B62262 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 04C7492D2FEFF60E00B62262 /* LaunchScreen.storyboard */; };
 		A1B2C3D4E5F6000000000001 /* PlaybackEvents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000002 /* PlaybackEvents.swift */; };
-		D10000000000000000000003 /* ViewController+VibeCandidates.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000013 /* ViewController+VibeCandidates.swift */; };
-		04C788C49DE35B4C95A22DD0 /* ViewController+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C756E07FB9583797B0D91A /* ViewController+Library.swift */; };
-		04C7BB17A1955B41AEF2413C /* ViewController+Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */; };
-		04C7E447828354ABA9048B92 /* ViewController+UI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7198F9E735671A38FC88E /* ViewController+UI.swift */; };
-		CA1200000000000000000003 /* ViewController+Intelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000103; };
+		D10000000000000000000003 /* Candidates.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000000000000013 /* Candidates.swift */; };
+		04C788C49DE35B4C95A22DD0 /* State.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C756E07FB9583797B0D91A /* State.swift */; };
+		04C7BB17A1955B41AEF2413C /* Playback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C76CB2BABD56EDA9449BF1 /* Playback.swift */; };
+		04C7E447828354ABA9048B92 /* Layout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C7198F9E735671A38FC88E /* Layout.swift */; };
+		CA1200000000000000000003 /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000103; };
 		CA1200000000000000000004 /* MERT95M.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000104; };
 		CA1200000000000000000005 /* MERT-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000105; };
 		CA1200000000000000000008 /* MusicTags.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = CA1200000000000000000108; };
@@ -69,6 +68,18 @@
 		42B0D6148091B75C646DE1A5 /* MatchUI in Frameworks */ = {isa = PBXBuildFile; productRef = 9BAD6B8A74984C3B4289AF4B /* MatchUI */; };
 		ECF491B9DFB9E52FE2DC919F /* Route.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71426DBA8B8CA97C76D12C3E /* Route.swift */; };
 		D8DE0428E20C6BBCC8C2DFF4 /* Container.swift in Sources */ = {isa = PBXBuildFile; fileRef = D24BC97B70FF99A2A45518E4 /* Container.swift */; };
+		08C96E8D06B515D21B442212 /* LibraryLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD6BD102488ABA471F843503 /* LibraryLayout.swift */; };
+		0CC313BBF9B5C910E1D44E26 /* PlayerLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4D1490640B23EBC11F72492 /* PlayerLayout.swift */; };
+		29A3ECABA0C433279DA9D4D5 /* Menus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 293049CE2F55BB5CAF51C865 /* Menus.swift */; };
+		8AFAA2E901EECA2F4227A817 /* QueueSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E99CAD0BF27266EE49D3C9F0 /* QueueSheet.swift */; };
+		7EF5FAEC6D83711AD7D6CCFE /* TimerActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FE73BB10DC648546D08F838 /* TimerActions.swift */; };
+		B3C1FB15EC2F5CAEF4ADA371 /* Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 119847CA870A5BC4596164F3 /* Remote.swift */; };
+		F8604D370EFC06EAED366BA6 /* Carousel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82E68965811B993639A59162 /* Carousel.swift */; };
+		E6A135ABD9B1507DFDADD7A8 /* Filters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3466636CFEFBA2BF9B55CECD /* Filters.swift */; };
+		16D2C6E4FA664B80F2D46436 /* Tracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D9B06CBAD33CB97467AE23D /* Tracks.swift */; };
+		597A8D58BA6A6C678264480E /* Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8867BBD4014D873D91AF06C /* Import.swift */; };
+		B02B934BC7A487A825BD5CD9 /* Mini.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBF792E8090175ED8A6CE0F9 /* Mini.swift */; };
+		50DEAB3A6D7BF352CD0F2B4B /* Widget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 216B78E6BDE7C6A07C1A3BA9 /* Widget.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -97,13 +108,12 @@
 
 /* Begin PBXFileReference section */
 
-		FA0000000000000000000014 /* ViewController+Lyrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Lyrics.swift"; sourceTree = "<group>"; };
-		F80000000000000000000012 /* ViewController+PlayerPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+PlayerPresentation.swift"; sourceTree = "<group>"; };
+		FA0000000000000000000014 /* LyricsPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Lyrics/LyricsPresentation.swift"; sourceTree = "<group>"; };
+		F80000000000000000000012 /* PlayerPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/PlayerPresentation.swift"; sourceTree = "<group>"; };
 		F70000000000000000000011 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "Resources/Fonts"; sourceTree = "<group>"; };
-		F60000000000000000000013 /* ViewController+Pulse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Pulse.swift"; sourceTree = "<group>"; };
-		F60000000000000000000011 /* PulseExperience.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PulseExperience.swift"; sourceTree = "<group>"; };
-		F40000000000000000000012 /* ViewController+Collections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Collections.swift"; sourceTree = "<group>"; };
-		F30000000000000000000012 /* ViewController+MixSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+MixSession.swift"; sourceTree = "<group>"; };
+		F60000000000000000000013 /* Vibe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Match/Vibe.swift"; sourceTree = "<group>"; };
+		F40000000000000000000012 /* Collections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Library/Collections.swift"; sourceTree = "<group>"; };
+		F30000000000000000000012 /* Continuation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Match/Continuation.swift"; sourceTree = "<group>"; };
 		B10000000000000000000011 /* MetalWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalWidgets.swift; sourceTree = "<group>"; };
 		B10000000000000000000012 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -111,25 +121,25 @@
 		B10000000000000000000015 /* MetalWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MetalWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D4E5F6000000000004 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = "Resources/AppIcon.icon"; sourceTree = "<group>"; };
 		04157E5330246C69006395B8 /* Metal.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Metal.entitlements; sourceTree = "<group>"; };
-		04C7198F9E735671A38FC88E /* ViewController+UI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+UI.swift"; sourceTree = "<group>"; };
-		04C7248444DF5125817B6D4B /* ViewController+TableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+TableView.swift"; sourceTree = "<group>"; };
+		04C7198F9E735671A38FC88E /* Layout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/UI/Layout.swift"; sourceTree = "<group>"; };
+		04C7248444DF5125817B6D4B /* Rows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Library/Rows.swift"; sourceTree = "<group>"; };
 		04C7491C2FEFF60C00B62262 /* Metal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Metal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		04C7491F2FEFF60C00B62262 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/AppDelegate.swift"; sourceTree = "<group>"; };
 		04C749212FEFF60C00B62262 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/SceneDelegate.swift"; sourceTree = "<group>"; };
-		04C749232FEFF60C00B62262 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
+		04C749232FEFF60C00B62262 /* Screen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Screen.swift"; sourceTree = "<group>"; };
 		04C749262FEFF60C00B62262 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		04C7492B2FEFF60E00B62262 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		04C7492E2FEFF60E00B62262 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		04C749302FEFF60E00B62262 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		04C756E07FB9583797B0D91A /* ViewController+Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Library.swift"; sourceTree = "<group>"; };
+		04C756E07FB9583797B0D91A /* State.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Library/State.swift"; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000002 /* PlaybackEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/PlaybackEvents.swift"; sourceTree = "<group>"; };
-		D10000000000000000000013 /* ViewController+VibeCandidates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+VibeCandidates.swift"; sourceTree = "<group>"; };
-		04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Playback.swift"; sourceTree = "<group>"; };
-		04C791FFC8FB56E8AEAB06A7 /* InputSubmitWrapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSubmitWrapper.swift; sourceTree = "<group>"; };
-		04C794D74A945BAFB94C81CB /* ViewController+BottomSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+BottomSheet.swift"; sourceTree = "<group>"; };
-		04C7B9DF903C58FF8783CA0D /* BottomSheetItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottomSheetItem.swift; sourceTree = "<group>"; };
-		04C7D54A69FA52439A4CCBC3 /* ViewController+Gestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Gestures.swift"; sourceTree = "<group>"; };
-		CA1200000000000000000103 /* ViewController+Intelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ViewController+Intelligence.swift"; sourceTree = "<group>"; };
+		D10000000000000000000013 /* Candidates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Match/Candidates.swift"; sourceTree = "<group>"; };
+		04C76CB2BABD56EDA9449BF1 /* Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/Playback.swift"; sourceTree = "<group>"; };
+		04C791FFC8FB56E8AEAB06A7 /* Submit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/UI/Submit.swift"; sourceTree = "<group>"; };
+		04C794D74A945BAFB94C81CB /* Sheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/UI/Sheet.swift"; sourceTree = "<group>"; };
+		04C7B9DF903C58FF8783CA0D /* SheetItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/UI/SheetItem.swift"; sourceTree = "<group>"; };
+		04C7D54A69FA52439A4CCBC3 /* Gestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/UI/Gestures.swift"; sourceTree = "<group>"; };
+		CA1200000000000000000103 /* Catalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Index/Catalog.swift"; sourceTree = "<group>"; };
 		CA1200000000000000000104 /* MERT95M.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = "Resources/Models/MERT95M.mlpackage"; sourceTree = "<group>"; };
 		CA1200000000000000000105 /* MERT-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Resources/Licenses/MERT-NOTICE.txt"; sourceTree = "<group>"; };
 		CA1200000000000000000108 /* MusicTags.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = "Resources/Models/MusicTags.mlpackage"; sourceTree = "<group>"; };
@@ -151,6 +161,18 @@
 		CA1600000000000000000105 /* VocalBenchmark.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Resources/Data/VocalBenchmark.json"; sourceTree = "<group>"; };
 		71426DBA8B8CA97C76D12C3E /* Route.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Route.swift"; sourceTree = "<group>"; };
 		D24BC97B70FF99A2A45518E4 /* Container.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Container.swift"; sourceTree = "<group>"; };
+		AD6BD102488ABA471F843503 /* LibraryLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Library/LibraryLayout.swift"; sourceTree = "<group>"; };
+		D4D1490640B23EBC11F72492 /* PlayerLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/PlayerLayout.swift"; sourceTree = "<group>"; };
+		293049CE2F55BB5CAF51C865 /* Menus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Library/Menus.swift"; sourceTree = "<group>"; };
+		E99CAD0BF27266EE49D3C9F0 /* QueueSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/QueueSheet.swift"; sourceTree = "<group>"; };
+		9FE73BB10DC648546D08F838 /* TimerActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/TimerActions.swift"; sourceTree = "<group>"; };
+		119847CA870A5BC4596164F3 /* Remote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/Remote.swift"; sourceTree = "<group>"; };
+		82E68965811B993639A59162 /* Carousel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/Carousel.swift"; sourceTree = "<group>"; };
+		3466636CFEFBA2BF9B55CECD /* Filters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Library/Filters.swift"; sourceTree = "<group>"; };
+		5D9B06CBAD33CB97467AE23D /* Tracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Library/Tracks.swift"; sourceTree = "<group>"; };
+		F8867BBD4014D873D91AF06C /* Import.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Library/Import.swift"; sourceTree = "<group>"; };
+		FBF792E8090175ED8A6CE0F9 /* Mini.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/Mini.swift"; sourceTree = "<group>"; };
+		216B78E6BDE7C6A07C1A3BA9 /* Widget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Widget.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -207,11 +229,10 @@
 				A1B2C3D4E5F6000000000004 /* AppIcon.icon */,
 				04157E5330246C69006395B8 /* Metal.entitlements */,
 				A1B2C3D4E5F6000000000002 /* PlaybackEvents.swift */,
-				F60000000000000000000013 /* ViewController+Pulse.swift */,
-				F80000000000000000000012 /* ViewController+PlayerPresentation.swift */,
-				FA0000000000000000000014 /* ViewController+Lyrics.swift */,
-				F60000000000000000000011 /* PulseExperience.swift */,
-				CA1200000000000000000103 /* ViewController+Intelligence.swift */,
+				F60000000000000000000013 /* Vibe.swift */,
+				F80000000000000000000012 /* PlayerPresentation.swift */,
+				FA0000000000000000000014 /* LyricsPresentation.swift */,
+				CA1200000000000000000103 /* Catalog.swift */,
 				CA1200000000000000000109 /* MusicTags.json */,
 				CA120000000000000000010C /* LyricVocabulary.txt */,
 				CA120000000000000000010B /* LyricEncoder.mlpackage */,
@@ -232,22 +253,34 @@
 				CA1200000000000000000104 /* MERT95M.mlpackage */,
 				CA1200000000000000000105 /* MERT-NOTICE.txt */,
 				F70000000000000000000011 /* Fonts */,
-				F40000000000000000000012 /* ViewController+Collections.swift */,
-				F30000000000000000000012 /* ViewController+MixSession.swift */,
-				D10000000000000000000013 /* ViewController+VibeCandidates.swift */,
-				04C7B9DF903C58FF8783CA0D /* BottomSheetItem.swift */,
-				04C791FFC8FB56E8AEAB06A7 /* InputSubmitWrapper.swift */,
-				04C7198F9E735671A38FC88E /* ViewController+UI.swift */,
-				04C76CB2BABD56EDA9449BF1 /* ViewController+Playback.swift */,
-				04C756E07FB9583797B0D91A /* ViewController+Library.swift */,
-				04C794D74A945BAFB94C81CB /* ViewController+BottomSheet.swift */,
-				04C7248444DF5125817B6D4B /* ViewController+TableView.swift */,
-				04C7D54A69FA52439A4CCBC3 /* ViewController+Gestures.swift */,
+				F40000000000000000000012 /* Collections.swift */,
+				F30000000000000000000012 /* Continuation.swift */,
+				D10000000000000000000013 /* Candidates.swift */,
+				04C7B9DF903C58FF8783CA0D /* SheetItem.swift */,
+				04C791FFC8FB56E8AEAB06A7 /* Submit.swift */,
+				04C7198F9E735671A38FC88E /* Layout.swift */,
+				04C76CB2BABD56EDA9449BF1 /* Playback.swift */,
+				04C756E07FB9583797B0D91A /* State.swift */,
+				04C794D74A945BAFB94C81CB /* Sheet.swift */,
+				04C7248444DF5125817B6D4B /* Rows.swift */,
+				04C7D54A69FA52439A4CCBC3 /* Gestures.swift */,
 				04C7491F2FEFF60C00B62262 /* AppDelegate.swift */,
 				71426DBA8B8CA97C76D12C3E /* Route.swift */,
+				216B78E6BDE7C6A07C1A3BA9 /* Widget.swift */,
+				FBF792E8090175ED8A6CE0F9 /* Mini.swift */,
+				F8867BBD4014D873D91AF06C /* Import.swift */,
+				5D9B06CBAD33CB97467AE23D /* Tracks.swift */,
+				3466636CFEFBA2BF9B55CECD /* Filters.swift */,
+				82E68965811B993639A59162 /* Carousel.swift */,
+				119847CA870A5BC4596164F3 /* Remote.swift */,
+				9FE73BB10DC648546D08F838 /* TimerActions.swift */,
+				E99CAD0BF27266EE49D3C9F0 /* QueueSheet.swift */,
+				293049CE2F55BB5CAF51C865 /* Menus.swift */,
+				D4D1490640B23EBC11F72492 /* PlayerLayout.swift */,
+				AD6BD102488ABA471F843503 /* LibraryLayout.swift */,
 				D24BC97B70FF99A2A45518E4 /* Container.swift */,
 				04C749212FEFF60C00B62262 /* SceneDelegate.swift */,
-				04C749232FEFF60C00B62262 /* ViewController.swift */,
+				04C749232FEFF60C00B62262 /* Screen.swift */,
 				04C749252FEFF60C00B62262 /* Main.storyboard */,
 				04C7492B2FEFF60E00B62262 /* Assets.xcassets */,
 				04C7492D2FEFF60E00B62262 /* LaunchScreen.storyboard */,
@@ -429,31 +462,42 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1B2C3D4E5F6000000000001 /* PlaybackEvents.swift in Sources */,
-				F60000000000000000000003 /* ViewController+Pulse.swift in Sources */,
-				F80000000000000000000002 /* ViewController+PlayerPresentation.swift in Sources */,
-				FA0000000000000000000004 /* ViewController+Lyrics.swift in Sources */,
-				F60000000000000000000001 /* PulseExperience.swift in Sources */,
-				CA1200000000000000000003 /* ViewController+Intelligence.swift in Sources */,
+				F60000000000000000000003 /* Vibe.swift in Sources */,
+				F80000000000000000000002 /* PlayerPresentation.swift in Sources */,
+				FA0000000000000000000004 /* LyricsPresentation.swift in Sources */,
+				CA1200000000000000000003 /* Catalog.swift in Sources */,
 				CA1200000000000000000004 /* MERT95M.mlpackage in Sources */,
 				CA1200000000000000000008 /* MusicTags.mlpackage in Sources */,
 				CA120000000000000000000B /* LyricEncoder.mlpackage in Sources */,
 				CA130000000000000000000E /* BasicPitch.mlpackage in Sources */,
 				CA1400000000000000000002 /* YAMNet.mlpackage in Sources */,
 				CA1600000000000000000002 /* OpenUnmixVocals.mlpackage in Sources */,
-				F40000000000000000000002 /* ViewController+Collections.swift in Sources */,
-				F30000000000000000000002 /* ViewController+MixSession.swift in Sources */,
-				D10000000000000000000003 /* ViewController+VibeCandidates.swift in Sources */,
-				04C7421C08465A9FA4875C44 /* BottomSheetItem.swift in Sources */,
-				04C72DF3F9A85B2BB4D4A129 /* InputSubmitWrapper.swift in Sources */,
-				04C7E447828354ABA9048B92 /* ViewController+UI.swift in Sources */,
-				04C7BB17A1955B41AEF2413C /* ViewController+Playback.swift in Sources */,
-				04C788C49DE35B4C95A22DD0 /* ViewController+Library.swift in Sources */,
-				04C70D28EB9353CEAF94EB5A /* ViewController+BottomSheet.swift in Sources */,
-				04C70E9B52FD56029627DD4A /* ViewController+TableView.swift in Sources */,
-				04C73A70623B584C9196D8A9 /* ViewController+Gestures.swift in Sources */,
-				04C749242FEFF60C00B62262 /* ViewController.swift in Sources */,
+				F40000000000000000000002 /* Collections.swift in Sources */,
+				F30000000000000000000002 /* Continuation.swift in Sources */,
+				D10000000000000000000003 /* Candidates.swift in Sources */,
+				04C7421C08465A9FA4875C44 /* SheetItem.swift in Sources */,
+				04C72DF3F9A85B2BB4D4A129 /* Submit.swift in Sources */,
+				04C7E447828354ABA9048B92 /* Layout.swift in Sources */,
+				04C7BB17A1955B41AEF2413C /* Playback.swift in Sources */,
+				04C788C49DE35B4C95A22DD0 /* State.swift in Sources */,
+				04C70D28EB9353CEAF94EB5A /* Sheet.swift in Sources */,
+				04C70E9B52FD56029627DD4A /* Rows.swift in Sources */,
+				04C73A70623B584C9196D8A9 /* Gestures.swift in Sources */,
+				04C749242FEFF60C00B62262 /* Screen.swift in Sources */,
 				04C749202FEFF60C00B62262 /* AppDelegate.swift in Sources */,
 				ECF491B9DFB9E52FE2DC919F /* Route.swift in Sources */,
+				50DEAB3A6D7BF352CD0F2B4B /* Widget.swift in Sources */,
+				B02B934BC7A487A825BD5CD9 /* Mini.swift in Sources */,
+				597A8D58BA6A6C678264480E /* Import.swift in Sources */,
+				16D2C6E4FA664B80F2D46436 /* Tracks.swift in Sources */,
+				E6A135ABD9B1507DFDADD7A8 /* Filters.swift in Sources */,
+				F8604D370EFC06EAED366BA6 /* Carousel.swift in Sources */,
+				B3C1FB15EC2F5CAEF4ADA371 /* Remote.swift in Sources */,
+				7EF5FAEC6D83711AD7D6CCFE /* TimerActions.swift in Sources */,
+				8AFAA2E901EECA2F4227A817 /* QueueSheet.swift in Sources */,
+				29A3ECABA0C433279DA9D4D5 /* Menus.swift in Sources */,
+				0CC313BBF9B5C910E1D44E26 /* PlayerLayout.swift in Sources */,
+				08C96E8D06B515D21B442212 /* LibraryLayout.swift in Sources */,
 				D8DE0428E20C6BBCC8C2DFF4 /* Container.swift in Sources */,
 				04C749222FEFF60C00B62262 /* SceneDelegate.swift in Sources */,
 			);

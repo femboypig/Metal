@@ -1,3 +1,4 @@
+import Design
 import Library
 #if canImport(Core)
 import Core
@@ -109,7 +110,7 @@ extension ViewController {
         label.textAlignment = .center
         label.font = .preferredFont(forTextStyle: .subheadline)
         label.adjustsFontForContentSizeCategory = true
-        label.textColor = secondaryTextColor()
+        label.textColor = Theme.secondaryText
         tableView.backgroundView = label
     }
 

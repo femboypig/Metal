@@ -3,7 +3,6 @@ import Match
 import Library
 import Core
 //
-//  ViewController+VibeCandidates.swift
 //  Metal
 //
 

@@ -6,7 +6,6 @@ import Library
 import Core
 #endif
 //
-//  ViewController+Gestures.swift
 //  Metal
 //
 

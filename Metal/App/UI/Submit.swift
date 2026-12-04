@@ -1,5 +1,4 @@
 //
-//  InputSubmitWrapper.swift
 //  Metal
 //
 

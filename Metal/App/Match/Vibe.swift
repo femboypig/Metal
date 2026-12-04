@@ -168,12 +168,12 @@ extension ViewController {
         becomeFirstResponder()
     }
 
-    var pulseHeroState: PulseHeroState {
+    var pulseHeroState: MatchUI.Status {
         let queue = currentQueue
         let restorableTrack = playback.index.map {
             queue.indices.contains($0) && queue[$0].url.lastPathComponent == persistedSettings.lastTrackFile
         } ?? false
-        return PulseHeroState(hasPlayer: playback.audio != nil || restorableTrack, isVibe: playback.source == .pulseVibe,
+        return MatchUI.Status(hasPlayer: playback.audio != nil || restorableTrack, isVibe: playback.source == .pulseVibe,
             isPlaying: playback.audio?.isPlaying == true, hasTracks: !library.tracks.isEmpty)
     }
 
@@ -185,8 +185,8 @@ extension ViewController {
         pulsePlayButton?.isEnabled = state.isEnabled
     }
 
-    var pulseDrawerGeometry: LibraryDrawerGeometry {
-        LibraryDrawerGeometry(safeTop: Double(page1.safeAreaInsets.top),
+    var pulseDrawerGeometry: DrawerGeometry {
+        DrawerGeometry(safeTop: Double(page1.safeAreaInsets.top),
             safeBottom: Double(page1.safeAreaInsets.bottom), containerHeight: Double(page1.bounds.height))
     }
 
@@ -212,7 +212,7 @@ extension ViewController {
             libraryTopConstraint.isActive = true
         }
         libraryTopConstraint.constant = geometry.top(progress: Double(libraryCollapse)) - Double(page1.safeAreaInsets.top)
-        let expandedSearchTop = CGFloat(geometry.expandedTop + LibraryDrawerGeometry.searchOverscan)
+        let expandedSearchTop = CGFloat(geometry.expandedTop + DrawerGeometry.searchOverscan)
         libraryTableHeightConstraint.constant = max(1, CGFloat(geometry.miniPlayerTop) - 10 - expandedSearchTop - 32)
         let compact = geometry.travel < 200
         if pulseTitleLabel.isHidden != compact {
@@ -284,7 +284,7 @@ extension ViewController {
         libraryMotionTime = link.timestamp
         // Critically damped; no overshoot, model/presentation-frame mismatch or
         // separate shader easing. Every visual follows this one progress value.
-        let next = LibraryDrawerMotion.step(position: Double(libraryCollapse),
+        let next = DrawerMotion.step(position: Double(libraryCollapse),
             velocity: Double(libraryMotionVelocity), target: Double(libraryMotionTarget), delta: Double(dt))
         libraryMotionVelocity = CGFloat(next.velocity)
         libraryCollapse = CGFloat(next.position)
@@ -348,7 +348,7 @@ extension ViewController {
            let a = library.tracks.first(where: { $0.url == aURL }), let b = library.tracks.first(where: { $0.url == bURL }) {
             let sum = sources.reduce(Float(0)) { $0 + $1.weight }
             let fraction = sum > 0 ? CGFloat(sources.last!.weight / sum) : 0
-            myWaveView.setThemeColor(interpolateColor(from: pulseColor(for: a), to: pulseColor(for: b), progress: fraction))
+            myWaveView.setThemeColor(Theme.interpolate(from: pulseColor(for: a), to: pulseColor(for: b), progress: fraction))
         }
         if players.count == 1, let url = players[0].url, let track = library.tracks.first(where: { $0.url == url }) {
             myWaveView.setThemeColor(pulseColor(for: track))

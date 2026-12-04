@@ -1,7 +1,7 @@
+import Design
 import Player
 import Library
 //
-//  ViewController+TableView.swift
 //  Metal
 //
 
@@ -10,7 +10,7 @@ import UIKit
 extension ViewController {
 
     var trackCellStyle: TrackCell.Style {
-        .init(primary: primaryTextColor(), secondary: secondaryTextColor(), border: cardBorderColor())
+        .init(primary: Theme.text, secondary: Theme.secondaryText, border: Theme.border)
     }
 
     // MARK: - UITableViewDataSource

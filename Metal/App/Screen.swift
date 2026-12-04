@@ -11,7 +11,6 @@ import Core
 #endif
 import Bridge
 //
-//  ViewController.swift
 //  Metal
 //
 //  Created by Mac on 27.06.2026.
@@ -317,8 +316,8 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         super.traitCollectionDidChange(previousTraitCollection)
         if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
             guard isViewLoaded else { return }
-            view.backgroundColor = primaryBackgroundColor()
-            page1?.backgroundColor = primaryBackgroundColor()
+            view.backgroundColor = Theme.background
+            page1?.backgroundColor = Theme.background
             tableView?.reloadData()
             updateCardBorders()
             updateTableGradientMaskFrame()

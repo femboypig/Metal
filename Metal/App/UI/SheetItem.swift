@@ -1,5 +1,4 @@
 //
-//  BottomSheetItem.swift
 //  Metal
 //
 
