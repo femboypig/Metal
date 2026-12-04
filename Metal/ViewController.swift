@@ -62,6 +62,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     private let app = Container()
     var match: Match.Engine { app.match }
     var pulseLyricEvidence: [String: LanguageEvidence] = [:]
+    var customizeQueueTask: Task<Void, Never>?
     var pulseLanguageTask: Task<Void, Never>?
     let pulseAudioSampler = PulseAudioSampler()
     var pulseSamplePending = false
@@ -201,6 +202,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     
     deinit {
         lyricsSyncTask?.cancel()
+        customizeQueueTask?.cancel()
         pulseLanguageTask?.cancel()
         intelligenceLyricTask?.cancel()
         intelligenceLyricRestore?.cancel()

@@ -30,11 +30,11 @@ package actor LanguageIndex {
         return evidence
     }
 
-    package func catalog(_ urls: [URL]) async throws -> [String: LanguageEvidence] {
+    package func scan(_ urls: [URL], receive: @MainActor @Sendable ([String: LanguageEvidence]) -> Void) async throws {
         let store = LyricsService.shared.store
         let hasSavedLyrics = (try? FileManager.default.contentsOfDirectory(atPath: store.directory.path))?
             .contains { $0.count == 69 && $0.hasSuffix(".json") } == true
-        var results: [String: LanguageEvidence] = [:]
+        var batch: [String: LanguageEvidence] = [:]
         var changed = false
         defer { if changed { LocalStateFiles.save(entries, at: file) } }
         for url in urls {
@@ -43,23 +43,28 @@ package actor LanguageIndex {
             guard signature.fileSize >= 0 else { continue }
             let name = url.lastPathComponent
             if let cached = entries[name], cached.matches(signature) {
-                results[name] = cached.evidence
-                continue
-            }
-            let document: LyricsDocument?
-            if hasSavedLyrics, let id = try? LyricsService.identity(url), let saved = await store.resolved(id) {
-                document = saved
+                batch[name] = cached.evidence
             } else {
+                let document: LyricsDocument?
+                if hasSavedLyrics, let id = try? LyricsService.identity(url), let saved = await store.resolved(id) {
+                    document = saved
+                } else {
+                    try Task.checkCancellation()
+                    document = LyricsService.embeddedDocument(url)
+                }
                 try Task.checkCancellation()
-                document = LyricsService.embeddedDocument(url)
+                let evidence = entries[name].flatMap { $0.matches(signature) ? $0.evidence : nil }
+                    ?? LanguageEvidence.classify(document)
+                entries[name] = Entry(bytes: signature.fileSize, date: signature.modificationDate, evidence: evidence)
+                batch[name] = evidence
+                changed = true
             }
-            try Task.checkCancellation()
-            let evidence = entries[name].flatMap { $0.matches(signature) ? $0.evidence : nil }
-                ?? LanguageEvidence.classify(document)
-            entries[name] = Entry(bytes: signature.fileSize, date: signature.modificationDate, evidence: evidence)
-            results[name] = evidence
-            changed = true
+            if batch.count >= 12 {
+                await receive(batch)
+                batch.removeAll(keepingCapacity: true)
+            }
         }
-        return results
+        try Task.checkCancellation()
+        if !batch.isEmpty { await receive(batch) }
     }
 }

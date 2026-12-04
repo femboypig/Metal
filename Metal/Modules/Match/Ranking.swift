@@ -223,10 +223,11 @@ package struct Ranking {
         }
     }
 
-    private func moodScore(_ mood: Mood, candidate: Candidate) -> Double? {
+    package static func moodAdjustment(_ mood: Mood, candidate: Candidate,
+                                       analysis: Analysis?, thresholds: [String: Double]) -> Double? {
         let id = mood.descriptorID
         if candidate.explicitMoodLabels.contains(id) { return 1 }
-        guard let threshold = moodThresholds[id], let tag = analyses[candidate.id]?.tags?.first(where: { $0.id == id }),
+        guard let threshold = thresholds[id], let tag = analysis?.tags?.first(where: { $0.id == id }),
               let confidence = tag.confidence else { return nil }
         return mood.boost(score: Double(tag.value), threshold: threshold, reliability: Double(confidence))
     }
@@ -251,7 +252,8 @@ package struct Ranking {
         var moodMatches: [String: Double] = [:]
         if let selectedMood {
             for candidate in candidates where admits(candidate) && !reserved.contains(candidate.id) {
-                if let score = moodScore(selectedMood, candidate: candidate) {
+                if let score = Self.moodAdjustment(selectedMood, candidate: candidate,
+                    analysis: analyses[candidate.id], thresholds: moodThresholds) {
                     moodMatches[candidate.id] = score
                 }
             }

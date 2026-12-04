@@ -2,143 +2,116 @@
 import SwiftUI
 import Match
 import Core
+import Audio
 
 package struct Customize: View {
-    @State var activity: Activity?
-    @State var character: Mode
-    @State var language: TrackLanguage?
+    @State private var character: Mode
+    @State private var settings: Settings
     let close: () -> Void
-    let apply: (Mode, Settings) async -> Void
-    @State private var applyTask: Task<Void, Never>?
+    let change: (Mode, Settings) -> Void
     @ScaledMetric(relativeTo: .title2) private var titleSize = 29.0
-    @ScaledMetric(relativeTo: .body) private var cardHeight = 105.0
+    @ScaledMetric(relativeTo: .body) private var cardHeight = 114.0
 
-    private let ink = Color(red: 0.065, green: 0.051, blue: 0.072)
-    private let pink = Color(red: 0.93, green: 0.76, blue: 0.96)
-
-    package init(activity: Activity?, character: Mode, language: TrackLanguage?,
-         close: @escaping () -> Void, apply: @escaping (Mode, Settings) async -> Void) {
-        _activity = State(initialValue: activity)
+    package init(character: Mode, settings: Settings,
+                 close: @escaping () -> Void, change: @escaping (Mode, Settings) -> Void) {
         _character = State(initialValue: character)
-        _language = State(initialValue: language)
+        _settings = State(initialValue: settings)
         self.close = close
-        self.apply = apply
+        self.change = change
     }
 
     package var body: some View {
-        VStack(spacing: 0) {
+        GeometryReader { proxy in
             ScrollView {
-                VStack {
-                    VStack(spacing: 25) {
-                        header
-                        section("Activity") {
-                            HStack(spacing: 9) {
-                                ForEach(Activity.allCases, id: \.self) { value in
-                                    pill(value.rawValue, symbol: activityIcon(value), selected: activity == value) {
-                                        activity = activity == value ? nil : value
-                                    }
-                                }
-                            }
-                        }
-                        section("Character") {
-                            HStack(spacing: 8) {
-                                characterCard(.favorites, title: "Favorite", emblem: .heart)
-                                characterCard(.discover, title: "Unfamiliar", emblem: .star)
-                                characterCard(.rediscover, title: "Rediscover", emblem: .bolt)
-                            }
-                        }
-                        section("Language") {
-                            HStack(spacing: 9) {
-                                ForEach(TrackLanguage.allCases, id: \.self) { value in
-                                    pill(value.rawValue, selected: language == value) {
-                                        language = language == value ? nil : value
-                                    }
+                VStack(spacing: 21) {
+                    Text("Customize Your Vibe")
+                        .font(.custom("Georgia-Bold", size: titleSize, relativeTo: .title2))
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.horizontal, 12)
+                    section("by activity") {
+                        HStack(spacing: 8) {
+                            ForEach(Activity.allCases, id: \.self) { value in
+                                pill(value.rawValue, symbol: activityIcon(value), selected: settings.activity == value) {
+                                    settings.activity = settings.activity == value ? nil : value
+                                    change(character, settings)
                                 }
                             }
                         }
                     }
-                    .padding(.top, 40)
-                    .padding(.bottom, 30)
-                    .frame(maxWidth: 450)
-                    .padding(.horizontal, 22)
+                    section("by character") {
+                        HStack(spacing: 8) {
+                            characterCard(.favorites, title: "Favorite", emblem: .heart)
+                            characterCard(.discover, title: "Unfamiliar", emblem: .star)
+                            characterCard(.rediscover, title: "Rediscover", emblem: .bolt)
+                        }
+                    }
+                    section("by mood") {
+                        HStack(spacing: 5) {
+                            ForEach(Mood.allCases, id: \.self) { mood in
+                                moodButton(mood)
+                            }
+                        }
+                    }
+                    section("by language") {
+                        HStack(spacing: 8) {
+                            ForEach(TrackLanguage.allCases, id: \.self) { value in
+                                pill(value.rawValue, selected: settings.language == value) {
+                                    settings.language = settings.language == value ? nil : value
+                                    change(character, settings)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        character = .forYou
+                        settings = Settings()
+                        change(character, settings)
+                    } label: {
+                        Text("Reset")
+                            .font(.system(.subheadline, design: .rounded).weight(.bold))
+                            .foregroundStyle(Color(uiColor: .systemBackground))
+                            .frame(maxWidth: .infinity, minHeight: 47)
+                            .background(Capsule().fill(Color.primary))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 12)
                 }
+                .padding(.top, 47)
+                .padding(.bottom, 14)
+                .frame(maxWidth: 450, minHeight: proxy.size.height, alignment: .top)
+                .padding(.horizontal, 17)
+                .frame(maxWidth: .infinity)
             }
-            Button {
-                let draft = Settings(activity: activity, language: language)
-                let selected = character
-                applyTask = Task { @MainActor in
-                    await apply(selected, draft)
-                    if !Task.isCancelled { applyTask = nil }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    if applyTask != nil { ProgressView().tint(ink) }
-                    Text(applyTask == nil ? "Apply" : "Checking lyrics…")
-                        .font(.system(.headline, design: .default))
-                }
-                .foregroundColor(ink)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(Capsule().fill(LinearGradient(colors: [
-                    Color(red: 0.93, green: 0.90, blue: 0.95),
-                    Color(red: 0.78, green: 0.74, blue: 0.82)
-                ], startPoint: .top, endPoint: .bottom)))
-                .overlay(Capsule().strokeBorder(.white.opacity(0.55), lineWidth: 0.7))
+            .overlay(alignment: .topTrailing) {
+                closeButton.padding(.top, 4).padding(.trailing, 12)
             }
-            .buttonStyle(.plain)
-            .disabled(applyTask != nil)
-            .frame(maxWidth: 430)
-            .padding(.horizontal, 32)
-            .padding(.top, 12)
-            .padding(.bottom, 15)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.09, green: 0.075, blue: 0.10), ink, .black.opacity(0.94)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing)
-                RadialGradient(colors: [Color(red: 0.29, green: 0.12, blue: 0.27).opacity(0.52), .clear],
-                    center: UnitPoint(x: 0.52, y: 0.37), startRadius: 2, endRadius: 255)
-                RadialGradient(colors: [Color(red: 0.25, green: 0.13, blue: 0.28).opacity(0.32), .clear],
-                    center: .bottom, startRadius: 8, endRadius: 195)
-            }.ignoresSafeArea()
-        }
-        .overlay(alignment: .topTrailing) {
-            Button(action: close) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 29, height: 29)
-                    .background(Circle().fill(.white.opacity(0.10)))
-                    .overlay(Circle().strokeBorder(.white.opacity(0.11), lineWidth: 1))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
-            .padding(.top, 6)
-            .padding(.trailing, 10)
-        }
-        .preferredColorScheme(.dark)
-        .onDisappear { applyTask?.cancel() }
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
     }
 
-    private var header: some View {
-        Text("Customize Your Vibe")
-            .font(.custom("Georgia-Bold", size: titleSize, relativeTo: .title2))
-            .foregroundColor(.white)
-            .multilineTextAlignment(.center)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 1)
+    private var closeButton: some View {
+        let button = Button(action: close) {
+            Image(systemName: "xmark")
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 23, height: 23)
+        }
+        .buttonBorderShape(.circle)
+        .accessibilityLabel("Close")
+        return Group {
+            if #available(iOS 26, *) { button.buttonStyle(.glass) }
+            else { button.buttonStyle(.bordered) }
+        }
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 11) {
+        VStack(spacing: 9) {
             Text(title)
-                .font(.system(.subheadline))
-                .foregroundColor(Color(red: 0.73, green: 0.67, blue: 0.75))
+                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                .foregroundStyle(.secondary)
                 .accessibilityAddTraits(.isHeader)
-            content().disabled(applyTask != nil)
+            content()
         }
     }
 
@@ -152,14 +125,14 @@ package struct Customize: View {
 
     private func pill(_ title: String, symbol: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 if let symbol { Image(systemName: symbol).accessibilityHidden(true) }
                 Text(title)
             }
-            .font(.system(.footnote, design: .default).weight(.medium))
-            .foregroundColor(.white)
+            .font(.system(.footnote, design: .rounded).weight(.semibold))
+            .foregroundStyle(Color.primary)
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 42)
             .background { surface(Capsule(), selected: selected) }
         }
         .buttonStyle(.plain)
@@ -170,30 +143,59 @@ package struct Customize: View {
         let selected = character == vibe
         return Button {
             character = selected ? .forYou : vibe
+            change(character, settings)
         } label: {
             VStack(spacing: 7) {
                 VibeEmblem(kind: emblem)
-                    .frame(width: 50, height: 50)
+                    .frame(width: 55, height: 55)
                     .accessibilityHidden(true)
                 Text(title)
-                    .font(.system(.footnote, design: .default).weight(.medium))
+                    .font(.system(.footnote, design: .rounded).weight(.semibold))
                     .multilineTextAlignment(.center)
-                    .foregroundColor(.white)
+                    .foregroundStyle(Color.primary)
             }
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: cardHeight)
-            .background { surface(RoundedRectangle(cornerRadius: 16, style: .continuous), selected: selected) }
+            .background { surface(RoundedRectangle(cornerRadius: 19, style: .continuous), selected: selected) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func moodButton(_ mood: Mood) -> some View {
+        let color: Color
+        switch mood {
+        case .energetic: color = Color(red: 0.99, green: 0.45, blue: 0.15)
+        case .cheerful: color = Color(red: 0.46, green: 0.75, blue: 0.20)
+        case .calm: color = Color(red: 0.17, green: 0.71, blue: 0.84)
+        case .sad: color = Color(red: 0.24, green: 0.35, blue: 0.90)
+        }
+        let selected = settings.mood == mood
+        return Button {
+            settings.mood = selected ? nil : mood
+            change(character, settings)
+        } label: {
+            VStack(spacing: 6) {
+                Circle()
+                    .fill(color)
+                    .padding(4)
+                    .overlay(Circle().strokeBorder(selected ? Color.primary : .clear, lineWidth: 1.5))
+                    .frame(width: 45, height: 45)
+                Text(mood.rawValue)
+                    .font(.system(.caption2, design: .rounded).weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func surface<S: InsettableShape>(_ shape: S, selected: Bool) -> some View {
-        shape.fill(LinearGradient(colors: selected ? [
-            Color(red: 0.24, green: 0.15, blue: 0.28), Color(red: 0.14, green: 0.09, blue: 0.17)
-        ] : [.white.opacity(0.083), .white.opacity(0.043)], startPoint: .top, endPoint: .bottom))
-        .overlay(shape.strokeBorder(selected ? pink : .white.opacity(0.045), lineWidth: selected ? 1.6 : 1))
-        .shadow(color: selected ? pink.opacity(0.36) : .clear, radius: 5)
+        shape.fill(Color(uiColor: selected ? .tertiarySystemFill : .quaternarySystemFill))
+            .overlay(shape.strokeBorder(selected ? Color.primary.opacity(0.75) : .clear, lineWidth: 1.25))
     }
 }
 
@@ -212,15 +214,15 @@ private struct VibeEmblem: View {
             switch kind {
             case .heart:
                 colors = [Color(red: 1, green: 0.42, blue: 0.32), .red, Color(red: 0.45, green: 0.015, blue: 0.08)]
-                points = [(5, 25), (7, 11), (13, 5), (21, 5), (26, 13), (31, 5), (41, 5), (47, 11), (47, 20), (41, 29), (29, 37), (25, 48), (21, 34), (11, 28)]
+                points = [(4, 25), (5, 17), (8, 10), (13, 6), (19, 5), (24, 9), (26, 13), (30, 7), (35, 4), (42, 5), (47, 10), (48, 16), (46, 22), (40, 29), (30, 35), (24, 47), (21, 36), (14, 30)]
                 facets = [[(7, 11), (21, 5), (26, 13), (24, 30)], [(26, 13), (41, 5), (39, 20), (24, 30)], [(7, 11), (11, 28), (24, 30)]]
             case .star:
                 colors = [Color(red: 1, green: 0.90, blue: 0.46), Color(red: 1, green: 0.66, blue: 0.12), Color(red: 0.61, green: 0.28, blue: 0.02)]
-                points = [(24, 2), (30, 17), (47, 24), (31, 29), (24, 48), (18, 30), (2, 24), (17, 18)]
+                points = [(24, 1), (28, 12), (31, 17), (36, 20), (48, 24), (36, 28), (32, 31), (28, 37), (24, 49), (20, 37), (17, 32), (11, 28), (1, 24), (12, 21), (17, 17), (20, 11)]
                 facets = [[(24, 2), (24, 24), (2, 24), (17, 18)], [(47, 24), (24, 24), (24, 48), (31, 29)]]
             case .bolt:
                 colors = [Color(red: 0.79, green: 1, blue: 0.63), Color(red: 0.21, green: 0.92, blue: 0.42), Color(red: 0, green: 0.38, blue: 0.25)]
-                points = [(8, 8), (46, 5), (33, 17), (25, 20), (42, 19), (7, 46), (20, 27), (10, 26), (23, 16), (4, 17)]
+                points = [(4, 11), (47, 5), (43, 13), (31, 21), (43, 20), (8, 47), (19, 31), (12, 31), (27, 16), (5, 18)]
                 facets = [[(8, 8), (46, 5), (23, 16), (4, 17)], [(25, 20), (42, 19), (20, 27), (10, 26)], [(20, 27), (42, 19), (7, 46)]]
             }
             func path(_ vertices: [(CGFloat, CGFloat)]) -> Path {
@@ -239,7 +241,6 @@ private struct VibeEmblem: View {
             }
             context.stroke(outline, with: .color(colors[0].opacity(0.72)), lineWidth: 0.6)
         }
-        .shadow(color: .black.opacity(0.4), radius: 3, y: 2)
     }
 }
 #endif

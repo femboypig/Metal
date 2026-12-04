@@ -1,6 +1,7 @@
 import Foundation
 #if SWIFT_PACKAGE
 import Core
+import Audio
 #endif
 
 package enum Mode: String, CaseIterable {
@@ -56,13 +57,15 @@ package enum Activity: String, CaseIterable, Codable {
 
 package struct Settings: Codable, Equatable {
     package init(
-        activity: Activity? = nil, language: TrackLanguage? = nil
+        activity: Activity? = nil, mood: Mood? = nil, language: TrackLanguage? = nil
     ) {
         self.activity = activity
+        self.mood = mood
         self.language = language
     }
 
     package var activity: Activity?
+    package var mood: Mood?
     package var language: TrackLanguage?
     package static let storageKey = "Metal_VibeCustomization"
 }

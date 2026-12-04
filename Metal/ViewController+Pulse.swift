@@ -91,59 +91,61 @@ extension ViewController {
     }
 
     @objc private func showVibeCustomization() {
-        let options = match.settings
-        let screen = Customize(activity: options.activity, character: match.mode, language: options.language,
+        let screen = Customize(character: match.mode, settings: match.settings,
             close: { [weak self] in self?.dismiss(animated: true) },
-            apply: { [weak self] vibe, draft in await self?.applyVibeCustomization(vibe, draft: draft) })
+            change: { [weak self] vibe, settings in self?.customize(vibe, settings: settings) })
         let controller = UIHostingController(rootView: screen)
-        controller.overrideUserInterfaceStyle = .dark
-        controller.view.backgroundColor = .clear
         controller.modalPresentationStyle = .pageSheet
         controller.sheetPresentationController?.detents = [.large()]
         controller.sheetPresentationController?.prefersGrabberVisible = true
-        controller.sheetPresentationController?.preferredCornerRadius = 28
+        controller.sheetPresentationController?.preferredCornerRadius = 38
         present(controller, animated: true)
     }
 
-    private func applyVibeCustomization(_ vibe: Mode, draft: Settings) async {
-        if draft.language != nil {
-            do {
-                let evidence = try await LanguageIndex.shared.catalog(library.tracks.map(\.url))
-                try Task.checkCancellation()
-                pulseLyricEvidence.merge(evidence) { current, scanned in
-                    current.containsLyrics || current.language != nil ? current : scanned
-                }
-            } catch { return }
-        }
-        guard !Task.isCancelled else { return }
-        match.configure(draft)
+    private func customize(_ vibe: Mode, settings: Settings) {
+        let previous = match.settings
+        guard previous != settings || match.mode != vibe else { return }
+        match.activation = nil
+        match.configure(settings)
         selectPulseVibe(vibe)
-        match.continuation = nil
-        match.lastExtension = nil
+        if playback.source == .pulseVibe {
+            playback.context = pulsePlaybackContext
+            playerHeaderLabel?.text = playback.context
+        }
+        if previous.language != settings.language {
+            let urls = library.tracks.map(\.url)
+            refreshVibeLanguages(urls, retaining: Set(urls.map(\.lastPathComponent)))
+        }
+        refreshCustomizedQueue()
         lastWidgetSelection = nil
         widgetPublicationGeneration += 1
         scheduleWidgetRecommendationsPublish()
-        dismiss(animated: true) { [weak self] in
-            self?.activatePulseVibe()
-            self?.becomeFirstResponder()
-        }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
     func refreshVibeLanguages(_ urls: [URL], retaining ids: Set<String>) {
         pulseLanguageTask?.cancel()
         pulseLyricEvidence = pulseLyricEvidence.filter { ids.contains($0.key) }
-        guard match.settings.language != nil else { return }
+        guard let language = match.settings.language else { return }
+        let queued = Set(playback.items.map(\.url))
+        let priority = urls.filter { queued.contains($0) || library.favorites.contains($0.lastPathComponent) }
+        let prioritySet = Set(priority)
+        let ordered = priority + urls.filter { !prioritySet.contains($0) }
         pulseLanguageTask = Task(priority: .utility) { [weak self] in
-            guard let evidence = try? await LanguageIndex.shared.catalog(urls),
-                  !Task.isCancelled, let self else { return }
-            self.pulseLyricEvidence.merge(evidence) { current, scanned in
-                current.containsLyrics || current.language != nil ? current : scanned
+            try? await LanguageIndex.shared.scan(ordered) { [weak self] batch in
+                guard !Task.isCancelled, let self, self.match.settings.language == language else { return }
+                let changes = batch.contains { id, evidence in
+                    evidence.language == language && self.pulseLyricEvidence[id]?.language != language
+                }
+                self.pulseLyricEvidence.merge(batch) { current, scanned in
+                    current.containsLyrics || current.language != nil ? current : scanned
+                }
+                guard changes else { return }
+                self.match.lastExtension = nil
+                self.refreshCustomizedQueue()
+                self.lastWidgetSelection = nil
+                self.scheduleWidgetRecommendationsPublish()
             }
-            self.match.lastExtension = nil
-            self.ensureMixContinuation()
-            self.lastWidgetSelection = nil
-            self.scheduleWidgetRecommendationsPublish()
         }
     }
 
@@ -156,7 +158,7 @@ extension ViewController {
 
     func updatePulseCustomizeAccessibility() {
         pulseCustomizeButton.accessibilityValue = [match.mode.title, match.settings.activity?.rawValue,
-            match.settings.language?.rawValue].compactMap { $0 }.joined(separator: ", ")
+            match.settings.mood?.rawValue, match.settings.language?.rawValue].compactMap { $0 }.joined(separator: ", ")
     }
 
     @objc func pulsePlayTapped() {

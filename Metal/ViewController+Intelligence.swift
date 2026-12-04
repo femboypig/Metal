@@ -182,7 +182,8 @@ extension ViewController {
             history: listeningTelemetry.sessions ?? [], favorites: library.favorites,
             favoriteChanges: listeningTelemetry.favoriteChanges ?? [], previous: previousTrackID,
             recent: recentTrackIDs, reserved: reservedTrackIDs, upcoming: previousUpcoming, seed: seed,
-            mode: mode, reference: referenceTrackID, languages: languages, date: date)
+            mode: mode, reference: referenceTrackID, languages: languages,
+            moodThresholds: Tags.manifest?.customizationThresholds ?? [:], date: date)
     }
 
     func publishPulseRanking(_ context: Ranking, selected: [String]) {

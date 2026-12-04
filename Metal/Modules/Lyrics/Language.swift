@@ -4,7 +4,7 @@ import Core
 import Foundation
 import NaturalLanguage
 
-package struct LanguageEvidence: Codable {
+package struct LanguageEvidence: Codable, Sendable {
     package let language: TrackLanguage?
     package let containsLyrics: Bool
 

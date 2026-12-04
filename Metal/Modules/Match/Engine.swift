@@ -41,7 +41,8 @@ package final class Engine {
     package func prepare(candidates: [Candidate], analyses: [String: Analysis], history: [ListeningSessionEvent],
                          favorites: Set<String>, favoriteChanges: [ListeningFavoriteChange], previous: String?,
                          recent: [String], reserved: Set<String>, upcoming: [String], seed: UInt64,
-                         mode: Mode?, reference: String?, languages: [String: TrackLanguage], date: Date) -> () -> Ranking {
+                         mode: Mode?, reference: String?, languages: [String: TrackLanguage],
+                         moodThresholds: [String: Double], date: Date) -> () -> Ranking {
         let selected = mode ?? self.mode
         let filters = reference == nil ? settings : Settings()
         let calendar = Calendar.current
@@ -52,6 +53,7 @@ package final class Engine {
             return Ranking(candidates: candidates, profile: profile, analyses: analyses, vibe: selected,
                 now: date.timeIntervalSince1970, previous: previous, recent: recent, reserved: reserved,
                 upcoming: upcoming, seed: seed, events: history, favoriteChanges: favoriteChanges,
+                mood: filters.mood, moodThresholds: moodThresholds,
                 customization: filters, languages: languages, referenceTrackID: reference)
         }
     }

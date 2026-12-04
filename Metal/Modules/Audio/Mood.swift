@@ -1,6 +1,6 @@
 import Foundation
 
-package enum Mood: String, CaseIterable {
+package enum Mood: String, CaseIterable, Codable {
     case energetic = "Energetic"
     case cheerful = "Cheerful"
     case calm = "Calm"
