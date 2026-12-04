@@ -106,7 +106,7 @@ enum PulseExperienceChecks {
         precondition(PulseAudioFrame.blend([(bass, 0), (treble, 1)]).bass == treble.bass)
         for vibe in PulseVibe.allCases {
             precondition(vibe.dynamics.x > 0 && vibe.dynamics.x <= 1.5)
-            precondition(!vibe.subtitle.isEmpty)
+            precondition(!vibe.title.isEmpty)
         }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("pulse-test-\(UUID().uuidString).wav")
         defer { try? FileManager.default.removeItem(at: url) }
