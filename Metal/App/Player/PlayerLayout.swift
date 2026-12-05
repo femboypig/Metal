@@ -493,3 +493,13 @@ extension ViewController {
         remainingLabel?.font = wideTimerFont
     }
 }
+
+extension ViewController: UIContextMenuInteractionDelegate {
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let index = playback.index, index < filteredTracks.count else { return nil }
+        let track = filteredTracks[index]
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            return self?.makeTrackContextMenu(for: track, at: index, isPlayer: true)
+        }
+    }
+}
