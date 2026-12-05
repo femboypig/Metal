@@ -116,8 +116,8 @@ package struct Foreground {
         playFill = controls.primary
         playIcon = Surface(midpoint: playFill, luminance: playFill.luminance...playFill.luminance).pole
         footer = gradient.surface(bands.footer).secondary(text: false, strength: 0.76)
-        self.favorite = Toggle(active: favorite.fit(accent, minimum: 4.65), inactive: favorite.secondary(text: false, strength: 0.78))
-        toggle = Toggle(active: controls.fit(accent, minimum: 4.65), inactive: controls.secondary(text: false, strength: 0.54))
+        self.favorite = favorite.toggle(accent, strength: 0.59)
+        toggle = controls.toggle(accent, strength: 0.43)
         lightStatus = gradient.surface(0...0).pole == .white
     }
 
@@ -136,6 +136,12 @@ package struct Foreground {
 
         func secondary(text: Bool, strength: Double = 0.72) -> RGB {
             fit(midpoint.mixed(with: primary, fraction: strength), minimum: text ? 4.65 : 3.12)
+        }
+
+        func toggle(_ accent: RGB, strength: Double) -> Toggle {
+            let inactive = secondary(text: false, strength: strength)
+            let minimum = min(contrast(pole), max(4.65, contrast(inactive) + 0.35))
+            return Toggle(active: fit(accent, minimum: minimum), inactive: inactive)
         }
 
         func fit(_ preferred: RGB, minimum: Double) -> RGB {

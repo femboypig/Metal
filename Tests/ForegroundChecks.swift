@@ -31,6 +31,8 @@ enum ForegroundChecks {
             precondition(foreground.playIcon.contrast(with: foreground.playFill) >= 4.5)
             precondition(foreground.track != foreground.progress, "Progress must distinguish the two portions")
             precondition(foreground.toggle.active != foreground.toggle.inactive, "Toggle states must be distinct")
+            let surface = gradient.surface(bands.controls)
+            precondition(surface.contrast(foreground.toggle.active) > surface.contrast(foreground.toggle.inactive))
         }
 
         let dark = Foreground(gradient: gradients[0], bands: bands, accent: accent)
