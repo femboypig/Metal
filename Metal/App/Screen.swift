@@ -38,7 +38,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var bottomPanel: UIView!
     var myWaveView: Wave!
     var floatingFiltersContainer: UIView!
-    var currentDominantColor: UIColor?
 
     var libraryViewport: UIView!
     var libraryTopConstraint: NSLayoutConstraint!
@@ -90,6 +89,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     // Page 2 (Now Playing) Subviews
     var page2: UIView!
     var playerGradientLayer: CAGradientLayer!
+    var playerColors: PlayerColors?
     var playerHeaderLabel: UILabel!
     var coverCarouselContainer: UIView!
     var leftCoverCard: UIView!
@@ -323,7 +323,6 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
             updateCardBorders()
             updateTableGradientMaskFrame()
             updateFilterPillBorders()
-            updatePlayerControlsTheme(isDark: traitCollection.userInterfaceStyle == .dark)
             updatePlayerTheme(with: currentPlaybackTrack()?.presentationArtwork)
             setNeedsStatusBarAppearanceUpdate()
         }
@@ -377,6 +376,9 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
+        if playerPresentationTarget == 1, let color = playerColors?.foreground {
+            return color.lightStatus ? .lightContent : .darkContent
+        }
         return traitCollection.userInterfaceStyle == .dark ? .lightContent : .darkContent
     }
 

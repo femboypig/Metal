@@ -539,13 +539,9 @@ extension ViewController {
     }
 
     func updatePlaybackButtons() {
-        let isDark = traitCollection.userInterfaceStyle == .dark
-        let activeColor = UIColor(red: 0.85, green: 0.36, blue: 0.22, alpha: 1.0)
-        let inactiveColor = isDark ? UIColor.white.withAlphaComponent(0.4) : UIColor(red: 0.55, green: 0.55, blue: 0.60, alpha: 0.6)
-        shuffleButton?.tintColor = playback.shuffle ? activeColor : inactiveColor
         repeatButton?.setImage((playback.repeats ? PlaybackIcon.repeatOne : .repeatAll).image(size: 20), for: .normal)
         repeatButton?.accessibilityLabel = playback.repeats ? "Repeat song" : "Repeat off"
-        repeatButton?.tintColor = playback.repeats ? activeColor : inactiveColor
+        updatePlayerToggleColors()
         updateWavePlayingState()
     }
 
@@ -580,7 +576,6 @@ extension ViewController {
         }
 
         pulseArtworkColors.removeAll()
-        currentDominantColor = palette.topColor
         myWaveView?.setThemeColor(palette.waveColor)
 
         CATransaction.begin()
@@ -588,8 +583,7 @@ extension ViewController {
         playerGradientLayer?.colors = [palette.topColor.cgColor, palette.bottomColor.cgColor]
         CATransaction.commit()
 
-        updatePlayerControlsTheme(isDark: isDark)
-
+        updatePlayerForeground()
     }
 
     // MARK: - AVAudioPlayerDelegate

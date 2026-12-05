@@ -157,6 +157,12 @@ jobs:
           xcrun swiftc -package-name modules -O Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/Core/ListeningEvent.swift Metal/Modules/MatchUI/Status.swift Metal/Modules/Library/UI/Drawer.swift Metal/Modules/Core/TrackLanguage.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/Mood.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Core/DetailTargets.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Tests/VocalAnalysisChecks.swift -o "$RUNNER_TEMP/vocal-analysis-checks"
           /usr/bin/time -l "$RUNNER_TEMP/vocal-analysis-checks" Metal/Resources/Models/OpenUnmixVocals.mlpackage Tests/VocalFixtures
 
+      - name: Verify player foreground contrast
+        run: |
+          set -euo pipefail
+          xcrun swiftc -package-name modules Metal/Modules/Design/Foreground.swift Tests/ForegroundChecks.swift -o "$RUNNER_TEMP/player-foreground-checks"
+          "$RUNNER_TEMP/player-foreground-checks"
+
       - name: Verify player motion and gestures
         run: |
           set -euo pipefail

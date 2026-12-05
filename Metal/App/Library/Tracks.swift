@@ -57,7 +57,7 @@ extension ViewController {
         playerFavoriteButton?.isEnabled = track != nil
         playerFavoriteButton?.accessibilityTraits = isFavorite ? [.button, .selected] : .button
         playerFavoriteButton?.accessibilityLabel = isFavorite ? "Remove from Favorites" : "Add to Favorites"
-        playerFavoriteButton?.tintColor = isFavorite ? Theme.accent : Theme.text
+        updatePlayerFavoriteColor(isFavorite: isFavorite)
     }
 
     func removeFromPlaylist(track: Track, name: String) {

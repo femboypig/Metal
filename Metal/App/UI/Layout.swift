@@ -59,6 +59,11 @@ extension ViewController {
 
         playerGradientLayer?.frame = page2?.bounds ?? .zero
 
-        updatePlayerControlsTheme(isDark: traitCollection.userInterfaceStyle == .dark)
+        let dark = traitCollection.userInterfaceStyle == .dark
+        let coverBorder = dark ? UIColor.white.withAlphaComponent(0.12) : UIColor.black.withAlphaComponent(0.08)
+        coverArtCard?.layer.borderColor = coverBorder.cgColor
+        leftCoverCard?.layer.borderColor = coverBorder.cgColor
+        rightCoverCard?.layer.borderColor = coverBorder.cgColor
+        updatePlayerForeground()
     }
 }

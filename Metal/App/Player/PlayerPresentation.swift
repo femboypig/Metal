@@ -35,6 +35,7 @@ extension ViewController {
         let target: CGFloat = presented ? 1 : 0
         playerPresentationTarget = target
         guard target != playerPresentation else { return }
+        setNeedsStatusBarAppearanceUpdate()
         page1.accessibilityElementsHidden = presented
         page2.accessibilityElementsHidden = !presented
         page2.layer.removeAnimation(forKey: "miniPlayerArrival")

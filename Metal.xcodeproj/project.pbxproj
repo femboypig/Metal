@@ -80,6 +80,7 @@
 		597A8D58BA6A6C678264480E /* Import.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8867BBD4014D873D91AF06C /* Import.swift */; };
 		B02B934BC7A487A825BD5CD9 /* Mini.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBF792E8090175ED8A6CE0F9 /* Mini.swift */; };
 		50DEAB3A6D7BF352CD0F2B4B /* Widget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 216B78E6BDE7C6A07C1A3BA9 /* Widget.swift */; };
+		03DBF0A8E41B5C3571B68D40 /* Colors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14BB3AA7277353629F4A172C /* Colors.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -173,6 +174,7 @@
 		F8867BBD4014D873D91AF06C /* Import.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Library/Import.swift"; sourceTree = "<group>"; };
 		FBF792E8090175ED8A6CE0F9 /* Mini.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/Mini.swift"; sourceTree = "<group>"; };
 		216B78E6BDE7C6A07C1A3BA9 /* Widget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Widget.swift"; sourceTree = "<group>"; };
+		14BB3AA7277353629F4A172C /* Colors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/Player/Colors.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -265,6 +267,7 @@
 				04C7248444DF5125817B6D4B /* Rows.swift */,
 				04C7D54A69FA52439A4CCBC3 /* Gestures.swift */,
 				04C7491F2FEFF60C00B62262 /* AppDelegate.swift */,
+				14BB3AA7277353629F4A172C /* Colors.swift */,
 				71426DBA8B8CA97C76D12C3E /* Route.swift */,
 				216B78E6BDE7C6A07C1A3BA9 /* Widget.swift */,
 				FBF792E8090175ED8A6CE0F9 /* Mini.swift */,
@@ -485,6 +488,7 @@
 				04C73A70623B584C9196D8A9 /* Gestures.swift in Sources */,
 				04C749242FEFF60C00B62262 /* Screen.swift in Sources */,
 				04C749202FEFF60C00B62262 /* AppDelegate.swift in Sources */,
+				03DBF0A8E41B5C3571B68D40 /* Colors.swift in Sources */,
 				ECF491B9DFB9E52FE2DC919F /* Route.swift in Sources */,
 				50DEAB3A6D7BF352CD0F2B4B /* Widget.swift in Sources */,
 				B02B934BC7A487A825BD5CD9 /* Mini.swift in Sources */,

@@ -34,7 +34,6 @@ extension ViewController {
         let dismissButton = UIButton(type: .system)
         dismissButton.translatesAutoresizingMaskIntoConstraints = false
         dismissButton.setImage(UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)), for: .normal)
-        dismissButton.tintColor = .white
         dismissButton.addTarget(self, action: #selector(dismissPlayerTapped), for: .touchUpInside)
         topBar.addSubview(dismissButton)
         playerDismissButton = dismissButton
@@ -42,7 +41,6 @@ extension ViewController {
         playerHeaderLabel = UILabel()
         playerHeaderLabel.translatesAutoresizingMaskIntoConstraints = false
         playerHeaderLabel.font = UIFont(name: "Georgia-Bold", size: 13)
-        playerHeaderLabel.textColor = UIColor.white.withAlphaComponent(0.85)
         playerHeaderLabel.textAlignment = .center
         playerHeaderLabel.numberOfLines = 1
         playerHeaderLabel.lineBreakMode = .byTruncatingTail
@@ -54,7 +52,6 @@ extension ViewController {
         let topOptionsButton = UIButton(type: .system)
         topOptionsButton.translatesAutoresizingMaskIntoConstraints = false
         topOptionsButton.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .bold)), for: .normal)
-        topOptionsButton.tintColor = .white
         topOptionsButton.showsMenuAsPrimaryAction = true
         topOptionsButton.menu = makePlayerOptionsMenu()
         topOptionsButton.addTarget(self, action: #selector(optionsTapped), for: .touchUpInside)
@@ -73,7 +70,6 @@ extension ViewController {
         let deviceButton = UIButton(type: .custom)
         deviceButton.translatesAutoresizingMaskIntoConstraints = false
         deviceButton.setImage(PlaybackIcon.broadcast.image(size: 22), for: .normal)
-        deviceButton.tintColor = UIColor.white.withAlphaComponent(0.85)
         deviceButton.accessibilityLabel = "Audio Output"
         deviceButton.addTarget(self, action: #selector(deviceButtonTapped), for: .touchUpInside)
 
@@ -107,14 +103,12 @@ extension ViewController {
 
         let shareButton = UIButton(type: .system)
         shareButton.setImage(PlaybackIcon.share.footerImage(), for: .normal)
-        shareButton.tintColor = UIColor.white.withAlphaComponent(0.8)
         shareButton.addTarget(self, action: #selector(shareButtonTapped), for: .touchUpInside)
         rightBottomStack.addArrangedSubview(shareButton)
         playerShareButton = shareButton
 
         let queueButton = UIButton(type: .system)
         queueButton.setImage(PlaybackIcon.queue.footerImage(), for: .normal)
-        queueButton.tintColor = UIColor.white.withAlphaComponent(0.8)
         queueButton.addTarget(self, action: #selector(queueButtonTapped), for: .touchUpInside)
         rightBottomStack.addArrangedSubview(queueButton)
         playerQueueButton = queueButton
@@ -289,7 +283,6 @@ extension ViewController {
 
         trackTitleLabel = UILabel()
         trackTitleLabel.font = UIFont(name: "Georgia-Bold", size: 22)
-        trackTitleLabel.textColor = .white
         trackTitleLabel.textAlignment = .left
         trackTitleLabel.numberOfLines = 2
         trackTitleLabel.text = "No Track Selected"
@@ -297,7 +290,6 @@ extension ViewController {
 
         artistLabel = UILabel()
         artistLabel.font = UIFont(name: "Georgia-Italic", size: 16)
-        artistLabel.textColor = UIColor.white.withAlphaComponent(0.65)
         artistLabel.textAlignment = .left
         artistLabel.text = "Select a song"
         textStack.addArrangedSubview(artistLabel)
@@ -306,7 +298,6 @@ extension ViewController {
         playerFavoriteButton.backgroundColor = .clear
         playerFavoriteButton.translatesAutoresizingMaskIntoConstraints = false
         playerFavoriteButton.setImage(PlaybackIcon.heartOutline.image(size: 24), for: .normal)
-        playerFavoriteButton.tintColor = UIColor.white.withAlphaComponent(0.8)
         playerFavoriteButton.setContentHuggingPriority(.required, for: .horizontal)
         playerFavoriteButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         playerFavoriteButton.addTarget(self, action: #selector(playerFavoriteTapped), for: .touchUpInside)
@@ -315,9 +306,6 @@ extension ViewController {
         // Progress Slider & Timers
         progressSlider = UISlider()
         progressSlider.translatesAutoresizingMaskIntoConstraints = false
-        progressSlider.minimumTrackTintColor = .white
-        progressSlider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.25)
-        progressSlider.setThumbImage(makeThumbImage(size: 10), for: .normal)
         progressSlider.addTarget(self, action: #selector(sliderValueChanging(_:)), for: .valueChanged)
         progressSlider.addTarget(self, action: #selector(sliderFinishedChanging(_:)), for: [.touchUpInside, .touchUpOutside])
         centerContentView.addSubview(progressSlider)
@@ -325,14 +313,12 @@ extension ViewController {
         elapsedLabel = UILabel()
         elapsedLabel.translatesAutoresizingMaskIntoConstraints = false
         elapsedLabel.font = UIFont(name: "Georgia-Italic", size: 12)
-        elapsedLabel.textColor = UIColor.white.withAlphaComponent(0.65)
         elapsedLabel.text = "0:00"
         centerContentView.addSubview(elapsedLabel)
 
         remainingLabel = UILabel()
         remainingLabel.translatesAutoresizingMaskIntoConstraints = false
         remainingLabel.font = UIFont(name: "Georgia-Italic", size: 12)
-        remainingLabel.textColor = UIColor.white.withAlphaComponent(0.65)
         remainingLabel.text = "-0:00"
         centerContentView.addSubview(remainingLabel)
 
@@ -347,36 +333,30 @@ extension ViewController {
 
         shuffleButton = UIButton(type: .system)
         shuffleButton.setImage(PlaybackIcon.shuffle.image(size: 20), for: .normal)
-        shuffleButton.tintColor = UIColor.white.withAlphaComponent(0.4)
         shuffleButton.addTarget(self, action: #selector(shuffleTapped), for: .touchUpInside)
         controlsStack.addArrangedSubview(shuffleButton)
 
         let prevButton = UIButton(type: .system)
         prevButton.setImage(PlaybackIcon.previous.image(size: 26), for: .normal)
-        prevButton.tintColor = .white
         prevButton.addTarget(self, action: #selector(playPreviousTrack), for: .touchUpInside)
         controlsStack.addArrangedSubview(prevButton)
         playerPrevButton = prevButton
 
         playPauseButton = UIButton(type: .custom)
         playPauseButton.translatesAutoresizingMaskIntoConstraints = false
-        playPauseButton.backgroundColor = .white
         playPauseButton.layer.cornerRadius = 32
-        playPauseButton.tintColor = .black
         playPauseButton.setImage(PlaybackIcon.play.image(size: 24), for: .normal)
         playPauseButton.addTarget(self, action: #selector(playPauseTapped), for: .touchUpInside)
         controlsStack.addArrangedSubview(playPauseButton)
 
         let nextButton = UIButton(type: .system)
         nextButton.setImage(PlaybackIcon.next.image(size: 26), for: .normal)
-        nextButton.tintColor = .white
         nextButton.addTarget(self, action: #selector(playNextTrack), for: .touchUpInside)
         controlsStack.addArrangedSubview(nextButton)
         playerNextButton = nextButton
 
         repeatButton = UIButton(type: .system)
         repeatButton.setImage(PlaybackIcon.repeatAll.image(size: 20), for: .normal)
-        repeatButton.tintColor = UIColor.white.withAlphaComponent(0.4)
         repeatButton.addTarget(self, action: #selector(repeatTapped), for: .touchUpInside)
         controlsStack.addArrangedSubview(repeatButton)
 
@@ -497,20 +477,7 @@ extension ViewController {
 
         updateCarouselArtworks(animated: false)
         updatePlayerFonts()
-        updatePlayerControlsTheme(isDark: traitCollection.userInterfaceStyle == .dark)
-    }
-
-    func makeThumbImage(size: CGFloat) -> UIImage? {
-        let rect = CGRect(x: 0, y: 0, width: size, height: size)
-        UIGraphicsBeginImageContextWithOptions(rect.size, false, 0)
-        let context = UIGraphicsGetCurrentContext()
-        let isDark = traitCollection.userInterfaceStyle == .dark
-        let thumbColor = isDark ? UIColor.white : UIColor(red: 0.12, green: 0.12, blue: 0.15, alpha: 1.0)
-        context?.setFillColor(thumbColor.cgColor)
-        context?.fillEllipse(in: rect)
-        let image = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
-        return image
+        updatePlayerForeground()
     }
 
     func updatePlayerFonts() {
@@ -524,56 +491,5 @@ extension ViewController {
         artistLabel?.font = wideArtistFont
         elapsedLabel?.font = wideTimerFont
         remainingLabel?.font = wideTimerFont
-    }
-
-    func updatePlayerControlsTheme(isDark: Bool) {
-        let primaryText = isDark ? UIColor.white : UIColor(red: 0.10, green: 0.10, blue: 0.12, alpha: 1.0)
-        let secondaryText = isDark ? UIColor.white.withAlphaComponent(0.65) : UIColor(red: 0.38, green: 0.38, blue: 0.44, alpha: 1.0)
-        let headerText = isDark ? UIColor.white.withAlphaComponent(0.85) : UIColor(red: 0.30, green: 0.30, blue: 0.35, alpha: 1.0)
-        let iconTint = isDark ? UIColor.white.withAlphaComponent(0.85) : UIColor(red: 0.15, green: 0.15, blue: 0.18, alpha: 1.0)
-        let subtleIconTint = isDark ? UIColor.white.withAlphaComponent(0.8) : UIColor(red: 0.35, green: 0.35, blue: 0.40, alpha: 1.0)
-        let inactiveControl = isDark ? UIColor.white.withAlphaComponent(0.4) : UIColor(red: 0.55, green: 0.55, blue: 0.60, alpha: 0.6)
-        let accentColor = UIColor(red: 0.85, green: 0.36, blue: 0.22, alpha: 1.0)
-
-        playerDismissButton?.tintColor = iconTint
-        playerOptionsButton?.tintColor = iconTint
-        playerHeaderLabel?.textColor = headerText
-        trackTitleLabel?.textColor = primaryText
-        artistLabel?.textColor = secondaryText
-        updatePlayerFavoriteButton()
-
-        progressSlider?.minimumTrackTintColor = isDark ? .white : UIColor(red: 0.12, green: 0.12, blue: 0.15, alpha: 1.0)
-        progressSlider?.maximumTrackTintColor = isDark ? UIColor.white.withAlphaComponent(0.25) : UIColor(red: 0.70, green: 0.70, blue: 0.75, alpha: 0.5)
-        progressSlider?.setThumbImage(makeThumbImage(size: 10), for: .normal)
-
-        elapsedLabel?.textColor = secondaryText
-        remainingLabel?.textColor = secondaryText
-
-        shuffleButton?.tintColor = playback.shuffle ? accentColor : inactiveControl
-        repeatButton?.tintColor = playback.repeats ? accentColor : inactiveControl
-
-        playerPrevButton?.tintColor = primaryText
-        playPauseButton?.backgroundColor = isDark ? .white : UIColor(red: 0.12, green: 0.12, blue: 0.15, alpha: 1.0)
-        playPauseButton?.tintColor = isDark ? .black : .white
-        playerNextButton?.tintColor = primaryText
-
-        playerDeviceButton?.tintColor = subtleIconTint
-        playerShareButton?.tintColor = subtleIconTint
-        playerQueueButton?.tintColor = subtleIconTint
-
-        let cardBorder = isDark ? UIColor.white.withAlphaComponent(0.12).cgColor : UIColor.black.withAlphaComponent(0.08).cgColor
-        coverArtCard?.layer.borderColor = cardBorder
-        leftCoverCard?.layer.borderColor = cardBorder
-        rightCoverCard?.layer.borderColor = cardBorder
-    }
-}
-
-extension ViewController: UIContextMenuInteractionDelegate {
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard let index = playback.index, index < filteredTracks.count else { return nil }
-        let track = filteredTracks[index]
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-            return self?.makeTrackContextMenu(for: track, at: index, isPlayer: true)
-        }
     }
 }
