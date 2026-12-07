@@ -36,6 +36,8 @@ package final class PulseAudioSampler {
         let frames: [PulseAudioFrame]
         let clock: PulseClock?
 
+        func covers(_ time: Double) -> Bool { time >= start && time < end }
+
         func frame(at time: Double) -> PulseAudioFrame {
             guard !frames.isEmpty else { return PulseAudioFrame() }
             let position = min(Double(frames.count - 1), max(0, (time - center) / step))
@@ -53,7 +55,7 @@ package final class PulseAudioSampler {
     }
 
     private let queue = DispatchQueue(label: "metal.pulse-audio", qos: .utility)
-    private var windows: [URL: Window] = [:]
+    private var windows: [URL: [Window]] = [:]
     private var files: [URL: AVAudioFile] = [:]
 
     package func suspend() {
@@ -71,13 +73,15 @@ package final class PulseAudioSampler {
             files = files.filter { active.contains($0.key) }
             let frames = sources.compactMap { source -> (PulseAudioFrame, Float)? in
                 guard source.time.isFinite, source.time >= 0 else { return nil }
-                let cached = self.windows[source.url]
+                let cached = self.windows[source.url] ?? []
                 let window: Window
-                if let cached, source.time >= cached.start, source.time < cached.end {
-                    window = cached
+                if let index = cached.firstIndex(where: { $0.covers(source.time) }) {
+                    window = cached[index]
+                    if index != 0 { self.windows[source.url] = [window] + Array(cached.prefix(index)) }
                 } else {
                     window = self.read(source)
-                    self.windows[source.url] = window
+                    // During a loop transition, two players can read different offsets of the same file.
+                    self.windows[source.url] = [window] + Array(cached.prefix(1))
                 }
                 var frame = window.frame(at: source.time)
                 if let phase = source.beatPhase, source.beatConfidence >= (window.clock?.confidence ?? 0) {
@@ -101,8 +105,8 @@ package final class PulseAudioSampler {
     }
 
     private func read(_ source: PulseAudioSource) -> Window {
-        let start = max(0, floor(source.time / 2) * 2 - 0.1)
-        let failure = Window(start: start, end: start + 4.2, step: 0, center: start, frames: [], clock: nil)
+        let failure = Window(start: max(0, source.time - 0.5), end: source.time + 4.2,
+                             step: 0, center: source.time, frames: [], clock: nil)
         do {
             let file: AVAudioFile
             if let existing = files[source.url] {
@@ -114,8 +118,14 @@ package final class PulseAudioSampler {
             let rate = file.processingFormat.sampleRate
             guard rate > 0, file.length > 0 else { return failure }
 
+            let channels = Int64(max(1, file.processingFormat.channelCount))
+            let capacity = min(Int64(rate * 4.2), (12 * 1_024 * 1_024) / (channels * 4))
+            let span = Double(capacity) / rate
+            let block = min(2, span * 0.48)
+            guard block > 0 else { return failure }
+            let start = max(0, floor(source.time / block) * block - min(0.1, block * 0.1))
             let position = AVAudioFramePosition(min(Double(file.length - 1), start * rate))
-            let length = min(Int64(rate * 4.2), file.length - position)
+            let length = min(capacity, file.length - position)
             guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
                                               frameCapacity: AVAudioFrameCount(length)) else { return failure }
             file.framePosition = position

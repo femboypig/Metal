@@ -164,14 +164,18 @@ enum PulseExperienceChecks {
             try file.write(from: buffer)
         }
         let sampler = PulseAudioSampler()
-        func sample(at time: Double) -> PulseAudioFrame {
+        func sample(_ sources: [PulseAudioSource]) -> PulseAudioFrame {
             var result: PulseAudioFrame?
-            sampler.sample([PulseAudioSource(url: url, time: time, weight: 1, bpm: 136)]) { result = $0 }
+            sampler.sample(sources) { result = $0 }
             let deadline = Date().addingTimeInterval(10)
             while result == nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
             precondition(result != nil, "Audio decoding timed out")
             return result!
         }
+        func source(_ time: Double, weight: Float = 1) -> PulseAudioSource {
+            PulseAudioSource(url: url, time: time, weight: weight, bpm: 136)
+        }
+        func sample(at time: Double) -> PulseAudioFrame { sample([source(time)]) }
         let decodedBass = sample(at: 1)
         let decodedTreble = sample(at: 6)
         precondition(decodedBass.bass > decodedTreble.bass + 0.2)
@@ -180,6 +184,10 @@ enum PulseExperienceChecks {
         precondition(decodedBass.loudness > 0.5 && decodedBass.stereoWidth > 0.95)
         precondition(abs(sample(at: 1).bass - decodedBass.bass) < 0.01, "Seeking should recover the original spectrum")
         precondition(sample(at: 7.999).treble > 0.8)
+        let loop = sample([source(7.5, weight: 3), source(0.5)])
+        precondition(abs(loop.bass - 0.25 * decodedBass.bass) < 0.02 &&
+                     abs(loop.treble - 0.75 * decodedTreble.treble) < 0.02,
+                     "Two positions in the same file must follow the crossfade gains")
         sampler.suspend()
         precondition(sample(at: 1).bass > 0.8, "Sampling must reopen after being hidden")
         print("Pulse: layout, bands, dynamics, transients, tempo and phase, stereo crossfade, seek and reopen passed")
