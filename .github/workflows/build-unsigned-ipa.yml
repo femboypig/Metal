@@ -61,6 +61,13 @@ jobs:
           xcodebuild -version | grep -E '^Xcode 27([.[:space:]]|$)'
           xcrun --sdk iphoneos --show-sdk-version | grep -E '^27([.]|$)'
 
+      - name: Verify Metal shader pipelines
+        run: |
+          set -euo pipefail
+          xcrun swiftc -package-name modules -parse-as-library -framework Metal Metal/Modules/Design/PulseUniforms.swift Tests/MetalShaderChecks.swift -o "$RUNNER_TEMP/metal-shader-checks"
+          "$RUNNER_TEMP/metal-shader-checks" "$RUNNER_TEMP/Pulse.metal"
+          xcrun --sdk iphoneos metal -c "$RUNNER_TEMP/Pulse.metal" -o "$RUNNER_TEMP/Pulse.air"
+
       - name: Build unsigned app
         run: |
           set -euo pipefail
@@ -183,13 +190,6 @@ jobs:
           "$RUNNER_TEMP/lyrics-audio-checks"
           xcrun swiftc -package-name modules -parse-as-library -framework CoreText Tests/LyricsFontChecks.swift -o "$RUNNER_TEMP/lyrics-font-checks"
           "$RUNNER_TEMP/lyrics-font-checks"
-
-      - name: Verify Metal shader pipelines
-        run: |
-          set -euo pipefail
-          xcrun swiftc -package-name modules -parse-as-library -framework Metal Metal/Modules/Design/PulseUniforms.swift Tests/MetalShaderChecks.swift -o "$RUNNER_TEMP/metal-shader-checks"
-          "$RUNNER_TEMP/metal-shader-checks" "$RUNNER_TEMP/Pulse.metal"
-          xcrun --sdk iphoneos metal -c "$RUNNER_TEMP/Pulse.metal" -o "$RUNNER_TEMP/Pulse.air"
 
       - name: Render app icon appearances
         run: bash Tests/ExportIconPreviews.sh Metal/Resources/AppIcon.icon "$RUNNER_TEMP/MetalIconPreviews"

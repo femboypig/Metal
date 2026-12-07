@@ -130,8 +130,8 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
     jets *= (0.17 + 0.29 * bass + 0.46 * onset + 0.17 * beat + 0.12 * u.character.w) * (1.0 - reduced * 0.82);
     float glint = 0.0;
     if (detail > 0.68) {
-        float thread = snoise(rayDomain * (9.0 + high * 4.0) + float2(outer * 0.42, 18.1));
-        glint = smoothstep(0.64, 0.94, thread) * jets * (0.12 + 0.42 * high + 0.22 * flux);
+        float filament = snoise(rayDomain * (9.0 + high * 4.0) + float2(outer * 0.42, 18.1));
+        glint = smoothstep(0.64, 0.94, filament) * jets * (0.12 + 0.42 * high + 0.22 * flux);
     }
 
     const float fold = a + b * 0.39 - 0.08 + section * 0.11;
