@@ -37,11 +37,11 @@ enum MetalShaderChecks {
             ("viewport", \.viewport), ("presentation", \.presentation), ("bands", \.bands),
             ("impact", \.impact), ("texture", \.texture), ("character", \.character),
             ("flow", \.flow), ("primary", \.primary), ("secondary", \.secondary),
-            ("accent", \.accent), ("tint", \.tint)
+            ("accent", \.accent), ("tint", \.tint), ("touchA", \.touchA), ("touchB", \.touchB), ("touchC", \.touchC)
         ]
         let declaration = "struct PulseUniforms {\n" + fields.map { "    float4 \($0.0);" }.joined(separator: "\n") + "\n};"
         precondition(source.contains(declaration), "Metal uniform order must match Swift")
-        precondition(MemoryLayout<PulseUniforms>.alignment == 16 && MemoryLayout<PulseUniforms>.stride == 176)
+        precondition(MemoryLayout<PulseUniforms>.alignment == 16 && MemoryLayout<PulseUniforms>.stride == 224)
         for (index, field) in fields.enumerated() {
             precondition(MemoryLayout<PulseUniforms>.offset(of: field.1) == index * 16)
         }
@@ -97,14 +97,40 @@ enum MetalShaderChecks {
         u.texture = SIMD4(0.32, 0.25, 0.42, 0.31)
         let hit = render(u)
         precondition(zip(idle, hit).filter { abs(Int($0.0) - Int($0.1)) >= 12 }.count > width * height / 3)
+        u.touchA = SIMD4(0.47, 0.41, 0.17, 1)
+        let touched = render(u)
+        var changed = 0
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = y * rowBytes + x * 4
+                precondition(hit[offset + 3] == touched[offset + 3], "Touch must keep the silhouette in place")
+                guard hit[offset..<(offset + 3)] != touched[offset..<(offset + 3)] else { continue }
+                let dx = (Float(x) + 0.5) / Float(width) - 0.47
+                let dy = (Float(y) + 0.5 - Float(height) * 0.41) / Float(width)
+                precondition(dx * dx + dy * dy < 0.27 * 0.27, "Touch must stay local")
+                changed += 1
+            }
+        }
+        precondition(changed > 30, "Touch must change the pigment")
+        u.presentation.z = 1
+        let reducedWithTouch = render(u)
+        u.touchA = .zero
+        precondition(reducedWithTouch == render(u), "Reduce Motion must suppress the ripple")
         u.viewport.w = 1
         u.presentation = SIMD4(0, 0.18, 1, 0.36)
         u.flow.z = 0.35
         let compact = render(u)
         precondition(compact[(height / 2 * rowBytes)...].allSatisfy { $0 == 0 })
         precondition(compact.enumerated().contains { $0.offset % 4 == 3 && $0.element > 45 })
-        for field in [idle, hit, compact] {
-            precondition(field.prefix(rowBytes).enumerated().allSatisfy { $0.offset % 4 != 3 || $0.element < 4 })
+        for field in [idle, hit, touched, compact] {
+            for y in 0..<height {
+                precondition(field[y * rowBytes + 3] <= 2 && field[y * rowBytes + (width - 1) * 4 + 3] <= 2,
+                             "Pulse must fade out at both sides")
+            }
+            for x in 0..<width {
+                precondition(field[x * 4 + 3] <= 2 && field[(height - 1) * rowBytes + x * 4 + 3] <= 2,
+                             "Pulse must fade out at top and bottom")
+            }
             for i in stride(from: 0, to: field.count, by: 4) {
                 precondition(max(field[i], max(field[i + 1], field[i + 2])) <= field[i + 3],
                              "Pulse must output premultiplied color")

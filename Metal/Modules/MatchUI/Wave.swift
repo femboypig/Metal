@@ -72,6 +72,17 @@ package final class Wave: UIView, MTKViewDelegate {
     package func setPlaying(_ playing: Bool) { motion.playing = playing }
     package func shakeMix() { motion.shake() }
 
+    package func observeTouches(in view: UIView) {
+        view.addGestureRecognizer(PulseTouch(wave: self))
+    }
+
+    func ripple(at point: CGPoint, strength: Float) -> Bool {
+        guard renderingActive, window != nil, pipeline != nil, bounds.contains(point),
+              !UIAccessibility.isReduceMotionEnabled else { return false }
+        let position = SIMD2(Float(point.x / bounds.width), Float(point.y / bounds.height))
+        return motion.ripple(at: position, strength: strength)
+    }
+
     package func setPresentation(_ progress: Float, centerY: Float, compactHeight: Float) {
         motion.presentation = SIMD4(min(1, max(0, progress)), min(0.9, max(0.1, centerY)), 0,
                                     min(1, max(0.1, compactHeight)))
@@ -90,6 +101,7 @@ package final class Wave: UIView, MTKViewDelegate {
         lastFrame = 0
         lastSample = 0
         motion.receive(PulseAudioFrame(), delay: 0)
+        motion.clearRipples()
     }
 
     package override func didMoveToWindow() {

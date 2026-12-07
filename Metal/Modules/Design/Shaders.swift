@@ -19,6 +19,9 @@ struct PulseUniforms {
     float4 secondary;
     float4 accent;
     float4 tint;
+    float4 touchA;
+    float4 touchB;
+    float4 touchC;
 };
 
 vertex VertexOut waveVertexShader(uint vertexID [[vertex_id]]) {
@@ -66,7 +69,7 @@ float snoise(float2 v) {
     return 130.0 * dot(m, g);
 }
 
-static_assert(sizeof(PulseUniforms) == 176, "Pulse uniform layout");
+static_assert(sizeof(PulseUniforms) == 224, "Pulse uniform layout");
 
 float cloud(float2 p, float time, float grain) {
     float base = snoise(p + float2(time * 0.87, -time * 0.37));
@@ -76,6 +79,19 @@ float cloud(float2 p, float time, float grain) {
     return base;
 }
 
+float3 pulseRipple(float2 uv, float2 aspect, float4 touch) {
+    if (touch.w <= 0.0) { return float3(0.0); }
+    const float2 offset = (uv - touch.xy) * aspect;
+    const float distance = length(offset);
+    if (distance >= 0.26) { return float3(0.0); }
+    const float radius = 0.012 + touch.z * 0.37;
+    const float band = (distance - radius) / (0.034 + touch.z * 0.038);
+    const float tail = mix(0.29, 0.56, smoothstep(0.61, 1.0, touch.w));
+    const float lifetime = smoothstep(0.0, 0.065, touch.z) * (1.0 - smoothstep(0.09, tail, touch.z));
+    const float weight = exp(-band * band) * touch.w * lifetime * (1.0 - smoothstep(0.15, 0.26, distance));
+    return float3(offset / max(0.016, distance) * weight, weight);
+}
+
 fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUniforms &u [[buffer(0)]]) {
     const float2 size = max(float2(1.0), u.viewport.xy);
     const float height = mix(size.y * u.presentation.w, size.y, u.presentation.x);
@@ -83,9 +99,8 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
 
     const float2 xy = float2(in.position.x / size.x, in.position.y / height);
     const float center = clamp(size.y * u.presentation.y / height, 0.04, 0.96);
-    float2 p = (xy - float2(0.5, center)) * float2(size.x, height) / min(size.x, height);
-    p.x -= u.texture.w * 0.13;
-    p.y += p.x * u.texture.z * 0.18;
+    const float pixels = min(size.x, height);
+    const float2 anchor = (xy - float2(0.5, center)) * float2(size.x, height) / pixels;
 
     const float sub = u.bands.x, bass = u.bands.y, mid = u.bands.z, high = u.bands.w;
     const float onset = u.impact.x, flux = u.impact.y, beat = u.impact.z, loud = u.impact.w;
@@ -93,15 +108,16 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
     const float dynamics = u.character.x, voice = u.character.y, section = u.character.z;
     const float inner = u.viewport.z, outer = u.flow.x, detail = u.flow.z;
     const float reduced = u.presentation.z;
-    float scale = 1.0 + sub * 0.23 + bass * 0.14 + max(beat, onset) * 0.10;
-    p /= scale;
+    const float2 p = anchor / (1.0 + sub * 0.065 + bass * 0.035);
+    const float r = length(p);
 
-    // Two moving domains share the screen, but each has its own drift and shear.
+    // Flow and stereo shear bend the pigment inside a centered volume.
     float2 warp = float2(
         snoise(p * 1.96 + float2(outer * 0.53, 8.29)),
         snoise(float2(-p.y, p.x) * 1.73 - float2(4.65, outer * 0.68))
     );
-    float2 q = p + warp * (0.25 + 0.11 * sub + 0.07 * section) * u.flow.y;
+    const float2 shear = float2(p.y * u.texture.w, p.x * width) * 0.13;
+    float2 q = p + shear + warp * (0.25 + 0.08 * sub + 0.07 * section) * u.flow.y;
     float2 eddy = float2(
         snoise(q * 3.2 + float2(-inner * 0.72, 0.6)),
         snoise(q.yx * 3.08 + float2(7.7, inner * 0.69))
@@ -109,25 +125,23 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
     float2 s = q + eddy * (0.17 + mid * 0.12 + chaos * 0.10 + flux * 0.06);
     const float a = cloud(s * float2(3.2, 2.3), inner, detail);
     const float b = cloud(float2(q.y, -q.x) * float2(2.6, 3.1) + float2(6.34, -1.32), -outer, detail);
-    const float3 aPos = float3(s + float2(0.12, -0.035), 0.08);
-    const float3 bPos = float3(q - float2(0.12, 0.115), 0.15);
-    const float massA = 1.0 - smoothstep(0.13, 0.59, length(aPos * float3(1.03, 1.16, 1.0)) - a * 0.16);
-    const float massB = 1.0 - smoothstep(0.10, 0.70, length(bPos * float3(1.14, 0.99, 1.0)) + b * 0.12);
-    const float under = 1.0 - smoothstep(0.13, 0.87,
-        length((p + warp * 0.13 + float2(0.04, -0.15)) * float2(0.95, 1.15)));
+    const float4 edgeShape = float4(p * float2(1.05, 0.97), p * float2(1.0, 1.10));
+    const float scallop = smoothstep(0.18, 0.49, r);
+    const float massA = 1.0 - smoothstep(0.11, 0.65, length(edgeShape.xy) - a * 0.12 * scallop);
+    const float massB = 1.0 - smoothstep(0.10, 0.70, length(edgeShape.zw) + b * 0.10 * scallop);
+    const float under = 1.0 - smoothstep(0.17, 0.87, length(p * float2(0.95, 1.03)));
 
     // Angular noise across a unit circle has no seam. A different field drives
     // the length of each filament and curves it with distance.
-    const float r = length(p);
     const float2 direction = normalize(p + float2(0.00001, 0.00003));
     const float2 bend = float2(-direction.y, direction.x) * (warp.x * 0.21 + width * 0.13) * r;
     const float2 rayDomain = direction + bend;
     const float ray = snoise(rayDomain * (3.3 + high * 1.8) + float2(-outer * 0.82, outer * 0.34));
     const float lengthNoise = snoise(direction * 2.14 + float2(outer * 0.41, 5.2));
-    const float reach = 0.48 + 0.19 * lengthNoise + 0.22 * bass + 0.33 * onset + 0.1 * dynamics;
+    const float reach = 0.48 + 0.19 * lengthNoise + 0.14 * bass + 0.13 * onset + 0.1 * dynamics;
     float jets = smoothstep(0.32 - bass * 0.12, 0.78, ray)
         * smoothstep(0.14, 0.46, r) * (1.0 - smoothstep(reach * 0.64, reach, r));
-    jets *= (0.17 + 0.29 * bass + 0.46 * onset + 0.17 * beat + 0.12 * u.character.w) * (1.0 - reduced * 0.82);
+    jets *= (0.17 + 0.23 * bass + 0.28 * onset + 0.10 * beat + 0.12 * u.character.w) * (1.0 - reduced * 0.82);
     float glint = 0.0;
     if (detail > 0.68) {
         float filament = snoise(rayDomain * (9.0 + high * 4.0) + float2(outer * 0.42, 18.1));
@@ -160,11 +174,23 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
     const float caption = exp(-dot((p - float2(0.0, 0.13)) * float2(2.1, 4.4),
                                    (p - float2(0.0, 0.13)) * float2(2.1, 4.4))) * u.presentation.x;
     pigment *= 1.0 - caption * 0.22;
-    const float fadeY = smoothstep(0.0, mix(0.18, 0.12, u.presentation.x), xy.y)
-        * (1.0 - smoothstep(mix(0.58, 0.75, u.presentation.x), 1.0, xy.y));
-    const float edge = smoothstep(0.0, mix(0.16, 0.07, onset), min(xy.x, 1.0 - xy.x));
-    const float alpha = saturate(depth * (0.73 + 0.23 * loud) + jets * 0.23)
-        * fadeY * mix(0.32, 1.0, edge);
+    if (u.touchA.w + u.touchB.w + u.touchC.w > 0.0 && reduced < 0.5) {
+        const float2 uv = in.position.xy / size;
+        const float2 aspect = size / pixels;
+        const float3 ripple = pulseRipple(uv, aspect, u.touchA) + pulseRipple(uv, aspect, u.touchB)
+            + pulseRipple(uv, aspect, u.touchC);
+        if (ripple.z > 0.001) {
+            const float refraction = cloud((s + ripple.xy * 0.085) * float2(3.2, 2.3), inner, detail) - a;
+            pigment += (ink - glass) * refraction * 0.41;
+            pigment = mix(pigment, mix(spark, float3(1.0), 0.32), saturate(ripple.z * 0.28));
+        }
+    }
+    const float fadeY = smoothstep(0.0, mix(0.20, 0.15, u.presentation.x), xy.y)
+        * (1.0 - smoothstep(mix(0.54, 0.68, u.presentation.x), 1.0, xy.y));
+    const float fadeX = smoothstep(0.0, 0.18, min(xy.x, 1.0 - xy.x));
+    const float roundness = 1.0 - smoothstep(0.42, 0.81, length(anchor * float2(1.0, 0.87)));
+    const float alpha = saturate(depth * (0.78 + 0.16 * loud) + jets * 0.13)
+        * fadeY * fadeX * roundness;
     return float4(saturate(pigment) * alpha, alpha);
 }
 

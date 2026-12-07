@@ -12,4 +12,7 @@ package struct PulseUniforms {
     package var secondary: SIMD4<Float> = .zero
     package var accent: SIMD4<Float> = .zero
     package var tint: SIMD4<Float> = .zero
+    package var touchA: SIMD4<Float> = .zero // viewport x/y, age, strength
+    package var touchB: SIMD4<Float> = .zero
+    package var touchC: SIMD4<Float> = .zero
 }

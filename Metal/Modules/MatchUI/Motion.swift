@@ -19,6 +19,7 @@ struct PulseMotion {
     private var colors = PulsePalette.neutral
     private var tint = Mode.forYou.tint
     private var uniforms = PulseUniforms()
+    private var nextRipple = 0
 
     mutating func receive(_ frame: PulseAudioFrame, delay: Float) {
         self.frame = frame
@@ -26,6 +27,25 @@ struct PulseMotion {
     }
 
     mutating func shake() { remix = 1 }
+
+    mutating func ripple(at point: SIMD2<Float>, strength: Float) -> Bool {
+        let visibleHeight = presentation.w + (1 - presentation.w) * presentation.x
+        guard point.y < visibleHeight * 0.90 else { return false }
+        let ripple = SIMD4(point.x, point.y, 0, strength)
+        switch nextRipple {
+        case 0: uniforms.touchA = ripple
+        case 1: uniforms.touchB = ripple
+        default: uniforms.touchC = ripple
+        }
+        nextRipple = (nextRipple + 1) % 3
+        return true
+    }
+
+    mutating func clearRipples() {
+        uniforms.touchA = .zero
+        uniforms.touchB = .zero
+        uniforms.touchC = .zero
+    }
 
     mutating func step(_ dt: Float, size: SIMD2<Float>, dark: Bool, reduced: Bool, detail: Float) -> PulseUniforms {
         age += dt
@@ -38,14 +58,14 @@ struct PulseMotion {
         let phase = audio.beatPhase + age * audio.bpm / 60
         let cycle = phase - floor(phase)
         let beat = exp(-cycle * 7) * audio.beatConfidence
-        uniforms.bands.x = envelope(uniforms.bands.x, audio.subBass * shape, 13, 3.2)
-        uniforms.bands.y = envelope(uniforms.bands.y, audio.bass * shape, 20, 7)
+        uniforms.bands.x = envelope(uniforms.bands.x, audio.subBass * shape, 3.2, 1.8)
+        uniforms.bands.y = envelope(uniforms.bands.y, audio.bass * shape, 6, 2.8)
         uniforms.bands.z = envelope(uniforms.bands.z, audio.midrange * shape, 7, 3.5)
         uniforms.bands.w = envelope(uniforms.bands.w, audio.treble * shape, 16, 5)
-        uniforms.impact.x = envelope(uniforms.impact.x, audio.onset * transient, 40, 13)
+        uniforms.impact.x = envelope(uniforms.impact.x, audio.onset * transient, 23, 8)
         uniforms.impact.y = envelope(uniforms.impact.y, audio.flux * transient, 19, 6)
         uniforms.impact.z = envelope(uniforms.impact.z, beat * transient, 24, 11)
-        uniforms.impact.w = envelope(uniforms.impact.w, audio.loudness, 9, 3)
+        uniforms.impact.w = envelope(uniforms.impact.w, audio.loudness, 5, 2.2)
         uniforms.texture.x = envelope(uniforms.texture.x, audio.centroid, 2.8, 2)
         uniforms.texture.y = envelope(uniforms.texture.y, audio.flatness * shape, 5, 2)
         uniforms.texture.z = envelope(uniforms.texture.z, audio.stereoWidth * shape, 3, 2)
@@ -80,6 +100,13 @@ struct PulseMotion {
         uniforms.secondary = SIMD4(colors.secondary, 0)
         uniforms.accent = SIMD4(colors.accent, 0)
         uniforms.tint = SIMD4(tint, 0)
+        func advance(_ ripple: SIMD4<Float>) -> SIMD4<Float> {
+            guard !reduced, ripple.w > 0, ripple.z + dt < 0.65 else { return .zero }
+            return ripple + SIMD4(0, 0, dt, 0)
+        }
+        uniforms.touchA = advance(uniforms.touchA)
+        uniforms.touchB = advance(uniforms.touchB)
+        uniforms.touchC = advance(uniforms.touchC)
         return uniforms
     }
 }

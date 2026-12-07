@@ -80,6 +80,7 @@ extension ViewController {
         libraryPan = UIPanGestureRecognizer(target: self, action: #selector(dragLibrary(_:)))
         libraryPan.delegate = self
         page1.addGestureRecognizer(libraryPan)
+        myWaveView.observeTouches(in: page1)
         searchBar.searchTextField.accessibilityHint = "Drag vertically to expand or hide the library"
         searchBar.searchTextField.accessibilityCustomActions = [UIAccessibilityCustomAction(
             name: "Expand or hide library", target: self, selector: #selector(toggleLibraryAccessibility))]
