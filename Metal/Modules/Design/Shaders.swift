@@ -22,7 +22,6 @@ struct PulseUniforms {
     float4 touchA;
     float4 touchB;
     float4 touchC;
-    float4 burst;
 };
 
 vertex VertexOut waveVertexShader(uint vertexID [[vertex_id]]) {
@@ -70,7 +69,7 @@ float snoise(float2 v) {
     return 130.0 * dot(m, g);
 }
 
-static_assert(sizeof(PulseUniforms) == 240, "Pulse uniform layout");
+static_assert(sizeof(PulseUniforms) == 224, "Pulse uniform layout");
 
 float3 pulseRipple(float2 uv, float2 aspect, float4 touch) {
     if (touch.w <= 0.0) { return float3(0.0); }
@@ -98,7 +97,7 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
     const float center = clamp(size.y * u.presentation.y, height * 0.04, height * 0.96);
     const float2 anchor = (in.position.xy - float2(size.x * 0.5, center)) / pixels;
     const float sub = u.bands.x, bass = u.bands.y, mid = u.bands.z, treble = u.bands.w;
-    const float flux = u.impact.y, beat = u.impact.z, loud = u.impact.w;
+    const float onset = u.impact.x, flux = u.impact.y, beat = u.impact.z, loud = u.impact.w;
     const float width = u.texture.z, pan = u.texture.w, chaos = u.texture.y;
     const float dynamics = u.character.x, voice = u.character.y, section = u.character.z;
     const float inner = u.viewport.z, outer = u.flow.x, detail = u.flow.z;
@@ -135,27 +134,12 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
     const float2 direction = normalize(rayPoint + float2(0.00001, 0.00003));
     const float crest = snoise(direction * (2.65 + chaos * 0.85) + float2(outer * 0.48, -outer * 0.22));
     const float lengthNoise = snoise(direction * 1.71 + float2(4.1, outer * 0.37));
-    const float reach = 0.57 + 0.23 * lengthNoise + 0.21 * bass + 0.12 * dynamics;
+    const float reach = 0.57 + 0.23 * lengthNoise + 0.21 * bass + 0.42 * onset + 0.12 * dynamics;
     const float sweep = smoothstep(0.20, 0.43, radius) * (1.0 - smoothstep(reach * 0.53, reach, radius));
-    const float gate = 0.18 + 0.27 * bass + 0.11 * u.character.w;
-    float plume = sweep * smoothstep(0.22, 0.70, crest) * gate * (1.0 - reduced * 0.93);
-    float spine = sweep * smoothstep(0.54, 0.81, crest) * gate * (0.26 + 0.22 * treble + 0.22 * flux)
-                  * (1.0 - reduced);
-    if (u.burst.y > 0.0 && reduced < 0.5) {
-        const float travel = u.burst.x * (2.0 - u.burst.x);
-        const float seed = u.burst.z;
-        const float spoke = snoise(direction * 2.85 + float2(seed * 0.48, -seed * 0.22));
-        const float throwLength = 0.78 + 0.27 * snoise(direction * 1.71 + float2(4.1, seed * 0.37))
-            + u.burst.y * 0.33;
-        const float tip = 0.14 + travel * throwLength;
-        const float spread = 0.045 + 0.07 * travel;
-        const float front = 1.0 - smoothstep(tip - spread * 0.48, tip + spread * 0.55, radius);
-        const float tail = smoothstep(max(0.02, tip - 0.27 - travel * 0.35), tip - spread, radius);
-        const float pulse = u.burst.y * (0.82 + 0.18 * u.burst.w * direction.x)
-            * (1.0 - smoothstep(0.46, 1.0, u.burst.x));
-        plume += smoothstep(0.12, 0.68, spoke) * front * tail * pulse * 1.04;
-        spine += smoothstep(0.45, 0.76, spoke) * front * tail * pulse * (0.50 + 0.21 * treble);
-    }
+    const float gate = 0.18 + 0.34 * bass + 0.48 * onset + 0.16 * beat + 0.18 * u.character.w;
+    const float plume = sweep * smoothstep(0.22, 0.70, crest) * gate * (1.0 - reduced * 0.93);
+    const float spine = sweep * smoothstep(0.54, 0.81, crest) * gate * (0.26 + 0.22 * treble + 0.22 * flux)
+                         * (1.0 - reduced);
 
     const float contourWidth = clamp(fwidth(frontDistance), 0.006, 0.06);
     const float rim = (1.0 - smoothstep(0.012, 0.043 + contourWidth, abs(frontDistance + 0.017)))

@@ -15,5 +15,4 @@ package struct PulseUniforms {
     package var touchA: SIMD4<Float> = .zero // viewport x/y, age, strength
     package var touchB: SIMD4<Float> = .zero
     package var touchC: SIMD4<Float> = .zero
-    package var burst: SIMD4<Float> = .zero // travel time, strength, launch angle seed, direction
 }

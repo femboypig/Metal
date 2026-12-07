@@ -31,11 +31,8 @@ extension ViewController {
         pulsePlayIcon.contentMode = .center
         pulsePlayIcon.widthAnchor.constraint(equalToConstant: 34).isActive = true
         pulseWordmark = UIImageView(image: PulseControlArtwork.vibe)
-        pulseWordmark.contentMode = .scaleAspectFit
+        pulseWordmark.contentMode = .center
         pulseWordmark.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let letteringWidth = pulseWordmark.widthAnchor.constraint(equalToConstant: 220)
-        letteringWidth.priority = .defaultHigh
-        letteringWidth.isActive = true
 
         let playRow = UIStackView(arrangedSubviews: [pulsePlayIcon, pulseWordmark])
         playRow.translatesAutoresizingMaskIntoConstraints = false
@@ -491,18 +488,29 @@ private final class PulseCaptionShadeView: UIView {
 }
 
 private enum PulseControlArtwork {
-    static let vibe = UIImage(named: "PulseYourVibe")?.withRenderingMode(.alwaysTemplate)
-    static let nowPlaying = UIImage(named: "PulseNowPlaying")?.withRenderingMode(.alwaysTemplate)
-    static let pause = PlaybackIcon.pause.image(size: 27)
-    static let play: UIImage? = {
-        guard let source = PlaybackIcon.play.image(size: 24) else { return nil }
-        // The curved glyph's center of ink is left of its canvas center.
-        // A 32 pt transparent canvas leaves room for a true optical correction.
-        return UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { _ in
-            source.draw(in: CGRect(x: 16 - 97.56 * 24 / 256,
-                y: 16 - 126.88 * 24 / 256, width: 24, height: 24))
+    static let vibe = lettering("PulseYourVibe", canvas: CGSize(width: 656, height: 111), inkCenter: 60.67)
+    static let nowPlaying = lettering("PulseNowPlaying", canvas: CGSize(width: 828, height: 134), inkCenter: 63.72)
+    static let play = glyph(.play, inkCenter: CGPoint(x: 97.56, y: 126.88))
+    static let pause = glyph(.pause, inkCenter: CGPoint(x: 128, y: 127.79))
+
+    private static func lettering(_ name: String, canvas: CGSize, inkCenter: CGFloat) -> UIImage? {
+        guard let source = UIImage(named: name) else { return nil }
+        // Both SVGs share a 100-unit cap height. Use the center of the filled
+        // area so the descenders in Now Playing do not lift the lettering.
+        let scale: CGFloat = 0.21
+        let width = canvas.width * scale
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: 32)).image { _ in
+            source.draw(in: CGRect(x: 0, y: 16 - inkCenter * scale, width: width, height: canvas.height * scale))
         }.withRenderingMode(.alwaysTemplate)
-    }()
+    }
+
+    private static func glyph(_ icon: PlaybackIcon, inkCenter: CGPoint) -> UIImage? {
+        guard let source = icon.image(size: 24) else { return nil }
+        return UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { _ in
+            source.draw(in: CGRect(x: 16 - inkCenter.x * 24 / 256,
+                y: 16 - inkCenter.y * 24 / 256, width: 24, height: 24))
+        }.withRenderingMode(.alwaysTemplate)
+    }
 }
 
 extension ViewController {

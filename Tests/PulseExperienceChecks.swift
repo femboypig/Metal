@@ -71,16 +71,6 @@ enum PulseExperienceChecks {
                 precondition(state.finished && state.position == destination, "Drawer must settle precisely")
             }
         }
-        var burst = PulseBurst()
-        let launch = burst.advance(0.02, onset: 0.85, bass: 0.52, phase: nil, seed: 1.2)
-        precondition(launch.x == 0 && launch.y > 0.8 && launch.z == 1.2)
-        let flight = burst.advance(0.26, onset: 0.85, bass: 0.52, phase: nil, seed: 4)
-        precondition(flight.x > 0.4 && flight.x < 0.6 && flight.z == launch.z && flight.w == launch.w)
-        let rest = burst.advance(0.3, onset: 0.85, bass: 0.52, phase: nil, seed: 4)
-        precondition(rest.y == 0, "A held onset must not repeatedly launch a ray")
-        _ = burst.advance(0.03, onset: 0, bass: 0.52, phase: 0.91, seed: 4)
-        let nextBeat = burst.advance(0.03, onset: 0, bass: 0.52, phase: 0.05, seed: 5)
-        precondition(nextBeat.x == 0 && nextBeat.y > 0.35 && nextBeat.w == -launch.w)
         let rate = 44_100.0
         let fftSize = PulseBandAnalyzer.size
         func tone(_ frequency: Double, _ amplitude: Double) -> [Float] {

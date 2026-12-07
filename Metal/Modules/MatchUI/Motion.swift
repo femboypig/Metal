@@ -20,7 +20,6 @@ struct PulseMotion {
     private var tint = Mode.forYou.tint
     private var uniforms = PulseUniforms()
     private var nextRipple = 0
-    private var burst = PulseBurst()
 
     mutating func receive(_ frame: PulseAudioFrame, delay: Float) {
         self.frame = frame
@@ -97,13 +96,6 @@ struct PulseMotion {
         uniforms.presentation = presentation
         uniforms.presentation.z = reduced ? 1 : 0
         uniforms.flow = SIMD4(outer, dynamics.y, detail * dynamics.z, dynamics.w)
-        if reduced {
-            burst = PulseBurst()
-            uniforms.burst = .zero
-        } else {
-            uniforms.burst = burst.advance(dt, onset: audio.onset, bass: uniforms.bands.y,
-                phase: audio.beatConfidence >= 0.62 ? cycle : nil, seed: outer)
-        }
         uniforms.primary = SIMD4(colors.primary, 0)
         uniforms.secondary = SIMD4(colors.secondary, 0)
         uniforms.accent = SIMD4(colors.accent, 0)

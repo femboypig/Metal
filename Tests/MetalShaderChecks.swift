@@ -37,11 +37,11 @@ enum MetalShaderChecks {
             ("viewport", \.viewport), ("presentation", \.presentation), ("bands", \.bands),
             ("impact", \.impact), ("texture", \.texture), ("character", \.character),
             ("flow", \.flow), ("primary", \.primary), ("secondary", \.secondary),
-            ("accent", \.accent), ("tint", \.tint), ("touchA", \.touchA), ("touchB", \.touchB), ("touchC", \.touchC), ("burst", \.burst)
+            ("accent", \.accent), ("tint", \.tint), ("touchA", \.touchA), ("touchB", \.touchB), ("touchC", \.touchC)
         ]
         let declaration = "struct PulseUniforms {\n" + fields.map { "    float4 \($0.0);" }.joined(separator: "\n") + "\n};"
         precondition(source.contains(declaration), "Metal uniform order must match Swift")
-        precondition(MemoryLayout<PulseUniforms>.alignment == 16 && MemoryLayout<PulseUniforms>.stride == 240)
+        precondition(MemoryLayout<PulseUniforms>.alignment == 16 && MemoryLayout<PulseUniforms>.stride == 224)
         for (index, field) in fields.enumerated() {
             precondition(MemoryLayout<PulseUniforms>.offset(of: field.1) == index * 16)
         }
@@ -95,25 +95,18 @@ enum MetalShaderChecks {
         u.bands = SIMD4(0.8, 0.86, 0.2, 0.42)
         u.impact = SIMD4(0.84, 0.6, 0.68, 0.7)
         u.texture = SIMD4(0.32, 0.25, 0.42, 0.31)
-        u.burst = SIMD4(0.44, 0.93, 0.3, 1)
         let hit = render(u)
         precondition(zip(idle, hit).filter { abs(Int($0.0) - Int($0.1)) >= 12 }.count > width * height / 3)
         var withoutAttack = u
-        withoutAttack.burst = .zero
         withoutAttack.impact.x = 0
         withoutAttack.impact.y = 0
         withoutAttack.impact.z = 0
         let steady = render(withoutAttack)
-        var atLaunch = u
-        atLaunch.burst.x = 0.04
-        let launch = render(atLaunch)
         let outerStart = Int(Double(height) * 0.79) * rowBytes
         let extended = stride(from: outerStart + 3, to: hit.count, by: 4).filter {
             Int(hit[$0]) - Int(steady[$0]) > 10
         }
         precondition(extended.count > width, "Strong attacks must extend rays beyond the body")
-        let reached = extended.filter { Int(hit[$0]) - Int(launch[$0]) > 10 }
-        precondition(reached.count > width, "Ray tips must travel outward after launch")
         u.touchA = SIMD4(0.47, 0.41, 0.17, 1)
         let touched = render(u)
         var changed = 0
