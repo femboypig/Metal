@@ -576,7 +576,7 @@ extension ViewController {
         }
 
         pulseArtworkColors.removeAll()
-        myWaveView?.setPalette(PulsePalette(palette))
+        if !playback.transition.isTransitioning { myWaveView?.setPalette(PulsePalette(palette)) }
 
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.5)

@@ -134,7 +134,9 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
         glint = smoothstep(0.64, 0.94, thread) * jets * (0.12 + 0.42 * high + 0.22 * flux);
     }
 
-    float contour = 1.0 - smoothstep(0.013, 0.088, abs(a + b * 0.39 - 0.08 + section * 0.11));
+    const float fold = a + b * 0.39 - 0.08 + section * 0.11;
+    const float softness = clamp(fwidth(fold), 0.025, 0.18);
+    float contour = 1.0 - smoothstep(0.019, 0.068 + softness, abs(fold));
     contour *= massA * massB * (0.09 + 0.31 * voice + 0.26 * high + 0.15 * flux);
     float ribbon = 1.0 - smoothstep(0.020, 0.17, abs(b - 0.27 - eddy.y * 0.21));
     ribbon *= max(0.0, massB - massA * 0.33) * (0.12 + 0.15 * mid + 0.24 * voice);
@@ -144,22 +146,25 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
     const float3 ink = mix(u.primary.rgb, u.tint.rgb, 0.25 + section * 0.15);
     const float3 glass = mix(u.secondary.rgb, temperature, 0.16 + centroid * 0.16);
     const float3 spark = mix(u.accent.rgb, temperature, 0.31 + high * 0.21);
-    const float weights = massA + massB + jets + under * 0.57 + 0.001;
-    float3 pigment = (ink * massA + glass * massB + spark * jets +
-                      mix(glass, ink, 0.22) * under * 0.57) / weights;
-    pigment = mix(pigment, spark, saturate(ribbon + contour + glint));
-    pigment += (ribbon * 0.17 + contour * 0.31 + glint * 0.62) * (0.7 + 0.3 * u.flow.w);
+    const float front = massA * (1.0 + 0.64 * a);
+    const float back = massB * (0.91 - 0.61 * b);
+    const float bodyRatio = front / max(0.001, front + back);
+    float3 pigment = mix(glass, ink, smoothstep(0.16, 0.80, bodyRatio));
+    pigment = mix(pigment, spark, saturate(ribbon + contour * 0.73 + glint + jets * 0.95));
+    const float scatter = pow(saturate(under * (0.6 + loud * 0.4)), 2.0);
+    pigment += (ribbon * 0.16 + contour * 0.25 + glint * 0.44 + scatter * 0.11) * (0.65 + 0.35 * u.flow.w);
     const float depth = saturate(massA * 0.61 + massB * 0.56 + under * 0.39 + jets * 0.61);
-    const float light = 0.58 + 0.30 * loud + 0.10 * beat;
-    pigment = mix(mix(float3(0.24, 0.19, 0.24), pigment, light + 0.11),
-                  pigment * (light + 0.12), dark);
+    const float light = 0.64 + 0.28 * loud + 0.08 * beat;
+    pigment = mix(pigment, pigment * light, dark);
     // Keep the text readable on light pages with the existing caption shade.
     const float caption = exp(-dot((p - float2(0.0, 0.13)) * float2(2.1, 4.4),
                                    (p - float2(0.0, 0.13)) * float2(2.1, 4.4))) * u.presentation.x;
     pigment *= 1.0 - caption * 0.22;
     const float fadeY = smoothstep(0.0, mix(0.18, 0.12, u.presentation.x), xy.y)
         * (1.0 - smoothstep(mix(0.58, 0.75, u.presentation.x), 1.0, xy.y));
-    const float alpha = saturate(depth * (0.65 + 0.25 * loud) + jets * 0.19) * fadeY;
+    const float edge = smoothstep(0.0, mix(0.16, 0.07, onset), min(xy.x, 1.0 - xy.x));
+    const float alpha = saturate(depth * (0.73 + 0.23 * loud) + jets * 0.23)
+        * fadeY * mix(0.32, 1.0, edge);
     return float4(saturate(pigment) * alpha, alpha);
 }
 

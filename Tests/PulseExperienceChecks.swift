@@ -130,6 +130,10 @@ enum PulseExperienceChecks {
             let accurate = clock!.phase(at: 0.14 + period * 3)
             precondition(min(accurate, 1 - accurate) < 0.13)
         }
+        var sparse = [PulseAudioFrame](repeating: PulseAudioFrame(), count: 181)
+        for i in [8, 24, 93] { sparse[i].onset = 1 }
+        precondition(PulseClock.estimate(sparse, start: 0, step: 0.023, hint: 120) == nil,
+                     "A tempo hint must not create a beat grid without enough evidence")
         let blend = PulseAudioFrame.blend([(bass, 0.5), (treble, 0.5)])
         precondition(abs(blend.bass - (bass.bass + treble.bass) / 2) < 0.0001)
         precondition(PulseAudioFrame.blend([(bass, 0), (treble, 1)]).bass == treble.bass)

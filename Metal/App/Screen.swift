@@ -228,6 +228,11 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         updateIntelligenceActivity()
     }
 
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if myWaveView?.setRenderingActive(false) == true { pulseAudioSampler.suspend() }
+    }
+
     override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
         if motion == .motionShake {
             if !shakePulseVibeIfVisible() { shakeTrackVibeIfVisible() }

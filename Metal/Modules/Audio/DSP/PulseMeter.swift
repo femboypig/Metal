@@ -51,9 +51,11 @@ package struct PulseAudioFrame {
                 hintWeight += gain
             }
             let rhythmGain = gain * frame.beatConfidence
-            beat += SIMD2(cos(frame.beatPhase * 2 * .pi), sin(frame.beatPhase * 2 * .pi)) * rhythmGain
-            result.bpm += frame.bpm * rhythmGain
-            tempoWeight += rhythmGain
+            if rhythmGain > 0 {
+                beat += SIMD2(cos(frame.beatPhase * 2 * .pi), sin(frame.beatPhase * 2 * .pi)) * rhythmGain
+                result.bpm += frame.bpm * rhythmGain
+                tempoWeight += rhythmGain
+            }
         }
         if tempoWeight > 0 {
             result.bpm /= tempoWeight
@@ -121,7 +123,9 @@ package final class PulseBandAnalyzer {
         func unit(_ value: Float) -> Float { min(1, max(0, value)) }
         let audibility = unit((db + 82) / 32)
         var result = PulseAudioFrame()
-        result.loudness = audibility * (0.32 + 0.68 * unit((db - min(-26, crest) + 22) / 30))
+        let absolute = unit((db + 52) / 54)
+        let relative = unit((db - crest + 24) / 36)
+        result.loudness = audibility * (0.19 + 0.52 * absolute + 0.26 * relative)
         result.dynamics = audibility * unit((crest - floor) / 30)
         let energy = max(0.000001, power.dropFirst().reduce(0, +))
         var bands = SIMD4<Float>.zero

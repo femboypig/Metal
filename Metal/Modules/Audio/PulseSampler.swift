@@ -120,7 +120,10 @@ package final class PulseAudioSampler {
                                               frameCapacity: AVAudioFrameCount(length)) else { return failure }
             file.framePosition = position
             try file.read(into: buffer)
-            let measured = measure(Self.downsample(buffer), start: Double(position) / rate, hint: source.bpm)
+            let end = position + Int64(buffer.frameLength) >= file.length
+                ? Double.infinity : Double(position + Int64(buffer.frameLength)) / rate
+            let measured = measure(Self.downsample(buffer), start: Double(position) / rate,
+                                   end: end, hint: source.bpm)
             return measured ?? failure
         } catch { return failure }
     }
@@ -145,7 +148,7 @@ package final class PulseAudioSampler {
         return status != .error && output.frameLength > 0 ? output : input
     }
 
-    private func measure(_ buffer: AVAudioPCMBuffer, start: Double, hint: Float) -> Window? {
+    private func measure(_ buffer: AVAudioPCMBuffer, start: Double, end: Double, hint: Float) -> Window? {
         guard let channels = buffer.floatChannelData, buffer.frameLength > 0 else { return nil }
         let count = Int(buffer.frameLength)
         let rate = buffer.format.sampleRate
@@ -176,7 +179,7 @@ package final class PulseAudioSampler {
             }
         }
         let clock = PulseClock.estimate(frames, start: center, step: step, hint: hint)
-        return Window(start: start, end: start + Double(count) / rate + 0.0001, step: step,
+        return Window(start: start, end: end, step: step,
                       center: center, frames: frames, clock: clock)
     }
 }

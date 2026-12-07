@@ -351,7 +351,7 @@ extension ViewController {
 
     func updatePulseVisibility() {
         guard isViewLoaded, let wave = myWaveView else { return }
-        let active = UIApplication.shared.applicationState == .active
+        let active = UIApplication.shared.applicationState == .active && view.window != nil
             && (playerPresentation < 0.999 || playerPresentationAnimator != nil)
         if wave.setRenderingActive(active), !active { pulseAudioSampler.suspend() }
     }
