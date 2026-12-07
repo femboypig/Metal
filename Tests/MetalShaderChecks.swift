@@ -132,8 +132,10 @@ enum MetalShaderChecks {
         let compact = render(u)
         precondition(compact[(height / 2 * rowBytes)...].allSatisfy { $0 == 0 })
         precondition(compact.enumerated().contains { $0.offset % 4 == 3 && $0.element > 45 })
-        let sideAlpha = (0..<height).map { hit[$0 * rowBytes + 3] }.max() ?? 0
-        precondition(sideAlpha > 20, "Pulse must retain color near the sides")
+        for x in [0, width - 1] {
+            let edgeAlpha = (0..<height).map { hit[$0 * rowBytes + x * 4 + 3] }.max() ?? 0
+            precondition(edgeAlpha > 48, "Pulse must reach both physical sides of the viewport")
+        }
         for field in [idle, hit, touched, compact] {
             for x in 0..<width {
                 precondition(field[(height - 1) * rowBytes + x * 4 + 3] <= 4,

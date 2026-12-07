@@ -71,14 +71,6 @@ float snoise(float2 v) {
 
 static_assert(sizeof(PulseUniforms) == 224, "Pulse uniform layout");
 
-float cloud(float2 p, float time, float grain) {
-    float base = snoise(p + float2(time * 0.87, -time * 0.37));
-    if (grain > 0.68) {
-        base += 0.26 * snoise(float2(-p.y, p.x) * 2.19 + float2(9.4, time * 0.64));
-    }
-    return base;
-}
-
 float3 pulseRipple(float2 uv, float2 aspect, float4 touch) {
     if (touch.w <= 0.0) { return float3(0.0); }
     const float2 offset = (uv - touch.xy) * aspect;
@@ -92,108 +84,112 @@ float3 pulseRipple(float2 uv, float2 aspect, float4 touch) {
     return float3(offset / max(0.016, distance) * weight, weight);
 }
 
+float pulseVeil(float distance, float softness) {
+    return 1.0 - smoothstep(-softness, softness, distance);
+}
+
 fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUniforms &u [[buffer(0)]]) {
     const float2 size = max(float2(1.0), u.viewport.xy);
     const float height = mix(size.y * u.presentation.w, size.y, u.presentation.x);
     if (in.position.y >= height) { return float4(0.0); }
 
-    const float2 xy = float2(in.position.x / size.x, in.position.y / height);
-    const float center = clamp(size.y * u.presentation.y / height, 0.04, 0.96);
     const float pixels = min(size.x, height);
-    const float2 anchor = (xy - float2(0.5, center)) * float2(size.x, height) / pixels;
-
-    const float sub = u.bands.x, bass = u.bands.y, mid = u.bands.z, high = u.bands.w;
+    const float center = clamp(size.y * u.presentation.y, height * 0.04, height * 0.96);
+    const float2 anchor = (in.position.xy - float2(size.x * 0.5, center)) / pixels;
+    const float sub = u.bands.x, bass = u.bands.y, mid = u.bands.z, treble = u.bands.w;
     const float onset = u.impact.x, flux = u.impact.y, beat = u.impact.z, loud = u.impact.w;
-    const float chaos = u.texture.y, width = u.texture.z, centroid = u.texture.x;
+    const float width = u.texture.z, pan = u.texture.w, chaos = u.texture.y;
     const float dynamics = u.character.x, voice = u.character.y, section = u.character.z;
     const float inner = u.viewport.z, outer = u.flow.x, detail = u.flow.z;
     const float reduced = u.presentation.z;
-    const float2 p = anchor / (1.0 + sub * 0.045 + bass * 0.018);
-    const float r = length(p);
+    const float2 p = anchor / (1.0 + sub * 0.055);
+    const float radius = length(p);
+    const float2 turn = float2(-p.y, p.x);
 
-    // Flow and stereo shear bend the pigment inside a centered volume.
-    float2 warp = float2(
-        snoise(p * 1.96 + float2(outer * 0.53, 8.29)),
-        snoise(float2(-p.y, p.x) * 1.73 - float2(4.65, outer * 0.68))
+    // Low-frequency flow moves through each sheet while its broad volume stays anchored.
+    const float2 drift = float2(
+        snoise(p * 1.65 + float2(3.2, outer * 0.75)),
+        snoise(p.yx * 1.51 + float2(-outer * 0.62, 8.3))
     );
-    const float2 shear = float2(p.y * u.texture.w, p.x * width) * 0.13;
-    float2 q = p + shear + warp * (0.25 + 0.08 * sub + 0.07 * section) * u.flow.y;
-    float2 eddy = float2(
-        snoise(q * 3.2 + float2(-inner * 0.72, 0.6)),
-        snoise(q.yx * 3.08 + float2(7.7, inner * 0.69))
-    );
-    float2 s = q + eddy * (0.17 + mid * 0.12 + chaos * 0.10 + flux * 0.06);
-    const float a = cloud(s * float2(3.2, 2.3), inner, detail);
-    const float b = cloud(float2(q.y, -q.x) * float2(2.6, 3.1) + float2(6.34, -1.32), -outer, detail);
-    const float4 edgeShape = float4(p * float2(1.05, 0.97), p * float2(1.0, 1.10));
-    const float scallop = smoothstep(0.18, 0.49, r);
-    const float massA = 1.0 - smoothstep(0.11, 0.65, length(edgeShape.xy) - a * 0.12 * scallop);
-    const float massB = 1.0 - smoothstep(0.10, 0.70, length(edgeShape.zw) + b * 0.10 * scallop);
-    const float under = 1.0 - smoothstep(0.17, 0.87, length(p * float2(0.95, 1.03)));
+    const float2 main = p + turn * (drift.x * (0.36 + mid * 0.20) * u.flow.y + pan * 0.11)
+                         + drift * smoothstep(0.12, 0.61, radius) * (0.13 + chaos * 0.10);
+    const float2 lower = p + turn * (0.22 * drift.y - 0.13)
+                          + float2(p.y * width, p.x * pan) * 0.13;
+    const float fold = snoise(main * float2(1.55, 1.94) + float2(-inner * 0.66, 0.9));
+    const float curl = snoise(lower * float2(2.07, 1.43) + float2(9.7, inner * 0.47));
+    const float wake = snoise(p * float2(1.06, 1.67) + float2(outer * 0.43, -4.7));
+    const float frontDistance = length((main + float2(-0.02, -0.02)) * float2(1.01, 0.89))
+        - (0.38 + fold * 0.22 + section * 0.051);
+    const float veilDistance = length((lower - float2(0.12, 0.20)) * float2(0.84, 1.05))
+        - (0.43 + curl * 0.18);
+    const float haloDistance = length((p + float2(0.055, 0.07)) * float2(0.88, 1.01))
+        - (0.58 + wake * 0.15);
+    const float halo = pulseVeil(haloDistance, 0.30);
+    const float veil = pulseVeil(veilDistance, 0.19);
+    const float front = pulseVeil(frontDistance, 0.11 + 0.04 * (1.0 - mid));
 
-    // Angular noise across a unit circle has no seam. A different field drives
-    // the length of each filament and curves it with distance.
-    const float rayScale = 1.0 + sub * 0.23 + bass * 0.14 + max(beat, onset) * 0.10;
-    const float2 rayPoint = anchor / rayScale;
-    const float rayDistance = length(rayPoint);
+    // Broad plumes with a brighter spine. Their motion uses angular coordinates,
+    // so a transient can reach the screen edge while the sheets stay in place.
+    const float2 rayPoint = p + turn * (width * 0.10 + drift.y * 0.24 * radius);
     const float2 direction = normalize(rayPoint + float2(0.00001, 0.00003));
-    const float2 bend = float2(-direction.y, direction.x) * (warp.x * 0.21 + width * 0.13) * rayDistance;
-    const float2 rayDomain = direction + bend;
-    const float ray = snoise(rayDomain * (3.3 + high * 1.8) + float2(-outer * 0.82, outer * 0.34));
-    const float lengthNoise = snoise(direction * 2.14 + float2(outer * 0.41, 5.2));
-    const float reach = 0.48 + 0.19 * lengthNoise + 0.22 * bass + 0.33 * onset + 0.1 * dynamics;
-    float jets = smoothstep(0.32 - bass * 0.12, 0.78, ray)
-        * smoothstep(0.14, 0.46, rayDistance) * (1.0 - smoothstep(reach * 0.64, reach, rayDistance));
-    jets *= (0.17 + 0.29 * bass + 0.46 * onset + 0.17 * beat + 0.12 * u.character.w) * (1.0 - reduced * 0.82);
-    float glint = 0.0;
+    const float crest = snoise(direction * (2.65 + chaos * 0.85) + float2(outer * 0.48, -outer * 0.22));
+    const float lengthNoise = snoise(direction * 1.71 + float2(4.1, outer * 0.37));
+    const float reach = 0.57 + 0.23 * lengthNoise + 0.21 * bass + 0.42 * onset + 0.12 * dynamics;
+    const float sweep = smoothstep(0.20, 0.43, radius) * (1.0 - smoothstep(reach * 0.53, reach, radius));
+    const float gate = 0.18 + 0.34 * bass + 0.48 * onset + 0.16 * beat + 0.18 * u.character.w;
+    const float plume = sweep * smoothstep(0.22, 0.70, crest) * gate * (1.0 - reduced * 0.93);
+    const float spine = sweep * smoothstep(0.54, 0.81, crest) * gate * (0.26 + 0.22 * treble + 0.22 * flux)
+                         * (1.0 - reduced);
+
+    const float contourWidth = clamp(fwidth(frontDistance), 0.006, 0.06);
+    const float rim = (1.0 - smoothstep(0.012, 0.043 + contourWidth, abs(frontDistance + 0.017)))
+        * smoothstep(-0.31, 0.44, fold + curl * 0.49) * (0.24 + 0.22 * voice + 0.11 * treble);
+    const float ribbonDistance = abs(lower.y * 1.15 - curl * 0.29 + fold * 0.22 - 0.08);
+    const float ribbon = pulseVeil(ribbonDistance - 0.028 - voice * 0.012, 0.064)
+        * front * veil * smoothstep(-0.33, 0.43, curl - fold);
+    float grain = 0.0;
     if (detail > 0.68) {
-        float filament = snoise(rayDomain * (9.0 + high * 4.0) + float2(outer * 0.42, 18.1));
-        glint = smoothstep(0.64, 0.94, filament) * jets * (0.12 + 0.42 * high + 0.22 * flux);
+        grain = snoise(main * 5.3 + float2(inner * 0.61, 8.9)) * (0.05 + treble * 0.085);
     }
+    const float temperature = u.texture.x;
+    const float3 cool = mix(u.secondary.rgb, float3(0.10, 0.68, 0.89), 0.19);
+    const float3 warm = mix(u.accent.rgb, float3(1.0, 0.43, 0.22), 0.16 + temperature * 0.23);
+    const float3 core = mix(u.primary.rgb, u.tint.rgb, 0.28);
+    const float wash = smoothstep(-0.40, 0.63, wake + p.y * 0.29);
+    const float3 background = mix(warm, cool, wash);
+    const float3 stream = mix(core, cool, smoothstep(-0.31, 0.63, curl + fold * 0.42));
+    const float3 skin = mix(core, warm, smoothstep(-0.16, 0.71, fold + curl * 0.16 + grain));
+    const float3 reflected = mix(0.62 * cool, float3(0.95, 0.93, 1.0), 0.28 + temperature * 0.18);
+    const float3 gleam = mix(warm, float3(1.0, 0.94, 0.81), 0.44 + temperature * 0.15);
+    const float glow = 0.65 + 0.35 * u.flow.w;
 
-    const float fold = a + b * 0.39 - 0.08 + section * 0.11;
-    const float softness = clamp(fwidth(fold), 0.025, 0.18);
-    float contour = 1.0 - smoothstep(0.019, 0.068 + softness, abs(fold));
-    contour *= massA * massB * (0.09 + 0.31 * voice + 0.26 * high + 0.15 * flux);
-    float ribbon = 1.0 - smoothstep(0.020, 0.17, abs(b - 0.27 - eddy.y * 0.21));
-    ribbon *= max(0.0, massB - massA * 0.33) * (0.12 + 0.15 * mid + 0.24 * voice);
+    float4 color = float4(background * halo * 0.36, halo * 0.36);
+    const float jetAlpha = saturate(plume * 0.66 + spine * 0.44);
+    const float3 jetColor = mix(background, gleam, saturate(spine * 1.1 + 0.25));
+    color = mix(color, float4(jetColor, 1.0), jetAlpha);
+    color = mix(color, float4(stream, 1.0), veil * 0.70);
+    color = mix(color, float4(skin, 1.0), front * 0.84);
+    const float depth = smoothstep(-0.46, 0.55, fold - curl * 0.48);
+    color.rgb *= mix(0.92 + depth * 0.12, 0.71 + depth * 0.29 + loud * 0.13, u.viewport.w);
+    color.rgb += (gleam * rim * 0.65 + reflected * ribbon * 0.32 + jetColor * spine * 0.17) * glow * color.a;
+    color.rgb = mix(color.rgb, gleam * color.a, min(0.12, 0.085 * loud + 0.06 * beat));
 
-    const float dark = u.viewport.w;
-    const float3 temperature = mix(float3(0.61, 0.74, 0.98), float3(1.0, 0.63, 0.40), centroid);
-    const float3 ink = mix(u.primary.rgb, u.tint.rgb, 0.25 + section * 0.15);
-    const float3 glass = mix(u.secondary.rgb, temperature, 0.16 + centroid * 0.16);
-    const float3 spark = mix(u.accent.rgb, temperature, 0.31 + high * 0.21);
-    const float front = massA * (1.0 + 0.64 * a);
-    const float back = massB * (0.91 - 0.61 * b);
-    const float bodyRatio = front / max(0.001, front + back);
-    float3 pigment = mix(glass, ink, smoothstep(0.16, 0.80, bodyRatio));
-    pigment = mix(pigment, spark, saturate(ribbon + contour * 0.73 + glint + jets * 0.95));
-    const float scatter = pow(saturate(under * (0.6 + loud * 0.4)), 2.0);
-    pigment += (ribbon * 0.16 + contour * 0.25 + glint * 0.44 + scatter * 0.11) * (0.65 + 0.35 * u.flow.w);
-    const float depth = saturate(massA * 0.61 + massB * 0.56 + under * 0.39 + jets * 0.61);
-    const float light = 0.64 + 0.28 * loud + 0.08 * beat;
-    pigment = mix(pigment, pigment * light, dark);
-    // Keep the text readable on light pages with the existing caption shade.
-    const float caption = exp(-dot((p - float2(0.0, 0.13)) * float2(2.1, 4.4),
-                                   (p - float2(0.0, 0.13)) * float2(2.1, 4.4))) * u.presentation.x;
-    pigment *= 1.0 - caption * 0.22;
     if (u.touchA.w + u.touchB.w + u.touchC.w > 0.0 && reduced < 0.5) {
         const float2 uv = in.position.xy / size;
         const float2 aspect = size / pixels;
         const float3 ripple = pulseRipple(uv, aspect, u.touchA) + pulseRipple(uv, aspect, u.touchB)
             + pulseRipple(uv, aspect, u.touchC);
         if (ripple.z > 0.001) {
-            const float refraction = cloud((s + ripple.xy * 0.085) * float2(3.2, 2.3), inner, detail) - a;
-            pigment += (ink - glass) * refraction * 0.41;
-            pigment = mix(pigment, mix(spark, float3(1.0), 0.32), saturate(ripple.z * 0.28));
+            const float refraction = snoise((main + ripple.xy * 0.14) * float2(1.55, 1.94)
+                + float2(-inner * 0.66, 0.9)) - fold;
+            color.rgb += (core - cool) * refraction * 0.42 * color.a;
+            color.rgb = mix(color.rgb, gleam * color.a, saturate(ripple.z * 0.37));
         }
     }
-    const float sky = smoothstep(0.0, mix(0.18, 0.12, u.presentation.x), xy.y);
-    const float side = mix(0.32, 1.0, smoothstep(0.0, mix(0.16, 0.07, onset), min(xy.x, 1.0 - xy.x)));
-    // Feather the last strip before the drawable ends, including in the compact presentation.
-    const float hem = 1.0 - smoothstep(height - pixels * 0.12, height, in.position.y);
-    const float alpha = saturate(depth * (0.73 + 0.23 * loud) + jets * 0.23) * sky * side * hem;
-    return float4(saturate(pigment) * alpha, alpha);
+
+    const float top = smoothstep(0.0, min(pixels * 0.18, height * 0.19), in.position.y);
+    const float bottom = 1.0 - smoothstep(height - pixels * 0.12, height, in.position.y);
+    return float4(clamp(color.rgb, float3(0.0), float3(color.a)), color.a) * top * bottom;
 }
 
 struct MixBurstUniforms {
