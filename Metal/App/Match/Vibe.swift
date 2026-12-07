@@ -22,25 +22,33 @@ extension ViewController {
         page1.insertSubview(pulseHero, belowSubview: bottomPanel)
 
         pulsePlayButton = UIButton(type: .custom)
-        pulsePlayButton.backgroundColor = .black
         pulsePlayButton.tintColor = .white
-        pulsePlayButton.layer.cornerRadius = 28
         pulsePlayButton.addTarget(self, action: #selector(pulsePlayTapped), for: .touchUpInside)
         pulseHero.addArrangedSubview(pulsePlayButton)
-        pulsePlayButton.widthAnchor.constraint(equalToConstant: 56).isActive = true
-        pulsePlayButton.heightAnchor.constraint(equalToConstant: 56).isActive = true
+        pulsePlayButton.heightAnchor.constraint(equalToConstant: 48).isActive = true
 
-        pulseTitleLabel = UILabel()
-        pulseTitleLabel.text = "Your vibe."
-        pulseTitleLabel.font = UIFont(name: "Fraunces72pt-Bold", size: 32) ?? UIFont(name: "Georgia-Bold", size: 32)
-        pulseTitleLabel.textColor = .white
-        pulseTitleLabel.textAlignment = .center
-        pulseTitleLabel.accessibilityTraits = .header
-        pulseTitleLabel.layer.shadowColor = UIColor.black.cgColor
-        pulseTitleLabel.layer.shadowOpacity = 0.55
-        pulseTitleLabel.layer.shadowRadius = 8
-        pulseTitleLabel.layer.shadowOffset = CGSize(width: 0, height: 2)
-        pulseHero.addArrangedSubview(pulseTitleLabel)
+        pulsePlayIcon = UIImageView()
+        pulsePlayIcon.contentMode = .center
+        pulsePlayIcon.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        pulseWordmark = UIImageView(image: PulseControlArtwork.vibe)
+        pulseWordmark.contentMode = .scaleAspectFit
+        pulseWordmark.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let letteringWidth = pulseWordmark.widthAnchor.constraint(equalToConstant: 220)
+        letteringWidth.priority = .defaultHigh
+        letteringWidth.isActive = true
+
+        let playRow = UIStackView(arrangedSubviews: [pulsePlayIcon, pulseWordmark])
+        playRow.translatesAutoresizingMaskIntoConstraints = false
+        playRow.alignment = .fill
+        playRow.spacing = 10
+        playRow.isUserInteractionEnabled = false
+        pulsePlayButton.addSubview(playRow)
+        NSLayoutConstraint.activate([
+            playRow.topAnchor.constraint(equalTo: pulsePlayButton.topAnchor),
+            playRow.bottomAnchor.constraint(equalTo: pulsePlayButton.bottomAnchor),
+            playRow.leadingAnchor.constraint(equalTo: pulsePlayButton.leadingAnchor),
+            playRow.trailingAnchor.constraint(equalTo: pulsePlayButton.trailingAnchor)
+        ])
 
         pulseCustomizeButton = UIButton(type: .system)
         var config = UIButton.Configuration.filled()
@@ -60,7 +68,7 @@ extension ViewController {
         pulseCustomizeButton.addTarget(self, action: #selector(showVibeCustomization), for: .touchUpInside)
         pulseCustomizeButton.accessibilityLabel = "Customize your vibe"
         pulseHero.addArrangedSubview(pulseCustomizeButton)
-        pulseHero.setCustomSpacing(8, after: pulseTitleLabel)
+        pulseHero.setCustomSpacing(8, after: pulsePlayButton)
 
         pulseReadabilityView = PulseCaptionShadeView(frame: .zero)
         pulseReadabilityView.translatesAutoresizingMaskIntoConstraints = false
@@ -72,8 +80,8 @@ extension ViewController {
             pulseHeroCenterConstraint,
             pulseHero.leadingAnchor.constraint(greaterThanOrEqualTo: page1.leadingAnchor, constant: 20),
             pulseHero.trailingAnchor.constraint(lessThanOrEqualTo: page1.trailingAnchor, constant: -20),
-            pulseReadabilityView.centerXAnchor.constraint(equalTo: pulseTitleLabel.centerXAnchor),
-            pulseReadabilityView.centerYAnchor.constraint(equalTo: pulseTitleLabel.centerYAnchor, constant: 18),
+            pulseReadabilityView.centerXAnchor.constraint(equalTo: pulsePlayButton.centerXAnchor),
+            pulseReadabilityView.centerYAnchor.constraint(equalTo: pulsePlayButton.centerYAnchor, constant: 8),
             pulseReadabilityView.widthAnchor.constraint(equalToConstant: 300),
             pulseReadabilityView.heightAnchor.constraint(equalToConstant: 140)
         ])
@@ -208,9 +216,10 @@ extension ViewController {
 
     func updatePulsePlayButton() {
         let state = pulseHeroState
-        if pulseTitleLabel?.text != state.title { pulseTitleLabel?.text = state.title }
-        pulsePlayButton?.setImage(state.isPlaying ? PlaybackIcon.pause.image(size: 24) : PulseControlArtwork.play, for: .normal)
+        pulseWordmark?.image = state.hasPlayer && !state.isVibe ? PulseControlArtwork.nowPlaying : PulseControlArtwork.vibe
+        pulsePlayIcon?.image = state.isPlaying ? PulseControlArtwork.pause : PulseControlArtwork.play
         pulsePlayButton?.accessibilityLabel = state.accessibilityLabel
+        pulsePlayButton?.accessibilityValue = state.hasPlayer && !state.isVibe ? state.title : nil
         pulsePlayButton?.isEnabled = state.isEnabled
     }
 
@@ -244,8 +253,8 @@ extension ViewController {
         let expandedSearchTop = CGFloat(geometry.expandedTop + DrawerGeometry.searchOverscan)
         libraryTableHeightConstraint.constant = max(1, CGFloat(geometry.miniPlayerTop) - 10 - expandedSearchTop - 32)
         let compact = geometry.travel < 200
-        if pulseTitleLabel.isHidden != compact {
-            pulseTitleLabel.isHidden = compact
+        if pulseWordmark.isHidden != compact {
+            pulseWordmark.isHidden = compact
             page1.layoutIfNeeded()
         }
         let progress = min(1, max(0, libraryCollapse))
@@ -482,6 +491,9 @@ private final class PulseCaptionShadeView: UIView {
 }
 
 private enum PulseControlArtwork {
+    static let vibe = UIImage(named: "PulseYourVibe")?.withRenderingMode(.alwaysTemplate)
+    static let nowPlaying = UIImage(named: "PulseNowPlaying")?.withRenderingMode(.alwaysTemplate)
+    static let pause = PlaybackIcon.pause.image(size: 27)
     static let play: UIImage? = {
         guard let source = PlaybackIcon.play.image(size: 24) else { return nil }
         // The curved glyph's center of ink is left of its canvas center.

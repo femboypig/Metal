@@ -55,7 +55,8 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseCustomizeButton: UIButton!
     var pulseHeroCenterConstraint: NSLayoutConstraint!
     var isLayingOutLibrary = false
-    var pulseTitleLabel: UILabel!
+    var pulsePlayIcon: UIImageView!
+    var pulseWordmark: UIImageView!
     var pulseReadabilityView: UIView!
     private let app = Container()
     var match: Match.Engine { app.match }
@@ -90,6 +91,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     // Page 2 (Now Playing) Subviews
     var page2: UIView!
     var playerGradientLayer: CAGradientLayer!
+    var playerHeaderShade: CAGradientLayer!
     var playerColors: PlayerColors?
     var playerHeaderLabel: UILabel!
     var coverCarouselContainer: UIView!

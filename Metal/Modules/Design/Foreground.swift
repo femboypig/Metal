@@ -98,6 +98,7 @@ package struct Foreground {
     package let header, headerIcon, title, artist, track, progress, time, transport, playFill, playIcon, footer: RGB
     package let favorite, toggle: Toggle
     package let lightStatus: Bool
+    package let headerShade: Double
 
     package init(gradient: Gradient, bands: Bands, accent: RGB) {
         let header = gradient.surface(bands.header)
@@ -105,8 +106,13 @@ package struct Foreground {
         let controls = gradient.surface(bands.controls)
         let favorite = gradient.surface(bands.favorite)
 
-        self.header = header.secondary(text: true)
-        headerIcon = header.primary
+        // The small artwork-backed heading needs extra contrast around middle luminance.
+        let headerTarget = 5.5
+        let needsShade = max(header.contrast(.black), header.contrast(.white)) < headerTarget
+        let shade = needsShade ? max(0, 1 - (1.05 / headerTarget - 0.05) / header.luminance.upperBound) : 0
+        headerShade = shade
+        self.header = needsShade ? .white : header.pole
+        headerIcon = needsShade ? .white : header.primary
         title = gradient.surface(bands.title).primary
         artist = gradient.surface(bands.artist).secondary(text: true)
         self.track = track.secondary(text: false, strength: 0.34)
@@ -118,7 +124,8 @@ package struct Foreground {
         footer = gradient.surface(bands.footer).secondary(text: false, strength: 0.76)
         self.favorite = favorite.toggle(accent, strength: 0.59)
         toggle = controls.toggle(accent, strength: 0.43)
-        lightStatus = gradient.surface(0...0).pole == .white
+        let statusLuminance = gradient.top.luminance * (1 - shade)
+        lightStatus = RGB.contrast(1, statusLuminance) >= RGB.contrast(0, statusLuminance)
     }
 
     struct Surface {

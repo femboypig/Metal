@@ -65,13 +65,17 @@ extension ViewController {
             time: min(elapsed.lowerBound, remaining.lowerBound)...max(elapsed.upperBound, remaining.upperBound),
             controls: band(playerMainControls, fallback: 0.83),
             footer: band(playerTransitionFooter, fallback: 0.94))
-        guard playerColors?.gradient != gradient || playerColors?.bands != bands else { return }
+        if let current = playerColors, current.gradient == gradient && current.bands == bands {
+            updatePlayerHeaderShade(current.foreground.headerShade, bottom: bands.header.upperBound)
+            return
+        }
 
         let colors = PlayerColors(gradient: gradient, bands: bands)
         let palette = colors.foreground
         let statusChanged = playerColors?.foreground.lightStatus != palette.lightStatus
         let thumbChanged = playerColors?.foreground.progress != palette.progress
         playerColors = colors
+        updatePlayerHeaderShade(palette.headerShade, bottom: bands.header.upperBound)
 
         playerHeaderLabel?.textColor = palette.header.color
         playerDismissButton?.tintColor = palette.headerIcon.color
@@ -94,6 +98,23 @@ extension ViewController {
         let favorite = currentPlaybackTrack().map { library.favorites.contains($0.url.lastPathComponent) } ?? false
         updatePlayerFavoriteColor(isFavorite: favorite)
         if statusChanged && playerPresentationTarget == 1 { setNeedsStatusBarAppearanceUpdate() }
+    }
+
+    private func updatePlayerHeaderShade(_ alpha: Double, bottom: Double) {
+        guard let shade = playerHeaderShade, let gradient = playerGradientLayer, gradient.bounds.height > 0 else { return }
+        let edge = min(gradient.bounds.height, max(0, CGFloat(bottom) * gradient.bounds.height))
+        let height = max(1, min(gradient.bounds.height, edge + 58))
+        let frame = CGRect(x: 0, y: 0, width: gradient.bounds.width, height: height)
+        let opacity = Float(alpha)
+        let stop = NSNumber(value: Double(edge / height))
+        guard shade.frame != frame || shade.opacity != opacity || shade.locations?[1] != stop else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        shade.frame = frame
+        shade.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+        shade.locations = [0, stop, 1]
+        shade.opacity = opacity
+        CATransaction.commit()
     }
 
     func updatePlayerToggleColors() {

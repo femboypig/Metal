@@ -15,18 +15,26 @@ enum ForegroundChecks {
             Gradient(top: RGB(0.91, 0.87, 0.85), bottom: RGB(0.97, 0.94, 0.90)),
             Gradient(top: RGB(0.99, 0.24, 0.10), bottom: RGB(0.32, 0.02, 0.59)),
             Gradient(top: RGB(0.07, 0.28, 0.57), bottom: RGB(0.94, 0.76, 0.51)),
-            Gradient(top: RGB(1, 0, 0), bottom: RGB(0, 0.56, 1))
+            Gradient(top: RGB(1, 0, 0), bottom: RGB(0, 0.56, 1)),
+            Gradient(top: RGB(141.0/255, 132.0/255, 13.0/255), bottom: RGB(22.0/255, 22.0/255, 12.0/255))
         ]
         for (index, gradient) in gradients.enumerated() {
             let foreground = Foreground(gradient: gradient, bands: bands, accent: accent)
-            let text = [(foreground.header, bands.header), (foreground.title, bands.title),
+            let text = [(foreground.title, bands.title),
                 (foreground.artist, bands.artist), (foreground.time, bands.time)]
-            let controls = [(foreground.headerIcon, bands.header), (foreground.favorite.active, bands.favorite),
+            let controls = [(foreground.favorite.active, bands.favorite),
                 (foreground.favorite.inactive, bands.favorite), (foreground.track, bands.progress),
                 (foreground.progress, bands.progress), (foreground.toggle.active, bands.controls),
                 (foreground.toggle.inactive, bands.controls), (foreground.transport, bands.controls),
                 (foreground.playFill, bands.controls), (foreground.footer, bands.footer)]
             check(text, minimum: 4.5, gradient: gradient, fixture: index)
+            let header = gradient.surface(bands.header)
+            let lower = header.luminance.lowerBound * (1 - foreground.headerShade)
+            let upper = header.luminance.upperBound * (1 - foreground.headerShade)
+            let shaded = lower...upper
+            let headerSurface = Foreground.Surface(midpoint: header.midpoint, luminance: shaded)
+            precondition(headerSurface.contrast(foreground.header) >= 5.5 - 0.0001)
+            precondition(headerSurface.contrast(foreground.headerIcon) >= 3)
             check(controls, minimum: 3, gradient: gradient, fixture: index)
             precondition(foreground.playIcon.contrast(with: foreground.playFill) >= 4.5)
             precondition(foreground.track != foreground.progress, "Progress must distinguish the two portions")
@@ -42,6 +50,11 @@ enum ForegroundChecks {
         let mixed = Foreground(gradient: gradients[3], bands: bands, accent: accent)
         precondition(mixed.header.luminance > 0.5 && mixed.footer.luminance < 0.25,
             "The same gradient can require light header controls and dark footer controls")
+
+        let olive = Foreground(gradient: gradients[5], bands: bands, accent: accent)
+        precondition(olive.header.luminance == 1 && olive.headerShade > 0 && olive.lightStatus,
+                     "The muted yellow artwork fixture should have a white, shaded header")
+        precondition(light.headerShade == 0 && dark.headerShade == 0)
 
         // The middle of this band is darker than either stop.
         let saturated = gradients[4].surface(0...1)
