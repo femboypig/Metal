@@ -351,41 +351,66 @@ extension ViewController {
 
     func updatePulseVisibility() {
         guard isViewLoaded, let wave = myWaveView else { return }
-        wave.setRenderingActive(UIApplication.shared.applicationState == .active && (playerPresentation < 0.999 || playerPresentationAnimator != nil))
+        let active = UIApplication.shared.applicationState == .active
+            && (playerPresentation < 0.999 || playerPresentationAnimator != nil)
+        if wave.setRenderingActive(active), !active { pulseAudioSampler.suspend() }
+    }
+
+    private func pulsePlayers() -> [AVAudioPlayer] {
+        if playback.transition.isTransitioning {
+            return [playback.transition.primaryPlayer, playback.transition.secondaryPlayer]
+                .compactMap { $0 }.filter { $0.isPlaying && $0.url != nil }
+        }
+        guard let player = playback.audio, player.isPlaying, player.url != nil else { return [] }
+        return [player]
     }
 
     func samplePulseAudio() {
-        guard !pulseSamplePending, UIApplication.shared.applicationState == .active else { return }
-        var players: [AVAudioPlayer] = []
-        if playback.transition.isTransitioning {
-            players = [playback.transition.primaryPlayer, playback.transition.secondaryPlayer].compactMap { $0 }.filter { $0.isPlaying }
-        } else if let player = playback.audio, player.isPlaying { players = [player] }
-        guard !players.isEmpty else {
-            myWaveView.setPlaying(false)
-            myWaveView.setAudioFrame(PulseAudioFrame())
-            return
-        }
-        myWaveView.setPlaying(true)
+        guard UIApplication.shared.applicationState == .active else { return }
+        let players = pulsePlayers()
+        myWaveView.setPlaying(!players.isEmpty)
+        guard !players.isEmpty, !pulseSamplePending else { return }
         let sources = players.compactMap { player -> PulseAudioSource? in
             guard let url = player.url else { return nil }
-            let bpm = Float(audioVibeCache[url.lastPathComponent]?.profile.bpm ?? playback.transition.bpm(for: url))
-            return PulseAudioSource(url: url, time: player.currentTime,
-                weight: playback.transition.isTransitioning ? player.volume * player.volume : 1, bpm: bpm)
+            let id = url.lastPathComponent
+            let time = player.currentTime
+            let analysis = indexCatalog.details[id] ?? indexCatalog.summaries[id]
+            let hint = Float(audioVibeCache[id]?.profile.bpm ?? 0)
+            let cue = PulseCue(survey: analysis?.survey, at: time, tempoHint: hint)
+            return PulseAudioSource(url: url, time: time, weight: players.count == 2 ? player.volume * player.volume : 1,
+                                    bpm: cue.bpm, beatPhase: cue.phase, beatConfidence: cue.confidence,
+                                    vocal: cue.vocal, structure: cue.structure)
         }
-        if players.count == 2, let aURL = players[0].url, let bURL = players[1].url,
-           let a = library.tracks.first(where: { $0.url == aURL }), let b = library.tracks.first(where: { $0.url == bURL }) {
-            let sum = sources.reduce(Float(0)) { $0 + $1.weight }
-            let fraction = sum > 0 ? CGFloat(sources.last!.weight / sum) : 0
-            myWaveView.setThemeColor(Theme.interpolate(from: pulseColor(for: a), to: pulseColor(for: b), progress: fraction))
+        guard sources.count == players.count else { return }
+        let ids = Set(sources.map { $0.url.lastPathComponent })
+        for id in ids.subtracting(pulseDetailIDs) where indexCatalog.details[id] == nil && indexCatalog.summaries[id] != nil {
+            loadIntelligenceDetails(id)
         }
-        if players.count == 1, let url = players[0].url, let track = library.tracks.first(where: { $0.url == url }) {
-            myWaveView.setThemeColor(pulseColor(for: track))
+        pulseDetailIDs = ids.filter { indexCatalog.summaries[$0] != nil }
+
+        let colors = sources.compactMap { source -> (PulsePalette, Float)? in
+            if let cached = pulseArtworkColors[source.url] { return (cached, source.weight) }
+            return library.tracks.first { $0.url == source.url }.map { (pulsePalette(for: $0), source.weight) }
+        }
+        if let first = colors.first {
+            let last = colors.count == 2 ? colors.last : nil
+            let fraction = (last?.1 ?? 0) / max(0.0001, first.1 + (last?.1 ?? 0))
+            myWaveView.setPalette(last.map { first.0.mix(with: $0.0, fraction: fraction) } ?? first.0)
         }
         pulseSamplePending = true
+        let requested = CACurrentMediaTime()
         pulseAudioSampler.sample(sources) { [weak self] frame in
             guard let self else { return }
             self.pulseSamplePending = false
-            self.myWaveView?.setAudioFrame(self.playback.audio?.isPlaying == true ? frame : PulseAudioFrame())
+            guard self.myWaveView?.renderingActive == true else { return }
+            let active = self.pulsePlayers()
+            let elapsed = CACurrentMediaTime() - requested
+            guard elapsed < 0.32, active.count == players.count,
+                  zip(active, players).allSatisfy({ $0.0 === $0.1 }),
+                  zip(active, sources).allSatisfy({
+                      abs($0.0.currentTime - $0.1.time - elapsed * Double($0.0.rate)) < 0.11
+                  }) else { return }
+            self.myWaveView.setAudioFrame(frame, delay: Float(elapsed))
         }
     }
 }

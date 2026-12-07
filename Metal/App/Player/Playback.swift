@@ -545,11 +545,11 @@ extension ViewController {
         updateWavePlayingState()
     }
 
-    func pulseColor(for track: Track) -> UIColor {
+    func pulsePalette(for track: Track) -> PulsePalette {
         if let cached = pulseArtworkColors[track.url] { return cached }
         let dark = traitCollection.userInterfaceStyle == .dark
-        let color = track.presentationArtwork?.extractPlayerPalette(isDark: dark).waveColor
-            ?? Palette.placeholder(seed: track.title, isDark: dark).waveColor
+        let color = PulsePalette(track.presentationArtwork?.extractPlayerPalette(isDark: dark)
+            ?? Palette.placeholder(seed: track.title, isDark: dark))
         pulseArtworkColors[track.url] = color
         return color
     }
@@ -576,7 +576,7 @@ extension ViewController {
         }
 
         pulseArtworkColors.removeAll()
-        myWaveView?.setThemeColor(palette.waveColor)
+        myWaveView?.setPalette(PulsePalette(palette))
 
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.5)

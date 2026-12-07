@@ -98,7 +98,7 @@ jobs:
       - name: Verify pulse presentation and audio response
         run: |
           set -euo pipefail
-          xcrun swiftc -package-name modules Metal/Modules/MatchUI/Status.swift Metal/Modules/Library/UI/Drawer.swift Metal/Modules/Core/TrackLanguage.swift Metal/Modules/Audio/Mood.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/PulseSampler.swift Tests/PulseExperienceChecks.swift -o "$RUNNER_TEMP/pulse-experience-checks"
+          xcrun swiftc -O -package-name modules Metal/Modules/MatchUI/Status.swift Metal/Modules/Library/UI/Drawer.swift Metal/Modules/Core/TrackLanguage.swift Metal/Modules/Audio/Mood.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Audio/DSP/PulseClock.swift Metal/Modules/Audio/PulseSampler.swift Tests/PulseExperienceChecks.swift -o "$RUNNER_TEMP/pulse-experience-checks"
           "$RUNNER_TEMP/pulse-experience-checks"
           xcrun swiftc -package-name modules Metal/Modules/Audio/Features.swift Metal/Modules/Match/Candidate.swift Metal/Modules/MatchUI/Status.swift Metal/Modules/Library/UI/Drawer.swift Metal/Modules/Core/TrackLanguage.swift Metal/Modules/Match/Settings.swift Metal/Modules/Match/Invitation.swift Metal/Modules/Audio/DSP/PulseMeter.swift Metal/Modules/Core/ListeningEvent.swift Metal/Modules/Audio/Analysis.swift Metal/Modules/Audio/Vectors.swift Metal/Modules/Match/Taste.swift Metal/Modules/Audio/DSP/Survey.swift Metal/Modules/Audio/Mood.swift Metal/Modules/Audio/DSP/Loudness.swift Metal/Modules/Match/Ranking.swift Metal/Modules/Index/Progress.swift Metal/Modules/Core/DetailTargets.swift Metal/Modules/Match/IndexTargets.swift Metal/Modules/Audio/DSP/Pitch.swift Metal/Modules/Audio/Models/YAMNet.swift Metal/Modules/Audio/Fragments.swift Metal/Modules/Audio/Models/OpenUnmix.swift Metal/Modules/Match/Flow.swift Tests/PulseFlowChecks.swift -o "$RUNNER_TEMP/pulse-flow-checks"
           "$RUNNER_TEMP/pulse-flow-checks"
@@ -187,8 +187,9 @@ jobs:
       - name: Verify Metal shader pipelines
         run: |
           set -euo pipefail
-          xcrun swiftc -package-name modules -parse-as-library -framework Metal Tests/MetalShaderChecks.swift -o "$RUNNER_TEMP/metal-shader-checks"
-          "$RUNNER_TEMP/metal-shader-checks"
+          xcrun swiftc -package-name modules -parse-as-library -framework Metal Metal/Modules/Design/PulseUniforms.swift Tests/MetalShaderChecks.swift -o "$RUNNER_TEMP/metal-shader-checks"
+          "$RUNNER_TEMP/metal-shader-checks" "$RUNNER_TEMP/Pulse.metal"
+          xcrun --sdk iphoneos metal -c "$RUNNER_TEMP/Pulse.metal" -o "$RUNNER_TEMP/Pulse.air"
 
       - name: Render app icon appearances
         run: bash Tests/ExportIconPreviews.sh Metal/Resources/AppIcon.icon "$RUNNER_TEMP/MetalIconPreviews"

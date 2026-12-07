@@ -65,7 +65,8 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseLanguageTask: Task<Void, Never>?
     let pulseAudioSampler = PulseAudioSampler()
     var pulseSamplePending = false
-    var pulseArtworkColors: [URL: UIColor] = [:]
+    var pulseArtworkColors: [URL: PulsePalette] = [:]
+    var pulseDetailIDs: Set<String> = []
 
     
     // Horizontal Playlists/Favorites Pill Scroller
@@ -346,7 +347,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         audioVibeAnalyzer.cancel()
         intelligenceLyricTask?.cancel()
         if libraryDisplayLink != nil { setLibraryCollapsed(libraryMotionTarget > 0.5, animated: false) }
-        myWaveView?.setRenderingActive(false)
+        if myWaveView?.setRenderingActive(false) == true { pulseAudioSampler.suspend() }
         if let player = playback.audio {
             updateListeningTelemetry(with: player)
         }
