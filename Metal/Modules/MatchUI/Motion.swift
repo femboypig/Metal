@@ -58,11 +58,11 @@ struct PulseMotion {
         let phase = audio.beatPhase + age * audio.bpm / 60
         let cycle = phase - floor(phase)
         let beat = exp(-cycle * 7) * audio.beatConfidence
-        uniforms.bands.x = envelope(uniforms.bands.x, audio.subBass * shape, 3.2, 1.8)
-        uniforms.bands.y = envelope(uniforms.bands.y, audio.bass * shape, 6, 2.8)
+        uniforms.bands.x = envelope(uniforms.bands.x, audio.subBass * shape, 8, 3.2)
+        uniforms.bands.y = envelope(uniforms.bands.y, audio.bass * shape, 16, 6)
         uniforms.bands.z = envelope(uniforms.bands.z, audio.midrange * shape, 7, 3.5)
         uniforms.bands.w = envelope(uniforms.bands.w, audio.treble * shape, 16, 5)
-        uniforms.impact.x = envelope(uniforms.impact.x, audio.onset * transient, 23, 8)
+        uniforms.impact.x = envelope(uniforms.impact.x, audio.onset * transient, 40, 13)
         uniforms.impact.y = envelope(uniforms.impact.y, audio.flux * transient, 19, 6)
         uniforms.impact.z = envelope(uniforms.impact.z, beat * transient, 24, 11)
         uniforms.impact.w = envelope(uniforms.impact.w, audio.loudness, 5, 2.2)

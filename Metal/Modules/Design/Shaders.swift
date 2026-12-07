@@ -108,7 +108,7 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
     const float dynamics = u.character.x, voice = u.character.y, section = u.character.z;
     const float inner = u.viewport.z, outer = u.flow.x, detail = u.flow.z;
     const float reduced = u.presentation.z;
-    const float2 p = anchor / (1.0 + sub * 0.065 + bass * 0.035);
+    const float2 p = anchor / (1.0 + sub * 0.045 + bass * 0.018);
     const float r = length(p);
 
     // Flow and stereo shear bend the pigment inside a centered volume.
@@ -133,15 +133,18 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
 
     // Angular noise across a unit circle has no seam. A different field drives
     // the length of each filament and curves it with distance.
-    const float2 direction = normalize(p + float2(0.00001, 0.00003));
-    const float2 bend = float2(-direction.y, direction.x) * (warp.x * 0.21 + width * 0.13) * r;
+    const float rayScale = 1.0 + sub * 0.23 + bass * 0.14 + max(beat, onset) * 0.10;
+    const float2 rayPoint = anchor / rayScale;
+    const float rayDistance = length(rayPoint);
+    const float2 direction = normalize(rayPoint + float2(0.00001, 0.00003));
+    const float2 bend = float2(-direction.y, direction.x) * (warp.x * 0.21 + width * 0.13) * rayDistance;
     const float2 rayDomain = direction + bend;
     const float ray = snoise(rayDomain * (3.3 + high * 1.8) + float2(-outer * 0.82, outer * 0.34));
     const float lengthNoise = snoise(direction * 2.14 + float2(outer * 0.41, 5.2));
-    const float reach = 0.48 + 0.19 * lengthNoise + 0.14 * bass + 0.13 * onset + 0.1 * dynamics;
+    const float reach = 0.48 + 0.19 * lengthNoise + 0.22 * bass + 0.33 * onset + 0.1 * dynamics;
     float jets = smoothstep(0.32 - bass * 0.12, 0.78, ray)
-        * smoothstep(0.14, 0.46, r) * (1.0 - smoothstep(reach * 0.64, reach, r));
-    jets *= (0.17 + 0.23 * bass + 0.28 * onset + 0.10 * beat + 0.12 * u.character.w) * (1.0 - reduced * 0.82);
+        * smoothstep(0.14, 0.46, rayDistance) * (1.0 - smoothstep(reach * 0.64, reach, rayDistance));
+    jets *= (0.17 + 0.29 * bass + 0.46 * onset + 0.17 * beat + 0.12 * u.character.w) * (1.0 - reduced * 0.82);
     float glint = 0.0;
     if (detail > 0.68) {
         float filament = snoise(rayDomain * (9.0 + high * 4.0) + float2(outer * 0.42, 18.1));
@@ -185,12 +188,11 @@ fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUnif
             pigment = mix(pigment, mix(spark, float3(1.0), 0.32), saturate(ripple.z * 0.28));
         }
     }
-    const float fadeY = smoothstep(0.0, mix(0.20, 0.15, u.presentation.x), xy.y)
-        * (1.0 - smoothstep(mix(0.54, 0.68, u.presentation.x), 1.0, xy.y));
-    const float fadeX = smoothstep(0.0, 0.18, min(xy.x, 1.0 - xy.x));
-    const float roundness = 1.0 - smoothstep(0.42, 0.81, length(anchor * float2(1.0, 0.87)));
-    const float alpha = saturate(depth * (0.78 + 0.16 * loud) + jets * 0.13)
-        * fadeY * fadeX * roundness;
+    const float sky = smoothstep(0.0, mix(0.18, 0.12, u.presentation.x), xy.y);
+    const float side = mix(0.32, 1.0, smoothstep(0.0, mix(0.16, 0.07, onset), min(xy.x, 1.0 - xy.x)));
+    // Feather the last strip before the drawable ends, including in the compact presentation.
+    const float hem = 1.0 - smoothstep(height - pixels * 0.12, height, in.position.y);
+    const float alpha = saturate(depth * (0.73 + 0.23 * loud) + jets * 0.23) * sky * side * hem;
     return float4(saturate(pigment) * alpha, alpha);
 }
 

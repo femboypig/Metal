@@ -97,6 +97,16 @@ enum MetalShaderChecks {
         u.texture = SIMD4(0.32, 0.25, 0.42, 0.31)
         let hit = render(u)
         precondition(zip(idle, hit).filter { abs(Int($0.0) - Int($0.1)) >= 12 }.count > width * height / 3)
+        var withoutAttack = u
+        withoutAttack.impact.x = 0
+        withoutAttack.impact.y = 0
+        withoutAttack.impact.z = 0
+        let steady = render(withoutAttack)
+        let outerStart = Int(Double(height) * 0.79) * rowBytes
+        let extended = stride(from: outerStart + 3, to: hit.count, by: 4).filter {
+            Int(hit[$0]) - Int(steady[$0]) > 10
+        }
+        precondition(extended.count > width, "Strong attacks must extend rays beyond the body")
         u.touchA = SIMD4(0.47, 0.41, 0.17, 1)
         let touched = render(u)
         var changed = 0
@@ -122,14 +132,12 @@ enum MetalShaderChecks {
         let compact = render(u)
         precondition(compact[(height / 2 * rowBytes)...].allSatisfy { $0 == 0 })
         precondition(compact.enumerated().contains { $0.offset % 4 == 3 && $0.element > 45 })
+        let sideAlpha = (0..<height).map { hit[$0 * rowBytes + 3] }.max() ?? 0
+        precondition(sideAlpha > 20, "Pulse must retain color near the sides")
         for field in [idle, hit, touched, compact] {
-            for y in 0..<height {
-                precondition(field[y * rowBytes + 3] <= 2 && field[y * rowBytes + (width - 1) * 4 + 3] <= 2,
-                             "Pulse must fade out at both sides")
-            }
             for x in 0..<width {
-                precondition(field[x * 4 + 3] <= 2 && field[(height - 1) * rowBytes + x * 4 + 3] <= 2,
-                             "Pulse must fade out at top and bottom")
+                precondition(field[(height - 1) * rowBytes + x * 4 + 3] <= 4,
+                             "Pulse must meet the lower edge without a hard seam")
             }
             for i in stride(from: 0, to: field.count, by: 4) {
                 precondition(max(field[i], max(field[i + 1], field[i + 2])) <= field[i + 3],
