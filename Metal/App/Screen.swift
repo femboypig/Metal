@@ -55,8 +55,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseCustomizeButton: UIButton!
     var pulseHeroCenterConstraint: NSLayoutConstraint!
     var isLayingOutLibrary = false
-    var pulsePlayIcon: UIImageView!
-    var pulseWordmark: UIImageView!
+    var pulseCompactHero = false
     var pulseReadabilityView: UIView!
     private let app = Container()
     var match: Match.Engine { app.match }

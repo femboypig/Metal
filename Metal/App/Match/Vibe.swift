@@ -27,25 +27,8 @@ extension ViewController {
         pulseHero.addArrangedSubview(pulsePlayButton)
         pulsePlayButton.heightAnchor.constraint(equalToConstant: 48).isActive = true
 
-        pulsePlayIcon = UIImageView()
-        pulsePlayIcon.contentMode = .center
-        pulsePlayIcon.widthAnchor.constraint(equalToConstant: 34).isActive = true
-        pulseWordmark = UIImageView(image: PulseControlArtwork.vibe)
-        pulseWordmark.contentMode = .center
-        pulseWordmark.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        let playRow = UIStackView(arrangedSubviews: [pulsePlayIcon, pulseWordmark])
-        playRow.translatesAutoresizingMaskIntoConstraints = false
-        playRow.alignment = .fill
-        playRow.spacing = 10
-        playRow.isUserInteractionEnabled = false
-        pulsePlayButton.addSubview(playRow)
-        NSLayoutConstraint.activate([
-            playRow.topAnchor.constraint(equalTo: pulsePlayButton.topAnchor),
-            playRow.bottomAnchor.constraint(equalTo: pulsePlayButton.bottomAnchor),
-            playRow.leadingAnchor.constraint(equalTo: pulsePlayButton.leadingAnchor),
-            playRow.trailingAnchor.constraint(equalTo: pulsePlayButton.trailingAnchor)
-        ])
+        pulsePlayButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        pulsePlayButton.imageView?.contentMode = .center
 
         pulseCustomizeButton = UIButton(type: .system)
         var config = UIButton.Configuration.filled()
@@ -213,8 +196,9 @@ extension ViewController {
 
     func updatePulsePlayButton() {
         let state = pulseHeroState
-        pulseWordmark?.image = state.hasPlayer && !state.isVibe ? PulseControlArtwork.nowPlaying : PulseControlArtwork.vibe
-        pulsePlayIcon?.image = state.isPlaying ? PulseControlArtwork.pause : PulseControlArtwork.play
+        let artwork = PulseControlArtwork.image(
+            nowPlaying: state.hasPlayer && !state.isVibe, playing: state.isPlaying, compact: pulseCompactHero)
+        pulsePlayButton?.setImage(artwork, for: .normal)
         pulsePlayButton?.accessibilityLabel = state.accessibilityLabel
         pulsePlayButton?.accessibilityValue = state.hasPlayer && !state.isVibe ? state.title : nil
         pulsePlayButton?.isEnabled = state.isEnabled
@@ -250,8 +234,9 @@ extension ViewController {
         let expandedSearchTop = CGFloat(geometry.expandedTop + DrawerGeometry.searchOverscan)
         libraryTableHeightConstraint.constant = max(1, CGFloat(geometry.miniPlayerTop) - 10 - expandedSearchTop - 32)
         let compact = geometry.travel < 200
-        if pulseWordmark.isHidden != compact {
-            pulseWordmark.isHidden = compact
+        if pulseCompactHero != compact {
+            pulseCompactHero = compact
+            updatePulsePlayButton()
             page1.layoutIfNeeded()
         }
         let progress = min(1, max(0, libraryCollapse))
@@ -488,10 +473,32 @@ private final class PulseCaptionShadeView: UIView {
 }
 
 private enum PulseControlArtwork {
-    static let vibe = lettering("PulseYourVibe", canvas: CGSize(width: 656, height: 111), inkCenter: 60.67)
-    static let nowPlaying = lettering("PulseNowPlaying", canvas: CGSize(width: 828, height: 134), inkCenter: 63.72)
-    static let play = glyph(.play, inkCenter: CGPoint(x: 97.56, y: 126.88))
-    static let pause = glyph(.pause, inkCenter: CGPoint(x: 128, y: 127.79))
+    private static let vibe = lettering("PulseYourVibe", canvas: CGSize(width: 656, height: 111), inkCenter: 60.67)
+    private static let nowPlaying = lettering("PulseNowPlaying", canvas: CGSize(width: 828, height: 134), inkCenter: 63.72)
+    private static let play = glyph(.play, inkCenter: CGPoint(x: 97.56, y: 126.88))
+    private static let pause = glyph(.pause, inkCenter: CGPoint(x: 128, y: 127.79))
+
+    private static let playVibe = row(play, vibe)
+    private static let pauseVibe = row(pause, vibe)
+    private static let playNow = row(play, nowPlaying)
+    private static let pauseNow = row(pause, nowPlaying)
+
+    static func image(nowPlaying: Bool, playing: Bool, compact: Bool) -> UIImage? {
+        if compact { return playing ? pause : play }
+        if nowPlaying { return playing ? pauseNow : playNow }
+        return playing ? pauseVibe : playVibe
+    }
+
+    private static func row(_ glyph: UIImage?, _ title: UIImage?) -> UIImage? {
+        guard let glyph else { return title }
+        guard let title else { return glyph }
+        let titleX = glyph.size.width + 10
+        let size = CGSize(width: titleX + title.size.width, height: 32)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            glyph.draw(at: .zero)
+            title.draw(at: CGPoint(x: titleX, y: 0))
+        }.withRenderingMode(.alwaysTemplate)
+    }
 
     private static func lettering(_ name: String, canvas: CGSize, inkCenter: CGFloat) -> UIImage? {
         guard let source = UIImage(named: name) else { return nil }
