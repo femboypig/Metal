@@ -7,20 +7,21 @@ struct VertexOut {
     float2 uv;
 };
 
-struct WaveUniforms {
-    float2 resolution;
-    float time;
-    float amplitude;
-    float isPlaying;
-    float isDark;
-    float hasThemeColor;
-    float mixShake;
-    float3 themeColor;
-    float4 audio; // bass, treble, loudness, energy
-    float4 vocal; // smoothed midrange presence; remaining channels reserved
-    float4 dynamics; // vibe speed, deformation, detail, glow
-    float3 vibeTint;
-    float4 presentation; // expansion, vertical center, reduce motion, compact height
+struct PulseUniforms {
+    float4 viewport;
+    float4 presentation;
+    float4 bands;
+    float4 impact;
+    float4 texture;
+    float4 character;
+    float4 flow;
+    float4 primary;
+    float4 secondary;
+    float4 accent;
+    float4 tint;
+    float4 touchA;
+    float4 touchB;
+    float4 touchC;
 };
 
 vertex VertexOut waveVertexShader(uint vertexID [[vertex_id]]) {
@@ -68,174 +69,127 @@ float snoise(float2 v) {
     return 130.0 * dot(m, g);
 }
 
-fragment float4 waveFragmentShader(
-    VertexOut in [[stage_in]],
-    constant WaveUniforms &uniforms [[buffer(0)]]
-) {
-    float2 res = uniforms.resolution;
-    if (res.x <= 0.0 || res.y <= 0.0) {
-        return float4(0.0);
+static_assert(sizeof(PulseUniforms) == 224, "Pulse uniform layout");
+
+float3 pulseRipple(float2 uv, float2 aspect, float4 touch) {
+    if (touch.w <= 0.0) { return float3(0.0); }
+    const float2 offset = (uv - touch.xy) * aspect;
+    const float distance = length(offset);
+    if (distance >= 0.26) { return float3(0.0); }
+    const float radius = 0.012 + touch.z * 0.37;
+    const float band = (distance - radius) / (0.034 + touch.z * 0.038);
+    const float tail = mix(0.29, 0.56, smoothstep(0.61, 1.0, touch.w));
+    const float lifetime = smoothstep(0.0, 0.065, touch.z) * (1.0 - smoothstep(0.09, tail, touch.z));
+    const float weight = exp(-band * band) * touch.w * lifetime * (1.0 - smoothstep(0.15, 0.26, distance));
+    return float3(offset / max(0.016, distance) * weight, weight);
+}
+
+float pulseVeil(float distance, float softness) {
+    return 1.0 - smoothstep(-softness, softness, distance);
+}
+
+fragment float4 waveFragmentShader(VertexOut in [[stage_in]], constant PulseUniforms &u [[buffer(0)]]) {
+    const float2 size = max(float2(1.0), u.viewport.xy);
+    const float height = mix(size.y * u.presentation.w, size.y, u.presentation.x);
+    if (in.position.y >= height) { return float4(0.0); }
+
+    const float pixels = min(size.x, height);
+    const float center = clamp(size.y * u.presentation.y, height * 0.04, height * 0.96);
+    const float2 anchor = (in.position.xy - float2(size.x * 0.5, center)) / pixels;
+    const float sub = u.bands.x, bass = u.bands.y, mid = u.bands.z, treble = u.bands.w;
+    const float onset = u.impact.x, flux = u.impact.y, beat = u.impact.z, loud = u.impact.w;
+    const float width = u.texture.z, pan = u.texture.w, chaos = u.texture.y;
+    const float dynamics = u.character.x, voice = u.character.y, section = u.character.z;
+    const float inner = u.viewport.z, outer = u.flow.x, detail = u.flow.z;
+    const float reduced = u.presentation.z;
+    const float2 p = anchor / (1.0 + sub * 0.055);
+    const float radius = length(p);
+    const float2 turn = float2(-p.y, p.x);
+
+    // Low-frequency flow moves through each sheet while its broad volume stays anchored.
+    const float2 drift = float2(
+        snoise(p * 1.65 + float2(3.2, outer * 0.75)),
+        snoise(p.yx * 1.51 + float2(-outer * 0.62, 8.3))
+    );
+    const float2 main = p + turn * (drift.x * (0.36 + mid * 0.20) * u.flow.y + pan * 0.11)
+                         + drift * smoothstep(0.12, 0.61, radius) * (0.13 + chaos * 0.10);
+    const float2 lower = p + turn * (0.22 * drift.y - 0.13)
+                          + float2(p.y * width, p.x * pan) * 0.13;
+    const float fold = snoise(main * float2(1.55, 1.94) + float2(-inner * 0.66, 0.9));
+    const float curl = snoise(lower * float2(2.07, 1.43) + float2(9.7, inner * 0.47));
+    const float wake = snoise(p * float2(1.06, 1.67) + float2(outer * 0.43, -4.7));
+    const float frontDistance = length((main + float2(-0.02, -0.02)) * float2(1.01, 0.89))
+        - (0.38 + fold * 0.22 + section * 0.051);
+    const float veilDistance = length((lower - float2(0.058, 0.20)) * float2(0.84, 1.05))
+        - (0.43 + curl * 0.18);
+    const float haloDistance = length((p + float2(0.038, 0.07)) * float2(0.88, 1.01))
+        - (0.58 + wake * 0.15);
+    const float halo = pulseVeil(haloDistance, 0.30);
+    const float veil = pulseVeil(veilDistance, 0.19);
+    const float front = pulseVeil(frontDistance, 0.11 + 0.04 * (1.0 - mid));
+
+    // Broad plumes with a brighter spine. Their motion uses angular coordinates,
+    // so a transient can reach the screen edge while the sheets stay in place.
+    const float2 rayPoint = p + turn * (width * 0.10 + drift.y * 0.24 * radius);
+    const float2 direction = normalize(rayPoint + float2(0.00001, 0.00003));
+    const float crest = snoise(direction * (2.65 + chaos * 0.85) + float2(outer * 0.48, -outer * 0.22));
+    const float lengthNoise = snoise(direction * 1.71 + float2(4.1, outer * 0.37));
+    const float reach = 0.57 + 0.23 * lengthNoise + 0.21 * bass + 0.42 * onset + 0.12 * dynamics;
+    const float sweep = smoothstep(0.20, 0.43, radius) * (1.0 - smoothstep(reach * 0.53, reach, radius));
+    const float gate = 0.18 + 0.34 * bass + 0.48 * onset + 0.16 * beat + 0.18 * u.character.w;
+    const float plume = sweep * smoothstep(0.22, 0.70, crest) * gate * (1.0 - reduced * 0.93);
+    const float spine = sweep * smoothstep(0.54, 0.81, crest) * gate * (0.26 + 0.22 * treble + 0.22 * flux)
+                         * (1.0 - reduced);
+
+    const float contourWidth = clamp(fwidth(frontDistance), 0.006, 0.06);
+    const float rim = (1.0 - smoothstep(0.012, 0.043 + contourWidth, abs(frontDistance + 0.017)))
+        * smoothstep(-0.31, 0.44, fold + curl * 0.49) * (0.24 + 0.22 * voice + 0.11 * treble);
+    const float ribbonDistance = abs(lower.y * 1.15 - curl * 0.29 + fold * 0.22 - 0.08);
+    const float ribbon = pulseVeil(ribbonDistance - 0.028 - voice * 0.012, 0.064)
+        * front * veil * smoothstep(-0.33, 0.43, curl - fold);
+    float grain = 0.0;
+    if (detail > 0.68) {
+        grain = snoise(main * 5.3 + float2(inner * 0.61, 8.9)) * (0.05 + treble * 0.085);
+    }
+    const float temperature = u.texture.x;
+    const float3 cool = mix(u.secondary.rgb, float3(0.10, 0.68, 0.89), 0.19);
+    const float3 warm = mix(u.accent.rgb, float3(1.0, 0.43, 0.22), 0.16 + temperature * 0.23);
+    const float3 core = mix(u.primary.rgb, u.tint.rgb, 0.28);
+    const float wash = smoothstep(-0.40, 0.63, wake + p.y * 0.29);
+    const float3 background = mix(warm, cool, wash);
+    const float3 stream = mix(core, cool, smoothstep(-0.31, 0.63, curl + fold * 0.42));
+    const float3 skin = mix(core, warm, smoothstep(-0.16, 0.71, fold + curl * 0.16 + grain));
+    const float3 reflected = mix(0.62 * cool, float3(0.95, 0.93, 1.0), 0.28 + temperature * 0.18);
+    const float3 gleam = mix(warm, float3(1.0, 0.94, 0.81), 0.44 + temperature * 0.15);
+    const float glow = 0.65 + 0.35 * u.flow.w;
+
+    float4 color = float4(background * halo * 0.36, halo * 0.36);
+    const float jetAlpha = saturate(plume * 0.66 + spine * 0.44);
+    const float3 jetColor = mix(background, gleam, saturate(spine * 1.1 + 0.25));
+    color = mix(color, float4(jetColor, 1.0), jetAlpha);
+    color = mix(color, float4(stream, 1.0), veil * 0.70);
+    color = mix(color, float4(skin, 1.0), front * 0.84);
+    const float depth = smoothstep(-0.46, 0.55, fold - curl * 0.48);
+    color.rgb *= mix(0.92 + depth * 0.12, 0.71 + depth * 0.29 + loud * 0.13, u.viewport.w);
+    color.rgb += (gleam * rim * 0.65 + reflected * ribbon * 0.32 + jetColor * spine * 0.17) * glow * color.a;
+    color.rgb = mix(color.rgb, gleam * color.a, min(0.12, 0.085 * loud + 0.06 * beat));
+
+    if (u.touchA.w + u.touchB.w + u.touchC.w > 0.0 && reduced < 0.5) {
+        const float2 uv = in.position.xy / size;
+        const float2 aspect = size / pixels;
+        const float3 ripple = pulseRipple(uv, aspect, u.touchA) + pulseRipple(uv, aspect, u.touchB)
+            + pulseRipple(uv, aspect, u.touchC);
+        if (ripple.z > 0.001) {
+            const float refraction = snoise((main + ripple.xy * 0.14) * float2(1.55, 1.94)
+                + float2(-inner * 0.66, 0.9)) - fold;
+            color.rgb += (core - cool) * refraction * 0.42 * color.a;
+            color.rgb = mix(color.rgb, gleam * color.a, saturate(ripple.z * 0.37));
+        }
     }
 
-    float expansion = uniforms.presentation.x;
-    float compactHeight = max(1.0, res.y * uniforms.presentation.w);
-    float visualHeight = mix(compactHeight, res.y, expansion);
-    if (in.position.y > visualHeight + 2.0) { return float4(0.0); }
-    float minDim = min(res.x, visualHeight);
-    float centerY = uniforms.presentation.y;
-    float2 p = (in.position.xy - float2(res.x * 0.5, res.y * centerY)) / minDim;
-    float bass = uniforms.audio.x;
-    float treble = uniforms.audio.y;
-    float loudness = uniforms.audio.z;
-    float energy = uniforms.audio.w;
-    float voice = uniforms.vocal.x;
-    float sensitivity = uniforms.presentation.z > 0.5 ? 0.12 : 1.0;
-    // A decaying liquid ripple reshapes the existing wave after a remix.
-    float shake = uniforms.mixShake;
-    p += float2(sin(uniforms.time * 12.0 + p.y * 8.0),
-                cos(uniforms.time * 10.0 + p.x * 7.0)) * shake * 0.012;
-
-    float t = uniforms.time * 0.28;
-    float amp = (uniforms.amplitude + energy * 0.24 * sensitivity) * uniforms.dynamics.y
-        + uniforms.mixShake * 0.20;
-
-    // Polar coordinates from center
-    float angle = atan2(p.y, p.x);
-    float dist = length(p);
-    float2 dir = float2(cos(angle), sin(angle));
-
-    // Domain warping vectors
-    float2 warp1 = float2(
-        snoise(dir * 1.4 + float2(t * 0.28, 0.6)),
-        snoise(dir * 1.4 + float2(1.9, t * 0.22))
-    );
-    float2 warp2 = float2(
-        snoise(p * 2.0 + warp1 * 0.55 + float2(t * 0.18, -t * 0.15)),
-        snoise(p * 2.0 - warp1 * 0.55 + float2(-t * 0.14, t * 0.20))
-    );
-
-    // 1. Large low-frequency bulges and smooth inward dents (6-10s cycle)
-    float bulgeLarge = snoise(dir * 1.15 + warp1 * 0.45 + float2(t * 0.20, t * 0.16));
-
-    // 2. Medium asymmetric protrusions (independent frequency and drift)
-    float bulgeMedium = snoise(dir * 2.4 - warp2 * 0.5 + float2(-t * 0.26, t * 0.22));
-
-    // 3. Spatial fluid convection through 2D space
-    float bulgeSpatial = snoise(p * 1.7 + warp2 * 0.35 + float2(t * 0.12, -t * 0.15));
-
-    // Base radius: fills the area generously with organic curvature
-    float baseRadius = mix(0.55, 0.38, expansion) + bass * 0.065 * sensitivity;
-    float fineRays = sin(angle * 34.0 + bulgeMedium * 2.0 + t * 0.7) * treble
-        * expansion * uniforms.dynamics.z * 0.016 * sensitivity;
-    // Broad, soft lobes follow vocal phrasing independently of bass expansion.
-    float vocalContour = sin(angle * 3.0 + bulgeSpatial * 1.6 + t * 0.45)
-        * voice * 0.025 * sensitivity * uniforms.dynamics.y;
-    float targetRadius = baseRadius + fineRays + vocalContour
-        + (bulgeLarge * 0.18 + bulgeMedium * 0.10 + bulgeSpatial * 0.06) * amp;
-
-    // Signed distance to the morphing contour
-    float d = dist - targetRadius;
-
-    // Layer 1: Huge soft ambient glow extending edge-to-edge
-    float ambientGlow = smoothstep(0.60, -0.22, d);
-
-    // Layer 2: Colored blurred mass
-    float blurredMass = smoothstep(0.34, -0.14, d);
-
-    // Layer 3: Main brighter organic body
-    float mainBody = smoothstep(0.10, -0.16, d);
-
-    // Layer 4: Deep dense central core
-    float deepCore = smoothstep(0.00, -0.30, d);
-
-    // Independent drifting coordinates for the internal liquid color regions:
-    float2 colorCoords1 = p * 1.4 + float2(t * 0.15, -t * 0.11);
-    float2 colorCoords2 = p * 1.7 + float2(-t * 0.13, t * 0.16);
-    float2 colorCoords3 = p * 2.0 + float2(sin(t * 0.16) * 0.35, cos(t * 0.14) * 0.35);
-
-    float internalFluid1 = snoise(colorCoords1 + warp1 * 0.45);
-    float internalFluid2 = snoise(colorCoords2 + internalFluid1 * 0.55);
-    float internalFluid3 = snoise(colorCoords3 - internalFluid2 * 0.45);
-
-    // Swirling directional angle for region separation (purple vs magenta):
-    float fluidAngle = angle + internalFluid1 * 1.6 + t * 0.10;
-    float dirX = cos(fluidAngle);
-
-    // Drifting warm yellow core spot (slowly shifts inside the body):
-    float2 yellowCenterOffset = float2(
-        snoise(float2(t * 0.10, 2.7)) * 0.16,
-        snoise(float2(4.8, t * 0.12)) * 0.14 + 0.03
-    );
-    float distToYellow = length(p - yellowCenterOffset);
-
-    // Base saturated Yandex Music "My Wave" palette:
-    float3 cDeepIndigo   = float3(0.22, 0.04, 0.44); // ambient deep purple-indigo
-    float3 cRoyalPurple  = float3(0.58, 0.06, 0.76); // rich royal purple
-    float3 cHotMagenta   = float3(0.98, 0.12, 0.58); // hot pink / electric magenta
-    float3 cMoltenOrange = float3(1.00, 0.42, 0.10); // glowing sunset orange
-    float3 cGoldenYellow = float3(1.00, 0.88, 0.22); // radiant yellow / warm amber
-    float3 cHighlight    = float3(1.00, 0.98, 0.86); // luminous center highlight
-    float3 cElectricCyan = float3(0.12, 0.78, 0.94); // soft electric cyan accent
-
-    // Vibe is one color influence; the artwork blend below stays independent.
-    float3 vibe = uniforms.vibeTint;
-    cDeepIndigo = mix(cDeepIndigo, vibe * 0.32, 0.45);
-    cRoyalPurple = mix(cRoyalPurple, vibe, 0.55);
-    cHotMagenta = mix(cHotMagenta, saturate(vibe * 1.12 + float3(0.18, 0.03, 0.08)), 0.45);
-    cMoltenOrange = mix(cMoltenOrange, saturate(vibe * 0.65 + float3(0.40, 0.24, 0.10)), 0.32);
-    cGoldenYellow = mix(cGoldenYellow, saturate(vibe * 0.30 + float3(0.65, 0.58, 0.24)), 0.25);
-
-    // Subtly adapt colors to album artwork if themeColor is present ("цвета мб чуток под обложку")
-    if (uniforms.hasThemeColor > 0.5) {
-        float3 cover = uniforms.themeColor;
-        float maxC = max(cover.r, max(cover.g, cover.b));
-        float minC = min(cover.r, min(cover.g, cover.b));
-        float l = (maxC + minC) * 0.5;
-        float3 vibrantCover = saturate((cover - l) * 1.4 + l + 0.05);
-
-        cRoyalPurple  = mix(cRoyalPurple, vibrantCover * float3(0.75, 0.45, 0.9) + float3(0.15, 0.03, 0.22), 0.40);
-        cHotMagenta   = mix(cHotMagenta, vibrantCover * 1.1 + float3(0.18, 0.02, 0.12), 0.42);
-        cMoltenOrange = mix(cMoltenOrange, saturate(vibrantCover * 1.15 + float3(0.22, 0.14, 0.0)), 0.35);
-        cGoldenYellow = mix(cGoldenYellow, saturate(vibrantCover * float3(1.1, 1.0, 0.5) + float3(0.2, 0.2, 0.0)), 0.26);
-    }
-
-    // Blend purple and magenta across asymmetric lobes:
-    float magentaMix = smoothstep(-0.40, 0.50, dirX + internalFluid2 * 0.40);
-    float3 liquidColor = mix(cRoyalPurple, cHotMagenta, magentaMix);
-
-    // Blend molten orange toward the center:
-    float orangeSpread = smoothstep(0.46, 0.12, dist + internalFluid2 * 0.10);
-    liquidColor = mix(liquidColor, cMoltenOrange, orangeSpread * 0.86);
-
-    // Drifting golden yellow center:
-    float yellowMix = smoothstep(0.30, 0.03, distToYellow + internalFluid1 * 0.08);
-    liquidColor = mix(liquidColor, cGoldenYellow, yellowMix);
-
-    // Inner highlight:
-    float highlightMix = smoothstep(0.12, 0.00, distToYellow + internalFluid3 * 0.05);
-    liquidColor = mix(liquidColor, cHighlight, highlightMix * 0.72);
-
-    // Electric cyan drift along fluid rift:
-    float cyanDrift = smoothstep(0.74, 0.96, internalFluid3) * smoothstep(0.30, 0.08, abs(dist - 0.26));
-    liquidColor = mix(liquidColor, cElectricCyan, cyanDrift * 0.40);
-
-    // Deep purple outer halo falloff:
-    liquidColor = mix(cDeepIndigo, liquidColor, smoothstep(0.42, 0.04, d));
-
-    // Volumetric luminance boosting:
-    float bloom = 1.0 + (deepCore * 0.24 + highlightMix * 0.30)
-        * uniforms.dynamics.w + loudness * 0.20 * sensitivity;
-    float rayGlow = pow(0.5 + 0.5 * sin(angle * 34.0 + internalFluid2), 8.0)
-        * expansion * treble * 0.08 * sensitivity;
-    bloom += rayGlow + voice * deepCore * 0.07 * sensitivity;
-    float3 finalRGB = liquidColor * bloom;
-
-    // Alpha falloff blending all layers:
-    float alpha = mainBody * 0.94 + blurredMass * 0.46 + ambientGlow * 0.26;
-    alpha = clamp(alpha, 0.0, 1.0);
-
-    // Premultiplied alpha for seamless transparency
-    return float4(finalRGB * alpha, alpha);
+    const float top = smoothstep(0.0, min(pixels * 0.18, height * 0.19), in.position.y);
+    const float bottom = 1.0 - smoothstep(height - pixels * 0.12, height, in.position.y);
+    return float4(clamp(color.rgb, float3(0.0), float3(color.a)), color.a) * top * bottom;
 }
 
 struct MixBurstUniforms {

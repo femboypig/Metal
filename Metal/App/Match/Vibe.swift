@@ -22,25 +22,13 @@ extension ViewController {
         page1.insertSubview(pulseHero, belowSubview: bottomPanel)
 
         pulsePlayButton = UIButton(type: .custom)
-        pulsePlayButton.backgroundColor = .black
         pulsePlayButton.tintColor = .white
-        pulsePlayButton.layer.cornerRadius = 28
         pulsePlayButton.addTarget(self, action: #selector(pulsePlayTapped), for: .touchUpInside)
         pulseHero.addArrangedSubview(pulsePlayButton)
-        pulsePlayButton.widthAnchor.constraint(equalToConstant: 56).isActive = true
-        pulsePlayButton.heightAnchor.constraint(equalToConstant: 56).isActive = true
+        pulsePlayButton.heightAnchor.constraint(equalToConstant: 48).isActive = true
 
-        pulseTitleLabel = UILabel()
-        pulseTitleLabel.text = "Your vibe."
-        pulseTitleLabel.font = UIFont(name: "Fraunces72pt-Bold", size: 32) ?? UIFont(name: "Georgia-Bold", size: 32)
-        pulseTitleLabel.textColor = .white
-        pulseTitleLabel.textAlignment = .center
-        pulseTitleLabel.accessibilityTraits = .header
-        pulseTitleLabel.layer.shadowColor = UIColor.black.cgColor
-        pulseTitleLabel.layer.shadowOpacity = 0.55
-        pulseTitleLabel.layer.shadowRadius = 8
-        pulseTitleLabel.layer.shadowOffset = CGSize(width: 0, height: 2)
-        pulseHero.addArrangedSubview(pulseTitleLabel)
+        pulsePlayButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        pulsePlayButton.imageView?.contentMode = .center
 
         pulseCustomizeButton = UIButton(type: .system)
         var config = UIButton.Configuration.filled()
@@ -60,7 +48,7 @@ extension ViewController {
         pulseCustomizeButton.addTarget(self, action: #selector(showVibeCustomization), for: .touchUpInside)
         pulseCustomizeButton.accessibilityLabel = "Customize your vibe"
         pulseHero.addArrangedSubview(pulseCustomizeButton)
-        pulseHero.setCustomSpacing(8, after: pulseTitleLabel)
+        pulseHero.setCustomSpacing(8, after: pulsePlayButton)
 
         pulseReadabilityView = PulseCaptionShadeView(frame: .zero)
         pulseReadabilityView.translatesAutoresizingMaskIntoConstraints = false
@@ -72,14 +60,15 @@ extension ViewController {
             pulseHeroCenterConstraint,
             pulseHero.leadingAnchor.constraint(greaterThanOrEqualTo: page1.leadingAnchor, constant: 20),
             pulseHero.trailingAnchor.constraint(lessThanOrEqualTo: page1.trailingAnchor, constant: -20),
-            pulseReadabilityView.centerXAnchor.constraint(equalTo: pulseTitleLabel.centerXAnchor),
-            pulseReadabilityView.centerYAnchor.constraint(equalTo: pulseTitleLabel.centerYAnchor, constant: 18),
+            pulseReadabilityView.centerXAnchor.constraint(equalTo: pulsePlayButton.centerXAnchor),
+            pulseReadabilityView.centerYAnchor.constraint(equalTo: pulsePlayButton.centerYAnchor, constant: 8),
             pulseReadabilityView.widthAnchor.constraint(equalToConstant: 300),
             pulseReadabilityView.heightAnchor.constraint(equalToConstant: 140)
         ])
         libraryPan = UIPanGestureRecognizer(target: self, action: #selector(dragLibrary(_:)))
         libraryPan.delegate = self
         page1.addGestureRecognizer(libraryPan)
+        myWaveView.observeTouches(in: page1)
         searchBar.searchTextField.accessibilityHint = "Drag vertically to expand or hide the library"
         searchBar.searchTextField.accessibilityCustomActions = [UIAccessibilityCustomAction(
             name: "Expand or hide library", target: self, selector: #selector(toggleLibraryAccessibility))]
@@ -207,9 +196,11 @@ extension ViewController {
 
     func updatePulsePlayButton() {
         let state = pulseHeroState
-        if pulseTitleLabel?.text != state.title { pulseTitleLabel?.text = state.title }
-        pulsePlayButton?.setImage(state.isPlaying ? PlaybackIcon.pause.image(size: 24) : PulseControlArtwork.play, for: .normal)
+        let artwork = PulseControlArtwork.image(
+            nowPlaying: state.hasPlayer && !state.isVibe, playing: state.isPlaying, compact: pulseCompactHero)
+        pulsePlayButton?.setImage(artwork, for: .normal)
         pulsePlayButton?.accessibilityLabel = state.accessibilityLabel
+        pulsePlayButton?.accessibilityValue = state.hasPlayer && !state.isVibe ? state.title : nil
         pulsePlayButton?.isEnabled = state.isEnabled
     }
 
@@ -243,8 +234,9 @@ extension ViewController {
         let expandedSearchTop = CGFloat(geometry.expandedTop + DrawerGeometry.searchOverscan)
         libraryTableHeightConstraint.constant = max(1, CGFloat(geometry.miniPlayerTop) - 10 - expandedSearchTop - 32)
         let compact = geometry.travel < 200
-        if pulseTitleLabel.isHidden != compact {
-            pulseTitleLabel.isHidden = compact
+        if pulseCompactHero != compact {
+            pulseCompactHero = compact
+            updatePulsePlayButton()
             page1.layoutIfNeeded()
         }
         let progress = min(1, max(0, libraryCollapse))
@@ -351,41 +343,66 @@ extension ViewController {
 
     func updatePulseVisibility() {
         guard isViewLoaded, let wave = myWaveView else { return }
-        wave.setRenderingActive(UIApplication.shared.applicationState == .active && (playerPresentation < 0.999 || playerPresentationAnimator != nil))
+        let active = UIApplication.shared.applicationState == .active && view.window != nil
+            && (playerPresentation < 0.999 || playerPresentationAnimator != nil)
+        if wave.setRenderingActive(active), !active { pulseAudioSampler.suspend() }
+    }
+
+    private func pulsePlayers() -> [AVAudioPlayer] {
+        if playback.transition.isTransitioning {
+            return [playback.transition.primaryPlayer, playback.transition.secondaryPlayer]
+                .compactMap { $0 }.filter { $0.isPlaying && $0.url != nil }
+        }
+        guard let player = playback.audio, player.isPlaying, player.url != nil else { return [] }
+        return [player]
     }
 
     func samplePulseAudio() {
-        guard !pulseSamplePending, UIApplication.shared.applicationState == .active else { return }
-        var players: [AVAudioPlayer] = []
-        if playback.transition.isTransitioning {
-            players = [playback.transition.primaryPlayer, playback.transition.secondaryPlayer].compactMap { $0 }.filter { $0.isPlaying }
-        } else if let player = playback.audio, player.isPlaying { players = [player] }
-        guard !players.isEmpty else {
-            myWaveView.setPlaying(false)
-            myWaveView.setAudioFrame(PulseAudioFrame())
-            return
-        }
-        myWaveView.setPlaying(true)
+        guard UIApplication.shared.applicationState == .active else { return }
+        let players = pulsePlayers()
+        myWaveView.setPlaying(!players.isEmpty)
+        guard !players.isEmpty, !pulseSamplePending else { return }
         let sources = players.compactMap { player -> PulseAudioSource? in
             guard let url = player.url else { return nil }
-            let bpm = Float(audioVibeCache[url.lastPathComponent]?.profile.bpm ?? playback.transition.bpm(for: url))
-            return PulseAudioSource(url: url, time: player.currentTime,
-                weight: playback.transition.isTransitioning ? player.volume * player.volume : 1, bpm: bpm)
+            let id = url.lastPathComponent
+            let time = player.currentTime
+            let analysis = indexCatalog.details[id] ?? indexCatalog.summaries[id]
+            let hint = Float(audioVibeCache[id]?.profile.bpm ?? 0)
+            let cue = PulseCue(survey: analysis?.survey, at: time, tempoHint: hint)
+            return PulseAudioSource(url: url, time: time, weight: players.count == 2 ? player.volume * player.volume : 1,
+                                    bpm: cue.bpm, beatPhase: cue.phase, beatConfidence: cue.confidence,
+                                    vocal: cue.vocal, structure: cue.structure)
         }
-        if players.count == 2, let aURL = players[0].url, let bURL = players[1].url,
-           let a = library.tracks.first(where: { $0.url == aURL }), let b = library.tracks.first(where: { $0.url == bURL }) {
-            let sum = sources.reduce(Float(0)) { $0 + $1.weight }
-            let fraction = sum > 0 ? CGFloat(sources.last!.weight / sum) : 0
-            myWaveView.setThemeColor(Theme.interpolate(from: pulseColor(for: a), to: pulseColor(for: b), progress: fraction))
+        guard sources.count == players.count else { return }
+        let ids = Set(sources.map { $0.url.lastPathComponent })
+        for id in ids.subtracting(pulseDetailIDs) where indexCatalog.details[id] == nil && indexCatalog.summaries[id] != nil {
+            loadIntelligenceDetails(id)
         }
-        if players.count == 1, let url = players[0].url, let track = library.tracks.first(where: { $0.url == url }) {
-            myWaveView.setThemeColor(pulseColor(for: track))
+        pulseDetailIDs = ids.filter { indexCatalog.summaries[$0] != nil }
+
+        let colors = sources.compactMap { source -> (PulsePalette, Float)? in
+            if let cached = pulseArtworkColors[source.url] { return (cached, source.weight) }
+            return library.tracks.first { $0.url == source.url }.map { (pulsePalette(for: $0), source.weight) }
+        }
+        if let first = colors.first {
+            let last = colors.count == 2 ? colors.last : nil
+            let fraction = (last?.1 ?? 0) / max(0.0001, first.1 + (last?.1 ?? 0))
+            myWaveView.setPalette(last.map { first.0.mix(with: $0.0, fraction: fraction) } ?? first.0)
         }
         pulseSamplePending = true
+        let requested = CACurrentMediaTime()
         pulseAudioSampler.sample(sources) { [weak self] frame in
             guard let self else { return }
             self.pulseSamplePending = false
-            self.myWaveView?.setAudioFrame(self.playback.audio?.isPlaying == true ? frame : PulseAudioFrame())
+            guard self.myWaveView?.renderingActive == true else { return }
+            let active = self.pulsePlayers()
+            let elapsed = CACurrentMediaTime() - requested
+            guard elapsed < 0.32, active.count == players.count,
+                  zip(active, players).allSatisfy({ $0.0 === $0.1 }),
+                  zip(active, sources).allSatisfy({
+                      abs($0.0.currentTime - $0.1.time - elapsed * Double($0.0.rate)) < 0.11
+                  }) else { return }
+            self.myWaveView.setAudioFrame(frame, delay: Float(elapsed))
         }
     }
 }
@@ -456,15 +473,51 @@ private final class PulseCaptionShadeView: UIView {
 }
 
 private enum PulseControlArtwork {
-    static let play: UIImage? = {
-        guard let source = PlaybackIcon.play.image(size: 24) else { return nil }
-        // The curved glyph's center of ink is left of its canvas center.
-        // A 32 pt transparent canvas leaves room for a true optical correction.
-        return UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { _ in
-            source.draw(in: CGRect(x: 16 - 97.56 * 24 / 256,
-                y: 16 - 126.88 * 24 / 256, width: 24, height: 24))
+    private static let vibe = lettering("PulseYourVibe", canvas: CGSize(width: 656, height: 111), inkCenter: 60.67)
+    private static let nowPlaying = lettering("PulseNowPlaying", canvas: CGSize(width: 828, height: 134), inkCenter: 63.72)
+    private static let play = glyph(.play, inkCenter: CGPoint(x: 97.56, y: 126.88))
+    private static let pause = glyph(.pause, inkCenter: CGPoint(x: 128, y: 127.79))
+
+    private static let playVibe = row(play, vibe)
+    private static let pauseVibe = row(pause, vibe)
+    private static let playNow = row(play, nowPlaying)
+    private static let pauseNow = row(pause, nowPlaying)
+
+    static func image(nowPlaying: Bool, playing: Bool, compact: Bool) -> UIImage? {
+        if compact { return playing ? pause : play }
+        if nowPlaying { return playing ? pauseNow : playNow }
+        return playing ? pauseVibe : playVibe
+    }
+
+    private static func row(_ glyph: UIImage?, _ title: UIImage?) -> UIImage? {
+        guard let glyph else { return title }
+        guard let title else { return glyph }
+        let titleX = glyph.size.width + 10
+        let size = CGSize(width: titleX + title.size.width, height: 32)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            glyph.draw(at: .zero)
+            title.draw(at: CGPoint(x: titleX, y: 0))
         }.withRenderingMode(.alwaysTemplate)
-    }()
+    }
+
+    private static func lettering(_ name: String, canvas: CGSize, inkCenter: CGFloat) -> UIImage? {
+        guard let source = UIImage(named: name) else { return nil }
+        // Both SVGs share a 100-unit cap height. Use the center of the filled
+        // area so the descenders in Now Playing do not lift the lettering.
+        let scale: CGFloat = 0.21
+        let width = canvas.width * scale
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: 32)).image { _ in
+            source.draw(in: CGRect(x: 0, y: 16 - inkCenter * scale, width: width, height: canvas.height * scale))
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
+    private static func glyph(_ icon: PlaybackIcon, inkCenter: CGPoint) -> UIImage? {
+        guard let source = icon.image(size: 24) else { return nil }
+        return UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { _ in
+            source.draw(in: CGRect(x: 16 - inkCenter.x * 24 / 256,
+                y: 16 - inkCenter.y * 24 / 256, width: 24, height: 24))
+        }.withRenderingMode(.alwaysTemplate)
+    }
 }
 
 extension ViewController {

@@ -46,7 +46,10 @@ extension ViewController {
             }
             self.match.lastExtension = nil
             self.scheduleWidgetRecommendationsPublish(delay: 3)
-            if self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
+            let playbackCueChanged = self.pulseDetailIDs.contains(id) &&
+                (previous?.checkpointStage != analysis.checkpointStage ||
+                 previous?.survey?.vocal?.cursor != analysis.survey?.vocal?.cursor)
+            if playbackCueChanged || self.intelligenceReplayIDs.contains(id) { self.loadIntelligenceDetails(id) }
         }
         refreshVibeLanguages(urls, retaining: retained)
         updateDetailTargets(library: Set(byID.keys))

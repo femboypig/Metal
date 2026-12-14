@@ -25,6 +25,12 @@ extension ViewController {
         playerSlidingSurface.layer.insertSublayer(gradient, at: 0)
         playerGradientLayer = gradient
 
+        let shade = CAGradientLayer()
+        shade.startPoint = CGPoint(x: 0.5, y: 0)
+        shade.endPoint = CGPoint(x: 0.5, y: 1)
+        gradient.addSublayer(shade)
+        playerHeaderShade = shade
+
         // --- 1. Top Navigation Bar (Positioned at Safe Area Top) ---
         let topBar = UIView()
         topBar.translatesAutoresizingMaskIntoConstraints = false

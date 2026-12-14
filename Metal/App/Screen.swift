@@ -55,7 +55,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseCustomizeButton: UIButton!
     var pulseHeroCenterConstraint: NSLayoutConstraint!
     var isLayingOutLibrary = false
-    var pulseTitleLabel: UILabel!
+    var pulseCompactHero = false
     var pulseReadabilityView: UIView!
     private let app = Container()
     var match: Match.Engine { app.match }
@@ -65,7 +65,8 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     var pulseLanguageTask: Task<Void, Never>?
     let pulseAudioSampler = PulseAudioSampler()
     var pulseSamplePending = false
-    var pulseArtworkColors: [URL: UIColor] = [:]
+    var pulseArtworkColors: [URL: PulsePalette] = [:]
+    var pulseDetailIDs: Set<String> = []
 
     
     // Horizontal Playlists/Favorites Pill Scroller
@@ -89,6 +90,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
     // Page 2 (Now Playing) Subviews
     var page2: UIView!
     var playerGradientLayer: CAGradientLayer!
+    var playerHeaderShade: CAGradientLayer!
     var playerColors: PlayerColors?
     var playerHeaderLabel: UILabel!
     var coverCarouselContainer: UIView!
@@ -227,6 +229,11 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         updateIntelligenceActivity()
     }
 
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if myWaveView?.setRenderingActive(false) == true { pulseAudioSampler.suspend() }
+    }
+
     override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
         if motion == .motionShake {
             if !shakePulseVibeIfVisible() { shakeTrackVibeIfVisible() }
@@ -346,7 +353,7 @@ class ViewController: UIViewController, UITableViewDelegate, UITableViewDataSour
         audioVibeAnalyzer.cancel()
         intelligenceLyricTask?.cancel()
         if libraryDisplayLink != nil { setLibraryCollapsed(libraryMotionTarget > 0.5, animated: false) }
-        myWaveView?.setRenderingActive(false)
+        if myWaveView?.setRenderingActive(false) == true { pulseAudioSampler.suspend() }
         if let player = playback.audio {
             updateListeningTelemetry(with: player)
         }
